@@ -15,17 +15,24 @@ struct ContentView: View {
 
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 25) {
-                        header
-                        searchBar
-                        featuredSection
-                        continueWatching
-                        discoverSection
-                        servicesSection
+                    if selectedTab == "Settings" {
+                        TorBoxSettingsView()
+                            .frame(maxWidth: .infinity, minHeight: 600, alignment: .topLeading)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                    } else {
+                        VStack(alignment: .leading, spacing: 25) {
+                            header
+                            searchBar
+                            featuredSection
+                            continueWatching
+                            discoverSection
+                            servicesSection
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                        .padding(.bottom, 30)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 30)
                 }
 
                 bottomNavigation
@@ -127,6 +134,7 @@ struct ContentView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12)
                         .fill(panel)
+
                     Image(systemName: "play.rectangle.fill")
                         .font(.system(size: 28))
                         .foregroundStyle(accent)
