@@ -22,6 +22,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.debridstream.ios
         PRODUCT_NAME: DebridStream
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Debrid Stream
+        INFOPLIST_KEY_CFBundleDisplayName: Elixor
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
