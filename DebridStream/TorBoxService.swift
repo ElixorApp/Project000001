@@ -129,6 +129,34 @@ final class TorBoxService {
 
         return decoded.data ?? []
     }
+
+    // MARK: - Streaming
+
+    func makeStreamingURL(
+        torrentID: Int,
+        fileID: Int
+    ) throws -> URL {
+        guard let apiKey = getAPIKey() else {
+            throw TorBoxError.missingAPIKey
+        }
+
+        var components = URLComponents(
+            string: "https://api.torbox.app/v1/api/torrents/requestdl"
+        )!
+
+        components.queryItems = [
+            URLQueryItem(name: "token", value: apiKey),
+            URLQueryItem(name: "torrent_id", value: String(torrentID)),
+            URLQueryItem(name: "file_id", value: String(fileID)),
+            URLQueryItem(name: "redirect", value: "true")
+        ]
+
+        guard let url = components.url else {
+            throw TorBoxError.invalidResponse
+        }
+
+        return url
+    }
 }
 
 enum TorBoxError: LocalizedError {
