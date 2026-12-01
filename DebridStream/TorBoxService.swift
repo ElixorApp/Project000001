@@ -93,7 +93,7 @@ final class TorBoxService {
 
         components.queryItems = [
             URLQueryItem(name: "limit", value: "50"),
-            URLQueryItem(name: "files", value: "false")
+            URLQueryItem(name: "files", value: "true")
         ]
 
         var request = URLRequest(url: components.url!)
