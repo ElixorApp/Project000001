@@ -13,7 +13,8 @@ struct ElixorPlayerView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color.black
+                .ignoresSafeArea()
 
             VLCVideoSurface(player: mediaPlayer)
                 .ignoresSafeArea()
@@ -86,8 +87,6 @@ private struct VLCVideoSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        if player.drawable !== uiView {
-            player.drawable = uiView
-        }
+        player.drawable = uiView
     }
 }
