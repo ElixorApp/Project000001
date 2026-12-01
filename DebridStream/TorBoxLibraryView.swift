@@ -9,105 +9,114 @@ struct TorBoxLibraryView: View {
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("My Library")
-                        .font(.system(size: 28, weight: .bold))
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("My Library")
+                            .font(.system(size: 28, weight: .bold))
 
-                    Text("\(torrents.count) items in your TorBox library")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Button {
-                    Task {
-                        await loadTorrents()
+                        Text("\(torrents.count) items in your TorBox library")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
                     }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(12)
-                        .background(Color.white.opacity(0.10))
-                        .clipShape(Circle())
-                }
-                .disabled(isLoading)
-            }
 
-            if isLoading && torrents.isEmpty {
-                Spacer()
+                    Spacer()
 
-                ProgressView("Loading your library...")
-                    .frame(maxWidth: .infinity)
-
-                Spacer()
-            } else if let errorMessage {
-                Spacer()
-
-                VStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 34))
-                        .foregroundStyle(.orange)
-
-                    Text("Couldn't load library")
-                        .font(.system(size: 18, weight: .semibold))
-
-                    Text(errorMessage)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-
-                    Button("Try Again") {
+                    Button {
                         Task {
                             await loadTorrents()
                         }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(12)
+                            .background(Color.white.opacity(0.10))
+                            .clipShape(Circle())
                     }
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
-                    .background(accent)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .disabled(isLoading)
                 }
-                .frame(maxWidth: .infinity)
 
-                Spacer()
-            } else if torrents.isEmpty {
-                Spacer()
+                if isLoading && torrents.isEmpty {
+                    Spacer()
 
-                VStack(spacing: 12) {
-                    Image(systemName: "tray")
-                        .font(.system(size: 38))
-                        .foregroundStyle(.secondary)
+                    ProgressView("Loading your library...")
+                        .frame(maxWidth: .infinity)
 
-                    Text("Your library is empty")
-                        .font(.system(size: 18, weight: .semibold))
+                    Spacer()
+                } else if let errorMessage {
+                    Spacer()
 
-                    Text("Your TorBox torrents will appear here.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 34))
+                            .foregroundStyle(.orange)
 
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        ForEach(torrents) { torrent in
-                            torrentCard(torrent)
+                        Text("Couldn't load library")
+                            .font(.system(size: 18, weight: .semibold))
+
+                        Text(errorMessage)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+
+                        Button("Try Again") {
+                            Task {
+                                await loadTorrents()
+                            }
+                        }
+                        .fontWeight(.semibold)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 12)
+                        .background(accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    Spacer()
+                } else if torrents.isEmpty {
+                    Spacer()
+
+                    VStack(spacing: 12) {
+                        Image(systemName: "tray")
+                            .font(.system(size: 38))
+                            .foregroundStyle(.secondary)
+
+                        Text("Your library is empty")
+                            .font(.system(size: 18, weight: .semibold))
+
+                        Text("Your TorBox torrents will appear here.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    Spacer()
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 12) {
+                            ForEach(torrents) { torrent in
+                                NavigationLink {
+                                    TorBoxTorrentDetailView(torrent: torrent)
+                                } label: {
+                                    torrentCard(torrent)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
-                }
-                .refreshable {
-                    await loadTorrents()
+                    .refreshable {
+                        await loadTorrents()
+                    }
                 }
             }
-        }
-        .padding(22)
-        .task {
-            await loadTorrents()
+            .padding(22)
+            .task {
+                await loadTorrents()
+            }
+            .background(Color.black.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
         .preferredColorScheme(.dark)
     }
@@ -131,11 +140,15 @@ struct TorBoxLibraryView: View {
                         of: "_",
                         with: " "
                     ).capitalized)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 0)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
 
             ProgressView(value: torrent.formattedProgress, total: 100)
