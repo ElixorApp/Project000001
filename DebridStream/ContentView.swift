@@ -14,13 +14,17 @@ struct ContentView: View {
             background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ScrollView(showsIndicators: false) {
-                    if selectedTab == "Settings" {
+                if selectedTab == "Settings" {
+                    ScrollView {
                         TorBoxSettingsView()
                             .frame(maxWidth: .infinity, minHeight: 600, alignment: .topLeading)
                             .padding(.horizontal, 20)
                             .padding(.top, 12)
-                    } else {
+                    }
+                } else if selectedTab == "Library" {
+                    TorBoxLibraryView()
+                } else {
+                    ScrollView(showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 25) {
                             header
                             searchBar
