@@ -1,110 +1,93 @@
 
 import SwiftUI
-import AVKit
-import AVFoundation
+import UIKit
+import VLCKit
 
 struct ElixorPlayerView: View {
-    let player: AVPlayer
+    let url: URL
     let title: String
 
     @Environment(\.dismiss) private var dismiss
-    @State private var playbackError: String?
-    @State private var statusObservation: NSKeyValueObservation?
+    @State private var mediaPlayer = VLCMediaPlayer()
+    @State private var isPlaying = true
 
     var body: some View {
-        ZStack(alignment: .top) {
+        ZStack {
             Color.black.ignoresSafeArea()
 
-            VideoPlayer(player: player)
+            VLCVideoSurface(player: mediaPlayer)
                 .ignoresSafeArea()
 
-            if let errorMessage = playbackError {
-                VStack(spacing: 14) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.largeTitle)
-                        .foregroundColor(.orange)
-
-                    Text("Playback Failed")
-                        .font(.title2.bold())
-
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-
+            VStack {
+                HStack(spacing: 14) {
                     Button {
-                        playbackError = nil
-                        player.seek(to: .zero)
-                        player.play()
+                        mediaPlayer.pause()
+                        dismiss()
                     } label: {
-                        Label("Try Again", systemImage: "arrow.clockwise")
+                        Image(systemName: "xmark")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .padding(12)
+                            .background(.black.opacity(0.65))
+                            .clipShape(Circle())
                     }
-                    .buttonStyle(.borderedProminent)
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity)
-                .background(.black.opacity(0.9))
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                .padding(24)
-            }
 
-            HStack {
-                Button {
-                    player.pause()
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
+                    Text(title)
                         .font(.headline)
-                        .foregroundColor(.white)
-                        .padding(12)
-                        .background(.black.opacity(0.6))
-                        .clipShape(Circle())
-                }
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
 
-                Text(title)
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .lineLimit(1)
+                    Spacer()
+                }
+                .padding()
 
                 Spacer()
+
+                Button {
+                    if mediaPlayer.isPlaying {
+                        mediaPlayer.pause()
+                        isPlaying = false
+                    } else {
+                        mediaPlayer.play()
+                        isPlaying = true
+                    }
+                } label: {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(18)
+                        .background(.black.opacity(0.65))
+                        .clipShape(Circle())
+                }
+                .padding(.bottom, 35)
             }
-            .padding()
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            observePlayback()
-            player.play()
+            mediaPlayer.media = VLCMedia(url: url)
+            mediaPlayer.play()
+            isPlaying = true
         }
         .onDisappear {
-            statusObservation = nil
-            player.pause()
+            mediaPlayer.stop()
+            mediaPlayer.drawable = nil
         }
     }
+}
 
-    private func observePlayback() {
-        guard let item = player.currentItem else {
-            playbackError = "No video item was loaded."
-            return
-        }
+private struct VLCVideoSurface: UIViewRepresentable {
+    let player: VLCMediaPlayer
 
-        statusObservation = item.observe(
-            \.status,
-            options: [.initial, .new]
-        ) { observedItem, _ in
-            if observedItem.status == .failed {
-                DispatchQueue.main.async {
-                    let error = observedItem.error as NSError?
-                    let description = error?.localizedDescription
-                        ?? "Unknown playback error."
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        player.drawable = view
+        return view
+    }
 
-                    playbackError = """
-                    \(description)
-
-                    Error domain: \(error?.domain ?? "Unknown")
-                    Error code: \(error?.code ?? 0)
-                    """
-                }
-            }
+    func updateUIView(_ uiView: UIView, context: Context) {
+        if player.drawable !== uiView {
+            player.drawable = uiView
         }
     }
 }
