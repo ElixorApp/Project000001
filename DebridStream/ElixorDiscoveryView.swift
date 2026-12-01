@@ -52,10 +52,8 @@ struct ElixorDiscoveryView: View {
         .task {
             await loadDiscovery()
         }
-        .sheet(item: $selectedTitle) { title in
-            quickDetails(title)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+        .fullScreenCover(item: $selectedTitle) { title in
+            ElixorTitleDetailView(title: title)
         }
         .preferredColorScheme(.dark)
     }
@@ -373,49 +371,6 @@ struct ElixorDiscoveryView: View {
         }
     }
 
-    private func quickDetails(_ item: TMDBTitle) -> some View {
-        ZStack {
-            background.ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let url = item.backdropURL {
-                        AsyncImage(url: url) { phase in
-                            if let image = phase.image {
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                            } else {
-                                featuredPlaceholder
-                            }
-                        }
-                        .frame(height: 190)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    }
-
-                    Text(item.displayTitle)
-                        .font(.system(size: 25, weight: .bold))
-                        .foregroundStyle(.white)
-
-                    HStack(spacing: 12) {
-                        Label(item.rating, systemImage: "star.fill")
-                        Text(item.releaseYear)
-                        Text(item.isTV ? "TV SERIES" : "MOVIE")
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.gray)
-
-                    Text(item.overview ?? "No description available.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .lineSpacing(4)
-                }
-                .padding(20)
-            }
-        }
-    }
-
     @MainActor
     private func loadDiscovery() async {
         guard !isLoading || trending.isEmpty else {
@@ -458,5 +413,462 @@ struct ElixorDiscoveryView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Full Screen Title Details
+
+struct ElixorTitleDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var currentTitle: TMDBTitle
+    @State private var details: TMDBTitleDetails?
+    @State private var cast: [TMDBCastMember] = []
+    @State private var recommendations: [TMDBTitle] = []
+    @State private var isLoading = true
+    @State private var showPlayMessage = false
+
+    private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
+    private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
+
+    init(title: TMDBTitle) {
+        _currentTitle = State(initialValue: title)
+    }
+
+    var body: some View {
+        ZStack {
+            background.ignoresSafeArea()
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    heroSection
+
+                    titleInformation
+
+                    actionButtons
+
+                    if let overview = currentTitle.overview,
+                       !overview.isEmpty {
+                        VStack(alignment: .leading, spacing: 9) {
+                            sectionHeading("OVERVIEW")
+
+                            Text(overview)
+                                .font(.system(size: 14))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .lineSpacing(5)
+                        }
+                    }
+
+                    metadataSection
+
+                    castSection
+
+                    recommendationsSection
+                }
+                .padding(.bottom, 45)
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+        .overlay(alignment: .topLeading) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(.black.opacity(0.55))
+                    .clipShape(Circle())
+            }
+            .padding(.leading, 18)
+            .padding(.top, 12)
+        }
+        .alert("Playback is next!", isPresented: $showPlayMessage) {
+            Button("Let's do it", role: .cancel) {}
+        } message: {
+            Text("We're connecting this title to your cached TorBox files next.")
+        }
+        .task(id: currentTitle.id) {
+            await loadTitleInformation()
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var heroSection: some View {
+        ZStack(alignment: .bottomLeading) {
+            GeometryReader { geometry in
+                Group {
+                    if let url = currentTitle.backdropURL {
+                        AsyncImage(url: url) { phase in
+                            if let image = phase.image {
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                heroPlaceholder
+                            }
+                        }
+                    } else {
+                        heroPlaceholder
+                    }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+            }
+            .frame(height: 390)
+
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.15),
+                    .init(color: background.opacity(0.65), location: 0.55),
+                    .init(color: background, location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(currentTitle.isTV ? "ELIXOR SERIES" : "ELIXOR FILM")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(3)
+                    .foregroundStyle(accent)
+
+                Text(currentTitle.displayTitle)
+                    .font(.system(size: 32, weight: .black))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: .black.opacity(0.4), radius: 8)
+
+                HStack(spacing: 12) {
+                    Label(currentTitle.rating, systemImage: "star.fill")
+                        .foregroundStyle(.yellow)
+
+                    if !currentTitle.releaseYear.isEmpty {
+                        Text(currentTitle.releaseYear)
+                    }
+
+                    Text(currentTitle.isTV ? "TV SERIES" : "MOVIE")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.8))
+            }
+            .padding(.horizontal, 22)
+            .padding(.bottom, 12)
+        }
+        .frame(height: 390)
+    }
+
+    private var heroPlaceholder: some View {
+        LinearGradient(
+            colors: [
+                Color(red: 0.16, green: 0.25, blue: 0.48),
+                .black
+            ],
+            startPoint: .topTrailing,
+            endPoint: .bottomLeading
+        )
+    }
+
+    private var titleInformation: some View {
+        HStack(alignment: .top, spacing: 15) {
+            if let url = currentTitle.posterURL {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        posterPlaceholder
+                    }
+                }
+                .frame(width: 105, height: 155)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            VStack(alignment: .leading, spacing: 9) {
+                Text(currentTitle.displayTitle)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(.white)
+
+                if let runtime = details?.displayRuntime,
+                   !runtime.isEmpty {
+                    Label(runtime, systemImage: "clock")
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+
+                if let genres = details?.genreNames,
+                   !genres.isEmpty {
+                    Text(genres.joined(separator: "  •  "))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if isLoading {
+                    ProgressView()
+                        .tint(accent)
+                        .scaleEffect(0.8)
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 22)
+    }
+
+    private var actionButtons: some View {
+        VStack(spacing: 10) {
+            Button {
+                showPlayMessage = true
+            } label: {
+                Label("Play", systemImage: "play.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    // My List functionality will be connected next.
+                } label: {
+                    Label("My List", systemImage: "plus")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Color.white.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                Button {
+                    // Recommendations are shown below.
+                    withAnimation {
+                        // Scroll content remains available below.
+                    }
+                } label: {
+                    Label("More Like This", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Color.white.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 22)
+    }
+
+    private var metadataSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeading("DETAILS")
+
+            HStack {
+                Text("Release year")
+                Spacer()
+                Text(currentTitle.releaseYear.isEmpty ? "Unknown" : currentTitle.releaseYear)
+            }
+
+            HStack {
+                Text("Content type")
+                Spacer()
+                Text(currentTitle.isTV ? "Television" : "Movie")
+            }
+
+            HStack {
+                Text("TMDB rating")
+                Spacer()
+                Label(currentTitle.rating, systemImage: "star.fill")
+                    .foregroundStyle(.yellow)
+            }
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.white.opacity(0.7))
+        .padding(.horizontal, 22)
+    }
+
+    private var castSection: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            sectionHeading("CAST")
+
+            if cast.isEmpty && isLoading {
+                ProgressView()
+                    .tint(accent)
+                    .padding(.horizontal, 22)
+            } else if cast.isEmpty {
+                Text("Cast information unavailable.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.gray)
+                    .padding(.horizontal, 22)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(cast) { member in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Group {
+                                    if let url = member.profileURL {
+                                        AsyncImage(url: url) { phase in
+                                            if let image = phase.image {
+                                                image
+                                                    .resizable()
+                                                    .scaledToFill()
+                                            } else {
+                                                castPlaceholder
+                                            }
+                                        }
+                                    } else {
+                                        castPlaceholder
+                                    }
+                                }
+                                .frame(width: 92, height: 112)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                                Text(member.name)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                    .frame(width: 92, alignment: .leading)
+
+                                if let character = member.character {
+                                    Text(character)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.gray)
+                                        .lineLimit(2)
+                                        .frame(width: 92, alignment: .leading)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                }
+            }
+        }
+    }
+
+    private var recommendationsSection: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            sectionHeading("MORE LIKE THIS")
+
+            if recommendations.isEmpty && isLoading {
+                ProgressView()
+                    .tint(accent)
+                    .padding(.horizontal, 22)
+            } else if recommendations.isEmpty {
+                Text("No recommendations available.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.gray)
+                    .padding(.horizontal, 22)
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible()),
+                        GridItem(.flexible()),
+                        GridItem(.flexible())
+                    ],
+                    spacing: 16
+                ) {
+                    ForEach(recommendations) { item in
+                        Button {
+                            currentTitle = item
+                            details = nil
+                            cast = []
+                            recommendations = []
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Group {
+                                    if let url = item.posterURL {
+                                        AsyncImage(url: url) { phase in
+                                            if let image = phase.image {
+                                                image
+                                                    .resizable()
+                                                    .scaledToFill()
+                                            } else {
+                                                posterPlaceholder
+                                            }
+                                        }
+                                    } else {
+                                        posterPlaceholder
+                                    }
+                                }
+                                .frame(height: 155)
+                                .frame(maxWidth: .infinity)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 9))
+
+                                Text(item.displayTitle)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 22)
+            }
+        }
+    }
+
+    private var posterPlaceholder: some View {
+        ZStack {
+            Color.white.opacity(0.08)
+            Image(systemName: "film")
+                .font(.system(size: 24))
+                .foregroundStyle(.gray)
+        }
+    }
+
+    private var castPlaceholder: some View {
+        ZStack {
+            Color.white.opacity(0.08)
+            Image(systemName: "person.fill")
+                .font(.system(size: 28))
+                .foregroundStyle(.gray)
+        }
+    }
+
+    private func sectionHeading(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .bold))
+            .tracking(2)
+            .foregroundStyle(accent)
+            .padding(.horizontal, 22)
+    }
+
+    @MainActor
+    private func loadTitleInformation() async {
+        isLoading = true
+
+        do {
+            async let detailTask = TMDBService.shared.fetchTitleDetails(
+                for: currentTitle
+            )
+
+            async let castTask = TMDBService.shared.fetchCast(
+                for: currentTitle
+            )
+
+            async let recommendationTask = TMDBService.shared.fetchRecommendations(
+                for: currentTitle
+            )
+
+            let (newDetails, newCast, newRecommendations) = try await (
+                detailTask,
+                castTask,
+                recommendationTask
+            )
+
+            details = newDetails
+            cast = newCast
+            recommendations = newRecommendations
+        } catch {
+            print("Elixor title detail error: \(error.localizedDescription)")
+        }
+
+        isLoading = false
     }
 }
