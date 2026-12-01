@@ -427,7 +427,12 @@ struct ElixorTitleDetailView: View {
     @State private var cast: [TMDBCastMember] = []
     @State private var recommendations: [TMDBTitle] = []
     @State private var isLoading = true
-    @State private var showPlayMessage = false
+
+    // Playback state
+    @State private var isPreparingPlayback = false
+    @State private var playbackError: String?
+    @State private var player: AVPlayer?
+    @State private var showPlayer = false
 
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
     private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
@@ -443,9 +448,7 @@ struct ElixorTitleDetailView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
                     heroSection
-
                     titleInformation
-
                     actionButtons
 
                     if let overview = currentTitle.overview,
@@ -461,9 +464,7 @@ struct ElixorTitleDetailView: View {
                     }
 
                     metadataSection
-
                     castSection
-
                     recommendationsSection
                 }
                 .padding(.bottom, 45)
@@ -484,10 +485,23 @@ struct ElixorTitleDetailView: View {
             .padding(.leading, 18)
             .padding(.top, 12)
         }
-        .alert("Playback is next!", isPresented: $showPlayMessage) {
-            Button("Let's do it", role: .cancel) {}
+        .alert("Unable to play title", isPresented: Binding(
+            get: { playbackError != nil },
+            set: { if !$0 { playbackError = nil } }
+        )) {
+            Button("OK", role: .cancel) {
+                playbackError = nil
+            }
         } message: {
-            Text("We're connecting this title to your cached TorBox files next.")
+            Text(playbackError ?? "Something went wrong.")
+        }
+        .fullScreenCover(isPresented: $showPlayer) {
+            if let player {
+                ElixorPlayerView(
+                    player: player,
+                    title: currentTitle.displayTitle
+                )
+            }
         }
         .task(id: currentTitle.id) {
             await loadTitleInformation()
@@ -621,16 +635,28 @@ struct ElixorTitleDetailView: View {
     private var actionButtons: some View {
         VStack(spacing: 10) {
             Button {
-                showPlayMessage = true
+                Task {
+                    await playCurrentTitle()
+                }
             } label: {
-                Label("Play", systemImage: "play.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                HStack(spacing: 9) {
+                    if isPreparingPlayback {
+                        ProgressView()
+                            .tint(.black)
+                    } else {
+                        Image(systemName: "play.fill")
+                    }
+
+                    Text(isPreparingPlayback ? "Finding your stream..." : "Play")
+                }
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+                .background(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
             }
+            .disabled(isPreparingPlayback)
 
             HStack(spacing: 10) {
                 Button {
@@ -645,9 +671,6 @@ struct ElixorTitleDetailView: View {
 
                 Button {
                     // Recommendations are shown below.
-                    withAnimation {
-                        // Scroll content remains available below.
-                    }
                 } label: {
                     Label("More Like This", systemImage: "sparkles")
                         .frame(maxWidth: .infinity)
@@ -840,6 +863,108 @@ struct ElixorTitleDetailView: View {
             .padding(.horizontal, 22)
     }
 
+    // MARK: - TorBox Playback
+
+    @MainActor
+    private func playCurrentTitle() async {
+        guard !isPreparingPlayback else { return }
+
+        isPreparingPlayback = true
+        playbackError = nil
+
+        defer {
+            isPreparingPlayback = false
+        }
+
+        do {
+            let torrents = try await TorBoxService.shared.getTorrents()
+            let wantedTitle = normalizedTitle(currentTitle.displayTitle)
+
+            guard !wantedTitle.isEmpty else {
+                throw PlaybackSetupError.notFound
+            }
+
+            let matchingTorrent = torrents.first { torrent in
+                let candidate = normalizedTitle(torrent.displayName)
+
+                return !candidate.isEmpty &&
+                    (candidate.contains(wantedTitle) ||
+                     wantedTitle.contains(candidate))
+            }
+
+            guard let torrent = matchingTorrent else {
+                throw PlaybackSetupError.notFound
+            }
+
+            guard let files = torrent.files, !files.isEmpty else {
+                throw PlaybackSetupError.noFiles
+            }
+
+            let supportedExtensions = [
+                "mp4", "m4v", "mkv", "avi", "mov", "webm", "ts"
+            ]
+
+            let videoFiles = files.filter { file in
+                let fileExtension = URL(fileURLWithPath: file.displayName)
+                    .pathExtension
+                    .lowercased()
+
+                return supportedExtensions.contains(fileExtension)
+            }
+
+            guard let selectedFile = videoFiles.max(by: {
+                ($0.size ?? 0) < ($1.size ?? 0)
+            }) else {
+                throw PlaybackSetupError.noVideo
+            }
+
+            let streamURL = try TorBoxService.shared.makeStreamingURL(
+                torrentID: torrent.id,
+                fileID: selectedFile.id
+            )
+
+            let newPlayer = AVPlayer(url: streamURL)
+            player = newPlayer
+            showPlayer = true
+
+        } catch {
+            playbackError = error.localizedDescription
+        }
+    }
+
+    private func normalizedTitle(_ value: String) -> String {
+        value
+            .folding(
+                options: [.diacriticInsensitive, .caseInsensitive],
+                locale: .current
+            )
+            .components(
+                separatedBy: CharacterSet.alphanumerics.inverted
+            )
+            .joined()
+    }
+
+    private enum PlaybackSetupError: LocalizedError {
+        case notFound
+        case noFiles
+        case noVideo
+
+        var errorDescription: String? {
+            switch self {
+            case .notFound:
+                return "This title wasn't found in your TorBox library. Make sure it's added and cached in TorBox."
+
+            case .noFiles:
+                return "TorBox found the title, but didn't return its file list. Refresh your TorBox library and try again."
+
+            case .noVideo:
+                return "The matching TorBox item doesn't contain a supported video file."
+            }
+        }
+    }
+
+    // MARK: - TMDB Information
+
     @MainActor
     private func loadTitleInformation() async {
         isLoading = true
@@ -866,6 +991,7 @@ struct ElixorTitleDetailView: View {
             details = newDetails
             cast = newCast
             recommendations = newRecommendations
+
         } catch {
             print("Elixor title detail error: \(error.localizedDescription)")
         }
