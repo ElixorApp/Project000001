@@ -45,18 +45,41 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
     }
 
+    // MARK: - Elixor Branding
+
     private var header: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("DEBRID")
-                    .font(.system(size: 27, weight: .black, design: .rounded))
-                    .tracking(3)
-                    .foregroundStyle(.white)
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.35, green: 0.55, blue: 1.0),
+                                    Color(red: 0.20, green: 0.30, blue: 0.75)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 43, height: 43)
 
-                Text("STREAM")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(7)
-                    .foregroundStyle(accent)
+                    Text("E")
+                        .font(.system(size: 27, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ELIXOR")
+                        .font(.system(size: 23, weight: .black, design: .rounded))
+                        .tracking(3)
+                        .foregroundStyle(.white)
+
+                    Text("ENTERTAINMENT")
+                        .font(.system(size: 8, weight: .bold))
+                        .tracking(2.5)
+                        .foregroundStyle(accent)
+                }
             }
 
             Spacer()
@@ -95,7 +118,7 @@ struct ContentView: View {
             )
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("YOUR NEXT FAVORITE")
+                Text("WELCOME TO ELIXOR")
                     .font(.system(size: 10, weight: .bold))
                     .tracking(2)
                     .foregroundStyle(accent)
@@ -104,7 +127,7 @@ struct ContentView: View {
                     .font(.system(size: 29, weight: .bold))
                     .foregroundStyle(.white)
 
-                Text("Discover movies and series in one place.")
+                Text("Your movies and series. All in one place.")
                     .font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.7))
 
@@ -132,7 +155,10 @@ struct ContentView: View {
 
     private var continueWatching: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Continue Watching", subtitle: "Pick up where you left off")
+            sectionHeading(
+                "Continue Watching",
+                subtitle: "Pick up where you left off"
+            )
 
             HStack(spacing: 13) {
                 ZStack {
@@ -166,7 +192,10 @@ struct ContentView: View {
 
     private var discoverSection: some View {
         VStack(alignment: .leading, spacing: 13) {
-            sectionHeading("Discover", subtitle: "Find something worth watching")
+            sectionHeading(
+                "Discover",
+                subtitle: "Find something worth watching"
+            )
 
             HStack(spacing: 12) {
                 discoverCard(
@@ -221,7 +250,10 @@ struct ContentView: View {
 
     private var servicesSection: some View {
         VStack(alignment: .leading, spacing: 13) {
-            sectionHeading("Debrid Services", subtitle: "Your connected providers")
+            sectionHeading(
+                "Streaming Providers",
+                subtitle: "Your connected services"
+            )
 
             VStack(spacing: 0) {
                 serviceRow("Real-Debrid", icon: "bolt.fill")
@@ -262,7 +294,10 @@ struct ContentView: View {
         .padding(.vertical, 15)
     }
 
-    private func sectionHeading(_ title: String, subtitle: String) -> some View {
+    private func sectionHeading(
+        _ title: String,
+        subtitle: String
+    ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.system(size: 19, weight: .bold))
@@ -291,7 +326,10 @@ struct ContentView: View {
         }
     }
 
-    private func navigationItem(_ title: String, icon: String) -> some View {
+    private func navigationItem(
+        _ title: String,
+        icon: String
+    ) -> some View {
         Button {
             selectedTab = title
         } label: {
