@@ -18,29 +18,38 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            background.ignoresSafeArea()
+            background
+                .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                if selectedTab == "Settings" {
-                    ScrollView {
-                        TorBoxSettingsView()
-                            .frame(
-                                maxWidth: .infinity,
-                                minHeight: 600,
-                                alignment: .topLeading
-                            )
-                            .padding(.horizontal, 20)
-                            .padding(.top, 12)
+
+                // Main screen stays inside the safe area
+                Group {
+                    if selectedTab == "Settings" {
+                        ScrollView {
+                            TorBoxSettingsView()
+                                .frame(
+                                    maxWidth: .infinity,
+                                    minHeight: 600,
+                                    alignment: .topLeading
+                                )
+                                .padding(.horizontal, 20)
+                                .padding(.top, 12)
+                        }
+
+                    } else if selectedTab == "Library" {
+                        TorBoxLibraryView()
+
+                    } else {
+                        ElixorDiscoveryView(
+                            searchMode: selectedTab == "Search"
+                        )
                     }
-
-                } else if selectedTab == "Library" {
-                    TorBoxLibraryView()
-
-                } else {
-                    ElixorDiscoveryView(
-                        searchMode: selectedTab == "Search"
-                    )
                 }
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
 
                 bottomNavigation
             }
