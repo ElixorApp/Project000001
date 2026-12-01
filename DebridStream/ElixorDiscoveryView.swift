@@ -40,7 +40,7 @@ struct ElixorDiscoveryView: View {
                     }
                 }
             }
-            .safeAreaPadding(.top, 12)
+            .padding(.top, 50)
             .padding(.bottom, 30)
         }
         .task {
