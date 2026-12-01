@@ -17,32 +17,42 @@ struct ElixorDiscoveryView: View {
     private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 25) {
-                header
+        VStack(spacing: 0) {
 
-                if searchMode {
-                    searchField
-                    searchContent
-                } else {
-                    if let featured = trending.first {
-                        featuredCard(featured)
-                    }
+            // FIXED HEADER — stays below the status bar
+            header
+                .padding(.top, 8)
+                .padding(.bottom, 16)
 
-                    if isLoading {
-                        loadingView
-                    } else if let errorMessage {
-                        errorView(errorMessage)
+            // ONLY THE CONTENT SCROLLS
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 25) {
+
+                    if searchMode {
+                        searchField
+                        searchContent
                     } else {
-                        posterRow(title: "Trending This Week", items: trending)
-                        posterRow(title: "Popular Movies", items: movies)
-                        posterRow(title: "Popular TV Shows", items: shows)
+                        if let featured = trending.first {
+                            featuredCard(featured)
+                        }
+
+                        if isLoading {
+                            loadingView
+                        } else if let errorMessage {
+                            errorView(errorMessage)
+                        } else {
+                            posterRow(title: "Trending This Week", items: trending)
+                            posterRow(title: "Popular Movies", items: movies)
+                            posterRow(title: "Popular TV Shows", items: shows)
+                        }
                     }
                 }
+                .padding(.top, 8)
+                .padding(.bottom, 30)
             }
-            .padding(.top, 50)
-            .padding(.bottom, 30)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(background)
         .task {
             await loadDiscovery()
         }
