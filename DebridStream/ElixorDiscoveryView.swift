@@ -1,6 +1,5 @@
 
 import SwiftUI
-import AVKit
 
 struct ElixorDiscoveryView: View {
     let searchMode: Bool
@@ -428,10 +427,10 @@ struct ElixorTitleDetailView: View {
     @State private var recommendations: [TMDBTitle] = []
     @State private var isLoading = true
 
-    // Playback state
+    // VLC Playback state
     @State private var isPreparingPlayback = false
     @State private var playbackError: String?
-    @State private var player: AVPlayer?
+    @State private var streamURL: URL?
     @State private var showPlayer = false
 
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
@@ -496,9 +495,9 @@ struct ElixorTitleDetailView: View {
             Text(playbackError ?? "Something went wrong.")
         }
         .fullScreenCover(isPresented: $showPlayer) {
-            if let player {
+            if let streamURL {
                 ElixorPlayerView(
-                    player: player,
+                    url: streamURL,
                     title: currentTitle.displayTitle
                 )
             }
@@ -918,13 +917,12 @@ struct ElixorTitleDetailView: View {
                 throw PlaybackSetupError.noVideo
             }
 
-            let streamURL = try TorBoxService.shared.makeStreamingURL(
+            let playbackURL = try TorBoxService.shared.makeStreamingURL(
                 torrentID: torrent.id,
                 fileID: selectedFile.id
             )
 
-            let newPlayer = AVPlayer(url: streamURL)
-            player = newPlayer
+            streamURL = playbackURL
             showPlayer = true
 
         } catch {
