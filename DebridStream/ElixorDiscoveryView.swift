@@ -17,41 +17,37 @@ struct ElixorDiscoveryView: View {
     private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
 
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 25) {
+                if searchMode {
+                    searchField
+                    searchContent
+                } else {
+                    if let featured = trending.first {
+                        featuredCard(featured)
+                    }
 
-            // FIXED HEADER — stays below the status bar
-            header
-                .padding(.top, 8)
-                .padding(.bottom, 16)
-
-            // ONLY THE CONTENT SCROLLS
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 25) {
-
-                    if searchMode {
-                        searchField
-                        searchContent
+                    if isLoading {
+                        loadingView
+                    } else if let errorMessage {
+                        errorView(errorMessage)
                     } else {
-                        if let featured = trending.first {
-                            featuredCard(featured)
-                        }
-
-                        if isLoading {
-                            loadingView
-                        } else if let errorMessage {
-                            errorView(errorMessage)
-                        } else {
-                            posterRow(title: "Trending This Week", items: trending)
-                            posterRow(title: "Popular Movies", items: movies)
-                            posterRow(title: "Popular TV Shows", items: shows)
-                        }
+                        posterRow(title: "Trending This Week", items: trending)
+                        posterRow(title: "Popular Movies", items: movies)
+                        posterRow(title: "Popular TV Shows", items: shows)
                     }
                 }
-                .padding(.top, 8)
-                .padding(.bottom, 30)
             }
+            .padding(.top, 8)
+            .padding(.bottom, 30)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            header
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+                .background(background)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(background)
         .task {
             await loadDiscovery()
@@ -97,13 +93,14 @@ struct ElixorDiscoveryView: View {
                     .foregroundStyle(accent)
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
             Image(systemName: "person.crop.circle")
                 .font(.system(size: 27))
                 .foregroundStyle(.white.opacity(0.85))
         }
         .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity)
     }
 
     private var searchField: some View {
@@ -208,61 +205,71 @@ struct ElixorDiscoveryView: View {
         Button {
             selectedTitle = item
         } label: {
-            ZStack(alignment: .bottomLeading) {
-                if let url = item.backdropURL {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            featuredPlaceholder
+            GeometryReader { geometry in
+                ZStack(alignment: .bottomLeading) {
+                    if let url = item.backdropURL {
+                        AsyncImage(url: url) { phase in
+                            if let image = phase.image {
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(
+                                        width: geometry.size.width,
+                                        height: geometry.size.height
+                                    )
+                                    .clipped()
+                            } else {
+                                featuredPlaceholder
+                            }
                         }
+                    } else {
+                        featuredPlaceholder
                     }
-                } else {
-                    featuredPlaceholder
-                }
 
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        .black.opacity(0.35),
-                        .black.opacity(0.95)
-                    ],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            .black.opacity(0.35),
+                            .black.opacity(0.95)
+                        ],
+                        startPoint: .center,
+                        endPoint: .bottom
+                    )
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("TRENDING NOW")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(2)
-                        .foregroundStyle(accent)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("TRENDING NOW")
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(2)
+                            .foregroundStyle(accent)
 
-                    Text(item.displayTitle)
-                        .font(.system(size: 27, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
+                        Text(item.displayTitle)
+                            .font(.system(size: 27, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
 
-                    HStack(spacing: 10) {
-                        Label(item.rating, systemImage: "star.fill")
-                        Text(item.releaseYear)
-                        Text(item.isTV ? "TV SERIES" : "MOVIE")
+                        HStack(spacing: 10) {
+                            Label(item.rating, systemImage: "star.fill")
+                            Text(item.releaseYear)
+                            Text(item.isTV ? "TV SERIES" : "MOVIE")
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+
+                        Label("View Details", systemImage: "play.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(accent)
+                            .clipShape(Capsule())
+                            .padding(.top, 4)
                     }
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-
-                    Label("View Details", systemImage: "play.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(accent)
-                        .clipShape(Capsule())
-                        .padding(.top, 4)
+                    .padding(20)
                 }
-                .padding(20)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
             }
             .frame(height: 265)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
             .padding(.horizontal, 20)
         }
         .buttonStyle(.plain)
@@ -279,10 +286,7 @@ struct ElixorDiscoveryView: View {
         )
     }
 
-    private func posterRow(
-        title: String,
-        items: [TMDBTitle]
-    ) -> some View {
+    private func posterRow(title: String, items: [TMDBTitle]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(title)
@@ -308,10 +312,7 @@ struct ElixorDiscoveryView: View {
         }
     }
 
-    private func posterCard(
-        _ item: TMDBTitle,
-        width: CGFloat?
-    ) -> some View {
+    private func posterCard(_ item: TMDBTitle, width: CGFloat?) -> some View {
         Button {
             selectedTitle = item
         } label: {
@@ -320,7 +321,9 @@ struct ElixorDiscoveryView: View {
                     if let url = item.posterURL {
                         AsyncImage(url: url) { phase in
                             if let image = phase.image {
-                                image.resizable().scaledToFill()
+                                image
+                                    .resizable()
+                                    .scaledToFill()
                             } else {
                                 posterPlaceholder
                             }
@@ -333,6 +336,7 @@ struct ElixorDiscoveryView: View {
                     width: width,
                     height: width == nil ? 155 : 187
                 )
+                .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 Text(item.displayTitle)
@@ -354,7 +358,7 @@ struct ElixorDiscoveryView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.gray)
             }
-            .frame(width: width)
+            .frame(width: width, alignment: .leading)
         }
         .buttonStyle(.plain)
     }
@@ -378,7 +382,9 @@ struct ElixorDiscoveryView: View {
                     if let url = item.backdropURL {
                         AsyncImage(url: url) { phase in
                             if let image = phase.image {
-                                image.resizable().scaledToFill()
+                                image
+                                    .resizable()
+                                    .scaledToFill()
                             } else {
                                 featuredPlaceholder
                             }
@@ -420,14 +426,9 @@ struct ElixorDiscoveryView: View {
         errorMessage = nil
 
         do {
-            async let trendingTask =
-                TMDBService.shared.fetchTrending()
-
-            async let moviesTask =
-                TMDBService.shared.fetchPopularMovies()
-
-            async let showsTask =
-                TMDBService.shared.fetchPopularTV()
+            async let trendingTask = TMDBService.shared.fetchTrending()
+            async let moviesTask = TMDBService.shared.fetchPopularMovies()
+            async let showsTask = TMDBService.shared.fetchPopularTV()
 
             let (newTrending, newMovies, newShows) = try await (
                 trendingTask,
@@ -438,7 +439,6 @@ struct ElixorDiscoveryView: View {
             trending = newTrending
             movies = newMovies
             shows = newShows
-
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -448,16 +448,13 @@ struct ElixorDiscoveryView: View {
 
     @MainActor
     private func performSearch(_ query: String) async {
-        guard !query.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        ).isEmpty else {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             searchResults = []
             return
         }
 
         do {
-            searchResults =
-                try await TMDBService.shared.searchTitles(query)
+            searchResults = try await TMDBService.shared.searchTitles(query)
         } catch {
             errorMessage = error.localizedDescription
         }
