@@ -53,6 +53,52 @@ struct TMDBTitle: Decodable, Identifiable {
     }
 }
 
+// MARK: - Full Title Details
+
+struct TMDBTitleDetails: Decodable {
+    let runtime: Int?
+    let episode_run_time: [Int]?
+    let genres: [TMDBGenre]?
+
+    var displayRuntime: String {
+        if let runtime, runtime > 0 {
+            return "\(runtime / 60)h \(runtime % 60)m"
+        }
+
+        if let episodeLength = episode_run_time?.first,
+           episodeLength > 0 {
+            return "\(episodeLength) min per episode"
+        }
+
+        return ""
+    }
+
+    var genreNames: [String] {
+        genres?.map { $0.name } ?? []
+    }
+}
+
+struct TMDBGenre: Decodable, Identifiable {
+    let id: Int
+    let name: String
+}
+
+struct TMDBCreditsResponse: Decodable {
+    let cast: [TMDBCastMember]
+}
+
+struct TMDBCastMember: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let character: String?
+    let profile_path: String?
+
+    var profileURL: URL? {
+        guard let profile_path else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w185\(profile_path)")
+    }
+}
+
 // MARK: - TMDB Service
 
 final class TMDBService {
@@ -123,7 +169,7 @@ final class TMDBService {
         return true
     }
 
-    // MARK: Movie & TV Discovery
+    // MARK: Discovery
 
     func fetchTrending() async throws -> [TMDBTitle] {
         let response: TMDBResponse = try await request(
@@ -166,6 +212,40 @@ final class TMDBService {
         }
     }
 
+    // MARK: Title Details
+
+    func fetchTitleDetails(
+        for title: TMDBTitle
+    ) async throws -> TMDBTitleDetails {
+        return try await request(
+            path: "/\(title.mediaType)/\(title.id)"
+        )
+    }
+
+    // MARK: Cast
+
+    func fetchCast(
+        for title: TMDBTitle
+    ) async throws -> [TMDBCastMember] {
+        let response: TMDBCreditsResponse = try await request(
+            path: "/\(title.mediaType)/\(title.id)/credits"
+        )
+
+        return Array(response.cast.prefix(15))
+    }
+
+    // MARK: Recommendations
+
+    func fetchRecommendations(
+        for title: TMDBTitle
+    ) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/\(title.mediaType)/\(title.id)/recommendations"
+        )
+
+        return response.results
+    }
+
     // MARK: Request Handler
 
     private func request<T: Decodable>(
@@ -189,10 +269,12 @@ final class TMDBService {
         }
 
         var request = URLRequest(url: url)
+
         request.setValue(
             "Bearer \(token)",
             forHTTPHeaderField: "Authorization"
         )
+
         request.setValue(
             "application/json",
             forHTTPHeaderField: "Accept"
@@ -215,7 +297,9 @@ final class TMDBService {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw TMDBError.decodingFailed(error.localizedDescription)
+            throw TMDBError.decodingFailed(
+                error.localizedDescription
+            )
         }
     }
 }
@@ -230,6 +314,8 @@ private struct TMDBImageConfiguration: Decodable {
     let secure_base_url: String?
 }
 
+// MARK: - Errors
+
 enum TMDBError: LocalizedError {
     case missingToken
     case invalidResponse
@@ -240,10 +326,13 @@ enum TMDBError: LocalizedError {
         switch self {
         case .missingToken:
             return "Please enter your TMDB Read Access Token."
+
         case .invalidResponse:
             return "TMDB returned an invalid response."
+
         case .requestFailed(let message):
             return message
+
         case .decodingFailed(let message):
             return "Could not read TMDB data: \(message)"
         }
