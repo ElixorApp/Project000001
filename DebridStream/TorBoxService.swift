@@ -55,7 +55,7 @@ final class TorBoxService {
         SecItemDelete(query as CFDictionary)
     }
 
-    // MARK: - TorBox API
+    // MARK: - TorBox Connection
 
     func testConnection() async throws -> Bool {
         guard let apiKey = getAPIKey() else {
@@ -79,9 +79,71 @@ final class TorBoxService {
 
         return httpResponse.statusCode == 200
     }
+
+    // MARK: - Torrent Library
+
+    func getTorrents() async throws -> [TorBoxTorrent] {
+        guard let apiKey = getAPIKey() else {
+            throw TorBoxError.missingAPIKey
+        }
+
+        var components = URLComponents(
+            string: "https://api.torbox.app/v1/api/torrents/mylist"
+        )!
+
+        components.queryItems = [
+            URLQueryItem(name: "limit", value: "50"),
+            URLQueryItem(name: "files", value: "false")
+        ]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "GET"
+
+        request.setValue(
+            "Bearer \(apiKey)",
+            forHTTPHeaderField: "Authorization"
+        )
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw TorBoxError.invalidResponse
+        }
+
+        guard httpResponse.statusCode == 200 else {
+            throw TorBoxError.requestFailed(
+                "TorBox returned HTTP \(httpResponse.statusCode)"
+            )
+        }
+
+        let decoded = try JSONDecoder().decode(
+            TorBoxTorrentResponse.self,
+            from: data
+        )
+
+        guard decoded.success else {
+            throw TorBoxError.requestFailed(
+                decoded.error ?? decoded.detail ?? "TorBox request failed"
+            )
+        }
+
+        return decoded.data ?? []
+    }
 }
 
-enum TorBoxError: Error {
+enum TorBoxError: LocalizedError {
     case missingAPIKey
     case invalidResponse
+    case requestFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingAPIKey:
+            return "Please enter your TorBox API key in Settings."
+        case .invalidResponse:
+            return "TorBox returned an invalid response."
+        case .requestFailed(let message):
+            return message
+        }
+    }
 }
