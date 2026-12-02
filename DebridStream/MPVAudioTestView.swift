@@ -86,7 +86,7 @@ private final class MPVAudioTestController: ObservableObject {
         mpv = context
         log("MPV engine created.")
 
-        let logResult = mpv_request_log_messages(context, "info")
+        let logResult = mpv_request_log_messages(context, "debug")
         log("MPV logging request: \(errorDescription(logResult))")
 
         let options: [(String, String)] = [
@@ -119,6 +119,7 @@ private final class MPVAudioTestController: ObservableObject {
         }
 
         log("MPV initialization successful.")
+        logBuildCapabilities(context)
         observeProperties(context)
 
         mpv_set_wakeup_callback(
@@ -151,6 +152,36 @@ private final class MPVAudioTestController: ObservableObject {
         isReady = true
         status = "MPV accepted the stream. Waiting for file-loaded event..."
         log("Load command accepted: \(errorDescription(loadResult))")
+    }
+
+    private func logBuildCapabilities(_ context: OpaquePointer) {
+        log("========== MPV BUILD CAPABILITIES ==========")
+
+        if let protocols = getOSDString(context, "protocol-list") {
+            let normalized = protocols.lowercased()
+            let httpsAvailable = normalized.contains("https")
+
+            log("MPV PROTOCOL LIST: \(protocols)")
+            log("MPV HTTPS PREFIX: \(httpsAvailable ? "PRESENT" : "MISSING")")
+        } else {
+            log("MPV PROTOCOL LIST: unavailable through libmpv.")
+        }
+
+        if let decoders = getOSDString(context, "decoder-list") {
+            let normalized = decoders.lowercased()
+
+            log("MPV DECODER LIST: \(decoders)")
+            log(
+                "MPV DECODER CHECK: TrueHD=\(normalized.contains("truehd")) | " +
+                "AC3=\(normalized.contains("ac3")) | " +
+                "EAC3=\(normalized.contains("eac3")) | " +
+                "DTS=\(normalized.contains("dca"))"
+            )
+        } else {
+            log("MPV DECODER LIST: unavailable through libmpv.")
+        }
+
+        log("========== END BUILD CAPABILITIES ==========")
     }
 
     private func observeProperties(_ context: OpaquePointer) {
@@ -416,6 +447,16 @@ private final class MPVAudioTestController: ObservableObject {
         return pointers.withUnsafeMutableBufferPointer { buffer in
             mpv_command(context, buffer.baseAddress)
         }
+    }
+
+    private func getOSDString(_ context: OpaquePointer, _ name: String) -> String? {
+        guard let pointer = mpv_get_property_osd_string(context, name) else {
+            return nil
+        }
+
+        let value = String(cString: pointer)
+        mpv_free(pointer)
+        return value
     }
 
     private func getString(_ context: OpaquePointer, _ name: String) -> String? {
@@ -713,7 +754,7 @@ struct MPVAudioTestView: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
 
-            Text("First, let MPV load and detect the tracks. Try English TrueHD 7.1, then English AC-3. Listen for 15–20 seconds on each. We need to compare actual playback and the reported audio output.")
+            Text("This test checks MPV's compiled protocols and audio decoders before testing playback. If the stream loads, try English TrueHD 7.1, then English AC-3. Listen for 15–20 seconds on each.")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.65))
         }
