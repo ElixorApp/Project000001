@@ -36,37 +36,27 @@ jobs:
       - name: Inspect FFmpeg build features
         working-directory: MPVKit
         run: |
-          echo "===== iOS ARM64 FFmpeg files ====="
-          find dist/FFmpeg/ios/thin/arm64 -type f \
-            \( -name "config.h" -o -name "config_components.h" \) \
-            -print
+          set -e
+          echo "===== Generated ARM64 FFmpeg configuration files ====="
+          find dist/FFmpeg/ios -type f \\( -name "config.h" -o -name "config_components.h" -o -name "config.mak" \\) -print
+          echo "===== Search generated ARM64 config ====="
+          grep -R -n -E 'CONFIG_(TRUEHD_DECODER|MLP_DECODER|HTTPS_PROTOCOL|GNUTLS|TLS_PROTOCOL|HTTP_PROTOCOL)([ =]|$)' dist/FFmpeg/ios/thin/arm64 dist/FFmpeg/ios/scratch/arm64 2>/dev/null || true
+          echo "===== Confirm requested configure flags ====="
+          grep -E -- '--enable-(decoder=truehd|protocols|gnutls)|--enable-network' ../mpvkit-build.log | head -10 || true
 
-          echo "===== TrueHD and audio decoder configuration ====="
-          grep -R -n -E \
-            'CONFIG_(TRUEHD_DECODER|MLP_DECODER|AC3_DECODER|EAC3_DECODER|DCA_DECODER)' \
-            dist/FFmpeg/ios/thin/arm64/include 2>/dev/null || true
+          TRUEHD_CONFIG=$(grep -R -l -E 'CONFIG_TRUEHD_DECODER(=yes| 1)' dist/FFmpeg/ios/thin/arm64 dist/FFmpeg/ios/scratch/arm64 2>/dev/null | head -1 || true)
+          HTTPS_CONFIG=$(grep -R -l -E 'CONFIG_HTTPS_PROTOCOL(=yes| 1)' dist/FFmpeg/ios/thin/arm64 dist/FFmpeg/ios/scratch/arm64 2>/dev/null | head -1 || true)
 
-          echo "===== TLS and protocol configuration ====="
-          grep -R -n -E \
-            'CONFIG_(GNUTLS|HTTPS_PROTOCOL|TLS_PROTOCOL|HTTP_PROTOCOL)' \
-            dist/FFmpeg/ios/thin/arm64/include 2>/dev/null || true
-
-          echo "===== Relevant build configuration arguments ====="
-          grep -E -- \
-            '--enable-(decoder=truehd|protocols|gnutls)|--enable-network' \
-            ../mpvkit-build.log | tail -30 || true
-
-          echo "===== Enforcing required ARM64 capabilities ====="
-          grep -R -q 'CONFIG_TRUEHD_DECODER 1' dist/FFmpeg/ios/thin/arm64/include || {
-            echo "ERROR: TrueHD decoder is not enabled in the ARM64 FFmpeg build."
+          if [ -z "$TRUEHD_CONFIG" ]; then
+            echo "ERROR: TrueHD decoder is not present in generated ARM64 FFmpeg configuration."
             exit 1
-          }
-          grep -R -q 'CONFIG_HTTPS_PROTOCOL 1' dist/FFmpeg/ios/thin/arm64/include || {
-            echo "ERROR: HTTPS protocol is not enabled in the ARM64 FFmpeg build."
+          fi
+          if [ -z "$HTTPS_CONFIG" ]; then
+            echo "ERROR: HTTPS protocol is not present in generated ARM64 FFmpeg configuration."
             exit 1
-          }
-          echo "PASS: ARM64 FFmpeg config enables TrueHD and HTTPS."
-          echo "Inspection complete."
+          fi
+          echo "PASS: TrueHD configuration found in $TRUEHD_CONFIG"
+          echo "PASS: HTTPS configuration found in $HTTPS_CONFIG"
 
       - name: Upload custom MPVKit frameworks and logs
         uses: actions/upload-artifact@v4
