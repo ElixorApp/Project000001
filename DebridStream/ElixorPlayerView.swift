@@ -481,12 +481,13 @@ struct ElixorPlayerView: View {
             "ELIXOR AUDIO: Requesting track \(option.id + 1): \(option.name) — \(option.detail) | VLC Track ID: \(requestedTrackID)"
         )
 
-        // Ask VLC to select this audio track.
-        option.track.isSelectedExclusively = true
+        // Use VLCKit's selected-track-list API for this test instead of
+        // isSelectedExclusively, which calls libvlc_media_player_select_track.
+        // This setter uses libvlc_media_player_select_tracks_by_ids.
+        option.track.isSelected = true
 
         revealControls()
 
-        // Give VLC time to apply the selection before checking its state.
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
 
