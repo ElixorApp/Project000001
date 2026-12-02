@@ -11,8 +11,7 @@ packages:
     exactVersion: 4.0.0-a26
 
   MPVKit:
-    url: https://github.com/NuvioMedia/MPVKit.git
-    branch: Nuvio
+    path: Vendor/MPVKit
 
 settings:
   base:
