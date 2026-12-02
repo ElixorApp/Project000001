@@ -322,7 +322,7 @@ struct ElixorPlayerView: View {
         }
 
         let target = min(max(seconds, 0), duration)
-        mediaPlayer.position = Float(target / duration)
+        mediaPlayer.position = target / duration
         currentTime = target
     }
 
