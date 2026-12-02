@@ -21,7 +21,8 @@ struct ElixorPlayerView: View {
     @State private var isCheckingSource = true
     @State private var playbackMessage: String?
 
-    private let startupTimeout: UInt64 = 12_000_000_000
+    private let startupTimeout: UInt64 = 18_000_000_000
+    private let minimumPlaybackTime = 3_000
 
     init(
         url: URL,
@@ -216,16 +217,24 @@ struct ElixorPlayerView: View {
                 return
             }
 
-            // VLC must actually have a video output.
-            if mediaPlayer.hasVideoOut {
-                print("ELIXOR PLAYER: Video output detected")
+            let playbackTime = mediaPlayer.time?.intValue ?? 0
+            let hasVideo = mediaPlayer.hasVideoOut
+
+            print(
+                "ELIXOR PLAYER: Startup check — video: \(hasVideo), time: \(playbackTime)ms"
+            )
+
+            if hasVideo && playbackTime >= minimumPlaybackTime {
+                print("ELIXOR PLAYER: Playback confirmed")
                 isCheckingSource = false
                 playbackMessage = nil
                 startupTask = nil
                 return
             }
 
-            print("ELIXOR PLAYER: No video output after startup timeout")
+            print(
+                "ELIXOR PLAYER: Source failed startup validation. Trying next source."
+            )
 
             tryNextSource(after: newURL)
         }
