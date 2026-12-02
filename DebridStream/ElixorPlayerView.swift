@@ -6,10 +6,36 @@ import VLCKit
 struct ElixorPlayerView: View {
     let url: URL
     let title: String
+    let streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
+
     @State private var mediaPlayer = VLCMediaPlayer()
     @State private var isPlaying = true
+    @State private var showSourcePicker = false
+    @State private var activeURL: URL
+    @State private var activeSourceLabel: String
+
+    init(
+        url: URL,
+        title: String,
+        streams: [ElixorStreamCandidate] = []
+    ) {
+        self.url = url
+        self.title = title
+        self.streams = streams
+
+        let initialStream = streams.first {
+            $0.url == url
+        }
+
+        _activeURL = State(initialValue: url)
+        _activeSourceLabel = State(
+            initialValue: initialStream.map {
+                "\($0.providerName) — \($0.streamName)"
+            } ?? "Current stream"
+        )
+    }
 
     var body: some View {
         ZStack {
@@ -33,12 +59,32 @@ struct ElixorPlayerView: View {
                             .clipShape(Circle())
                     }
 
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+
+                        Text(activeSourceLabel)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .lineLimit(1)
+                    }
 
                     Spacer()
+
+                    if streams.count > 1 {
+                        Button {
+                            showSourcePicker = true
+                        } label: {
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(12)
+                                .background(.black.opacity(0.65))
+                                .clipShape(Circle())
+                        }
+                    }
                 }
                 .padding()
 
@@ -63,9 +109,24 @@ struct ElixorPlayerView: View {
                 .padding(.bottom, 35)
             }
         }
+        .confirmationDialog(
+            "Available streams",
+            isPresented: $showSourcePicker,
+            titleVisibility: .visible
+        ) {
+            ForEach(streams) { stream in
+                Button(
+                    "\(stream.providerName): \(stream.streamName)"
+                ) {
+                    switchTo(stream)
+                }
+            }
+
+            Button("Cancel", role: .cancel) {}
+        }
         .preferredColorScheme(.dark)
         .onAppear {
-            mediaPlayer.media = VLCMedia(url: url)
+            mediaPlayer.media = VLCMedia(url: activeURL)
             mediaPlayer.play()
             isPlaying = true
         }
@@ -73,6 +134,21 @@ struct ElixorPlayerView: View {
             mediaPlayer.stop()
             mediaPlayer.drawable = nil
         }
+    }
+
+    private func switchTo(_ stream: ElixorStreamCandidate) {
+        guard stream.url != activeURL else {
+            return
+        }
+
+        activeURL = stream.url
+        activeSourceLabel = "\(stream.providerName) — \(stream.streamName)"
+
+        mediaPlayer.stop()
+        mediaPlayer.media = VLCMedia(url: stream.url)
+        mediaPlayer.play()
+
+        isPlaying = true
     }
 }
 
