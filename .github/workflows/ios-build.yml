@@ -62,6 +62,9 @@ jobs:
 
           test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
 
+      - name: Confirm custom MPVKit integration is prepared
+        run: test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
