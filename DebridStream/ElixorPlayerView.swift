@@ -1,3 +1,4 @@
+
 import SwiftUI
 import UIKit
 import AVFoundation
@@ -450,16 +451,7 @@ struct ElixorPlayerView: View {
         } else {
             ForEach(audioTracks) { option in
                 Button {
-                    ElixorDiagnostics.shared.log(
-                        "ELIXOR AUDIO: Selecting track \(option.id): \(option.name) — \(option.detail)"
-                    )
-
-                    option.track.isSelectedExclusively = true
-                    refreshTrackOptions()
-                    logAudioPipelineSnapshot(
-                        reason: "After selecting audio track"
-                    )
-                    revealControls()
+                    selectAndVerifyAudioTrack(option)
                 } label: {
                     if option.detail.isEmpty {
                         Text(
@@ -478,6 +470,66 @@ struct ElixorPlayerView: View {
         }
 
         Button("Cancel", role: .cancel) {}
+    }
+
+    // MARK: - Verified Audio Track Selection
+
+    private func selectAndVerifyAudioTrack(_ option: VLCTrackOption) {
+        let requestedTrackID = option.track.trackId
+
+        ElixorDiagnostics.shared.log(
+            "ELIXOR AUDIO: Requesting track \(option.id + 1): \(option.name) — \(option.detail) | VLC Track ID: \(requestedTrackID)"
+        )
+
+        // Ask VLC to select this audio track.
+        option.track.isSelectedExclusively = true
+
+        revealControls()
+
+        // Give VLC time to apply the selection before checking its state.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+
+            let currentTracks = mediaPlayer.audioTracks
+
+            let requestedTrack = currentTracks.first {
+                $0.trackId == requestedTrackID
+            }
+
+            let selectedTracks = currentTracks.filter {
+                $0.isSelected
+            }
+
+            let requestedIsSelected = requestedTrack?.isSelected ?? false
+
+            if requestedIsSelected {
+                ElixorDiagnostics.shared.log(
+                    "ELIXOR AUDIO VERIFY: SUCCESS — Requested track \(option.id + 1) is selected. VLC Track ID: \(requestedTrackID)"
+                )
+            } else {
+                ElixorDiagnostics.shared.log(
+                    "ELIXOR AUDIO VERIFY: FAILURE — Requested track \(option.id + 1) was NOT selected. VLC Track ID: \(requestedTrackID)"
+                )
+            }
+
+            if selectedTracks.isEmpty {
+                ElixorDiagnostics.shared.log(
+                    "ELIXOR AUDIO VERIFY: VLC reports ZERO selected audio tracks."
+                )
+            } else {
+                for track in selectedTracks {
+                    ElixorDiagnostics.shared.log(
+                        "ELIXOR AUDIO VERIFY: Currently selected — \(track.trackName) | Codec: \(track.codecName()) | VLC Track ID: \(track.trackId)"
+                    )
+                }
+            }
+
+            refreshTrackOptions()
+
+            logAudioPipelineSnapshot(
+                reason: "One second after audio selection"
+            )
+        }
     }
 
     @ViewBuilder
