@@ -3,6 +3,11 @@ import SwiftUI
 import UIKit
 import VLCKit
 
+private struct VLCTrackOption: Identifiable {
+    let id: Int
+    let name: String
+}
+
 struct ElixorPlayerView: View {
     let url: URL
     let title: String
@@ -13,11 +18,17 @@ struct ElixorPlayerView: View {
 
     @State private var mediaPlayer = VLCMediaPlayer()
     @State private var isPlaying = true
+
     @State private var showSourcePicker = false
+    @State private var showAudioPicker = false
+    @State private var showSubtitlePicker = false
+
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
+
     @State private var triedURLs = Set<String>()
     @State private var startupTask: Task<Void, Never>?
+
     @State private var isCheckingSource = true
     @State private var playbackMessage: String?
 
@@ -25,8 +36,15 @@ struct ElixorPlayerView: View {
     @State private var duration: Double = 0
     @State private var isSeeking = false
 
+    @State private var controlsVisible = true
+    @State private var hideControlsTask: Task<Void, Never>?
+
+    @State private var audioTracks: [VLCTrackOption] = []
+    @State private var subtitleTracks: [VLCTrackOption] = []
+
     private let startupTimeout: UInt64 = 8_000_000_000
     private let minimumPlaybackTime = 3_000
+    private let controlsHideDelay: UInt64 = 3_000_000_000
 
     init(
         url: URL,
@@ -57,6 +75,10 @@ struct ElixorPlayerView: View {
 
             VLCVideoSurface(player: mediaPlayer)
                 .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    revealControls()
+                }
 
             VStack(spacing: 0) {
                 // MARK: Top Bar
@@ -64,6 +86,7 @@ struct ElixorPlayerView: View {
                 HStack(spacing: 14) {
                     Button {
                         startupTask?.cancel()
+                        hideControlsTask?.cancel()
                         mediaPlayer.pause()
                         dismiss()
                     } label: {
@@ -88,26 +111,13 @@ struct ElixorPlayerView: View {
                     }
 
                     Spacer()
-
-                    if streams.count > 1 {
-                        Button {
-                            showSourcePicker = true
-                        } label: {
-                            Image(systemName: "arrow.left.arrow.right")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 42, height: 42)
-                                .background(.black.opacity(0.55))
-                                .clipShape(Circle())
-                        }
-                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
 
                 Spacer()
 
-                // MARK: Center Playback Controls
+                // MARK: Center Controls
 
                 if isCheckingSource {
                     VStack(spacing: 12) {
@@ -137,6 +147,7 @@ struct ElixorPlayerView: View {
                         if streams.count > 1 {
                             Button("Choose another source") {
                                 showSourcePicker = true
+                                revealControls()
                             }
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.black)
@@ -193,15 +204,16 @@ struct ElixorPlayerView: View {
 
                 Spacer()
 
-                // MARK: Timeline
+                // MARK: Bottom Player Panel
 
                 if !isCheckingSource && playbackMessage == nil {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 12) {
                         Slider(
                             value: $currentTime,
                             in: 0...max(duration, 1),
                             onEditingChanged: { editing in
                                 isSeeking = editing
+                                revealControls()
 
                                 if !editing {
                                     seek(to: currentTime)
@@ -223,11 +235,53 @@ struct ElixorPlayerView: View {
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.white)
+
+                        // Bottom options row
+
+                        HStack(spacing: 0) {
+                            bottomOption(
+                                icon: "arrow.left.arrow.right",
+                                title: "Sources",
+                                detail: "\(streams.count)"
+                            ) {
+                                showSourcePicker = true
+                            }
+
+                            Spacer(minLength: 8)
+
+                            bottomOption(
+                                icon: "waveform",
+                                title: "Audio",
+                                detail: audioTracks.count > 1
+                                    ? "\(audioTracks.count) tracks"
+                                    : "Track"
+                            ) {
+                                refreshTrackOptions()
+                                showAudioPicker = true
+                            }
+
+                            Spacer(minLength: 8)
+
+                            bottomOption(
+                                icon: "captions.bubble",
+                                title: "Subtitles",
+                                detail: subtitleTracks.isEmpty
+                                    ? "Options"
+                                    : "\(subtitleTracks.count) tracks"
+                            ) {
+                                refreshTrackOptions()
+                                showSubtitlePicker = true
+                            }
+                        }
+                        .padding(.top, 4)
                     }
                     .padding(.horizontal, 22)
                     .padding(.bottom, 22)
                 }
             }
+            .opacity(controlsVisible ? 1 : 0)
+            .allowsHitTesting(controlsVisible)
+            .animation(.easeInOut(duration: 0.25), value: controlsVisible)
             .background {
                 VStack {
                     LinearGradient(
@@ -240,17 +294,22 @@ struct ElixorPlayerView: View {
                     Spacer()
 
                     LinearGradient(
-                        colors: [.clear, .black.opacity(0.8)],
+                        colors: [.clear, .black.opacity(0.85)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: 150)
+                    .frame(height: 210)
                 }
                 .ignoresSafeArea()
+                .opacity(controlsVisible ? 1 : 0)
+                .animation(.easeInOut(duration: 0.25), value: controlsVisible)
             }
         }
+
+        // MARK: Source Menu
+
         .confirmationDialog(
-            "Available streams",
+            "Available Sources",
             isPresented: $showSourcePicker,
             titleVisibility: .visible
         ) {
@@ -264,18 +323,185 @@ struct ElixorPlayerView: View {
 
             Button("Cancel", role: .cancel) {}
         }
+
+        // MARK: Audio Menu
+
+        .confirmationDialog(
+            "Audio Tracks",
+            isPresented: $showAudioPicker,
+            titleVisibility: .visible
+        ) {
+            if audioTracks.isEmpty {
+                Button("No alternate audio tracks available") {}
+            } else {
+                ForEach(audioTracks) { track in
+                    Button(
+                        track.name + (
+                            mediaPlayer.currentAudioTrackIndex == track.id
+                                ? " ✓"
+                                : ""
+                        )
+                    ) {
+                        mediaPlayer.currentAudioTrackIndex = track.id
+                        revealControls()
+                    }
+                }
+            }
+
+            Button("Cancel", role: .cancel) {}
+        }
+
+        // MARK: Subtitle Menu
+
+        .confirmationDialog(
+            "Subtitles",
+            isPresented: $showSubtitlePicker,
+            titleVisibility: .visible
+        ) {
+            Button(
+                mediaPlayer.currentVideoSubTitleIndex == 0
+                    ? "Off ✓"
+                    : "Off"
+            ) {
+                mediaPlayer.currentVideoSubTitleIndex = 0
+                revealControls()
+            }
+
+            if subtitleTracks.isEmpty {
+                Button("No subtitle tracks available") {}
+            } else {
+                ForEach(subtitleTracks) { track in
+                    Button(
+                        track.name + (
+                            mediaPlayer.currentVideoSubTitleIndex == track.id
+                                ? " ✓"
+                                : ""
+                        )
+                    ) {
+                        mediaPlayer.currentVideoSubTitleIndex = track.id
+                        revealControls()
+                    }
+                }
+            }
+
+            Button("Cancel", role: .cancel) {}
+        }
+
         .preferredColorScheme(.dark)
+
         .onAppear {
             startPlayback(url, label: activeSourceLabel)
+            revealControls()
         }
+
         .task {
             await monitorPlayback()
         }
+
         .onDisappear {
             startupTask?.cancel()
+            hideControlsTask?.cancel()
             mediaPlayer.stop()
             mediaPlayer.drawable = nil
         }
+    }
+
+    // MARK: - Bottom Option Button
+
+    private func bottomOption(
+        icon: String,
+        title: String,
+        detail: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            revealControls()
+            action()
+        } label: {
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: .semibold))
+
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+
+                Text(detail)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+            .foregroundStyle(.white)
+            .frame(minWidth: 76)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Auto-Hide Controls
+
+    private func revealControls() {
+        controlsVisible = true
+
+        hideControlsTask?.cancel()
+
+        guard isPlaying,
+              !isCheckingSource,
+              playbackMessage == nil else {
+            return
+        }
+
+        hideControlsTask = Task { @MainActor in
+            do {
+                try await Task.sleep(
+                    nanoseconds: controlsHideDelay
+                )
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled,
+                  isPlaying,
+                  !showSourcePicker,
+                  !showAudioPicker,
+                  !showSubtitlePicker else {
+                return
+            }
+
+            withAnimation(.easeInOut(duration: 0.25)) {
+                controlsVisible = false
+            }
+        }
+    }
+
+    // MARK: - Track Information
+
+    private func refreshTrackOptions() {
+        let audioNames = mediaPlayer.audioTrackNames as? [String] ?? []
+        let audioIndexes = mediaPlayer.audioTrackIndexes as? [NSNumber] ?? []
+
+        audioTracks = zip(audioNames, audioIndexes).map {
+            VLCTrackOption(
+                id: $0.1.intValue,
+                name: $0.0
+            )
+        }
+
+        let subtitleNames = mediaPlayer.videoSubTitlesNames as? [String] ?? []
+        let subtitleIndexes = mediaPlayer.videoSubTitlesIndexes as? [NSNumber] ?? []
+
+        subtitleTracks = zip(subtitleNames, subtitleIndexes)
+            .compactMap { name, index in
+                let trackID = index.intValue
+
+                guard trackID != 0 else {
+                    return nil
+                }
+
+                return VLCTrackOption(
+                    id: trackID,
+                    name: name
+                )
+            }
     }
 
     // MARK: - Playback Monitoring
@@ -287,12 +513,15 @@ struct ElixorPlayerView: View {
                 currentTime = Double(mediaPlayer.time.intValue) / 1000
 
                 let mediaLength = mediaPlayer.media?.length.intValue ?? 0
+
                 if mediaLength > 0 {
                     duration = Double(mediaLength) / 1000
                 }
             }
 
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            refreshTrackOptions()
+
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
     }
 
@@ -302,13 +531,18 @@ struct ElixorPlayerView: View {
         if mediaPlayer.isPlaying {
             mediaPlayer.pause()
             isPlaying = false
+            hideControlsTask?.cancel()
+            controlsVisible = true
         } else {
             mediaPlayer.play()
             isPlaying = true
+            revealControls()
         }
     }
 
     private func skip(by seconds: Double) {
+        revealControls()
+
         guard duration > 0 else {
             return
         }
@@ -324,6 +558,7 @@ struct ElixorPlayerView: View {
         let target = min(max(seconds, 0), duration)
         mediaPlayer.position = target / duration
         currentTime = target
+        revealControls()
     }
 
     private func formatTime(_ seconds: Double) -> String {
@@ -356,14 +591,22 @@ struct ElixorPlayerView: View {
 
     private func startPlayback(_ newURL: URL, label: String) {
         startupTask?.cancel()
+        hideControlsTask?.cancel()
 
         activeURL = newURL
         activeSourceLabel = label
+
         isCheckingSource = true
         playbackMessage = nil
         isPlaying = true
+
         currentTime = 0
         duration = 0
+
+        audioTracks = []
+        subtitleTracks = []
+
+        controlsVisible = true
 
         mediaPlayer.stop()
         mediaPlayer.media = VLCMedia(url: newURL)
@@ -394,9 +637,13 @@ struct ElixorPlayerView: View {
 
             if hasVideo && playbackTime >= minimumPlaybackTime {
                 print("ELIXOR PLAYER: Playback confirmed")
+
                 isCheckingSource = false
                 playbackMessage = nil
                 startupTask = nil
+
+                refreshTrackOptions()
+                revealControls()
                 return
             }
 
