@@ -21,6 +21,10 @@ struct ElixorPlayerView: View {
     @State private var isCheckingSource = true
     @State private var playbackMessage: String?
 
+    @State private var currentTime: Double = 0
+    @State private var duration: Double = 0
+    @State private var isSeeking = false
+
     private let startupTimeout: UInt64 = 8_000_000_000
     private let minimumPlaybackTime = 3_000
 
@@ -54,29 +58,31 @@ struct ElixorPlayerView: View {
             VLCVideoSurface(player: mediaPlayer)
                 .ignoresSafeArea()
 
-            VStack {
+            VStack(spacing: 0) {
+                // MARK: Top Bar
+
                 HStack(spacing: 14) {
                     Button {
                         startupTask?.cancel()
                         mediaPlayer.pause()
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
-                            .font(.headline)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 19, weight: .bold))
                             .foregroundStyle(.white)
-                            .padding(12)
-                            .background(.black.opacity(0.65))
+                            .frame(width: 42, height: 42)
+                            .background(.black.opacity(0.55))
                             .clipShape(Circle())
                     }
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(title)
-                            .font(.headline)
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
 
                         Text(activeSourceLabel)
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(.white.opacity(0.65))
                             .lineLimit(1)
                     }
@@ -90,32 +96,37 @@ struct ElixorPlayerView: View {
                             Image(systemName: "arrow.left.arrow.right")
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(.white)
-                                .padding(12)
-                                .background(.black.opacity(0.65))
+                                .frame(width: 42, height: 42)
+                                .background(.black.opacity(0.55))
                                 .clipShape(Circle())
                         }
                     }
                 }
-                .padding()
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
 
                 Spacer()
 
+                // MARK: Center Playback Controls
+
                 if isCheckingSource {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 12) {
                         ProgressView()
                             .tint(.white)
+                            .scaleEffect(1.3)
 
                         Text(playbackMessage ?? "Connecting to stream...")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(.white)
                     }
-                    .padding(18)
-                    .background(.black.opacity(0.75))
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .padding(22)
+                    .background(.black.opacity(0.7))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+
                 } else if let playbackMessage {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle")
-                            .font(.system(size: 25))
+                            .font(.system(size: 28))
                             .foregroundStyle(.white)
 
                         Text(playbackMessage)
@@ -129,35 +140,113 @@ struct ElixorPlayerView: View {
                             }
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 11)
                             .background(.white)
                             .clipShape(Capsule())
                         }
                     }
-                    .padding(20)
-                    .background(.black.opacity(0.8))
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .padding(22)
+                    .background(.black.opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+
                 } else {
-                    Button {
-                        if mediaPlayer.isPlaying {
-                            mediaPlayer.pause()
-                            isPlaying = false
-                        } else {
-                            mediaPlayer.play()
-                            isPlaying = true
-                        }
-                    } label: {
-                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 22, weight: .bold))
+                    HStack(spacing: 48) {
+                        Button {
+                            skip(by: -10)
+                        } label: {
+                            VStack(spacing: 5) {
+                                Image(systemName: "gobackward.10")
+                                    .font(.system(size: 34))
+
+                                Text("10 sec")
+                                    .font(.system(size: 10, weight: .medium))
+                            }
                             .foregroundStyle(.white)
-                            .padding(18)
-                            .background(.black.opacity(0.65))
-                            .clipShape(Circle())
+                        }
+
+                        Button {
+                            togglePlayback()
+                        } label: {
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 30, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 76, height: 76)
+                                .background(.white.opacity(0.2))
+                                .clipShape(Circle())
+                        }
+
+                        Button {
+                            skip(by: 10)
+                        } label: {
+                            VStack(spacing: 5) {
+                                Image(systemName: "goforward.10")
+                                    .font(.system(size: 34))
+
+                                Text("10 sec")
+                                    .font(.system(size: 10, weight: .medium))
+                            }
+                            .foregroundStyle(.white)
+                        }
                     }
                 }
 
                 Spacer()
+
+                // MARK: Timeline
+
+                if !isCheckingSource && playbackMessage == nil {
+                    VStack(spacing: 8) {
+                        Slider(
+                            value: $currentTime,
+                            in: 0...max(duration, 1),
+                            onEditingChanged: { editing in
+                                isSeeking = editing
+
+                                if !editing {
+                                    seek(to: currentTime)
+                                }
+                            }
+                        )
+                        .tint(.white)
+
+                        HStack {
+                            Text(formatTime(currentTime))
+
+                            Spacer()
+
+                            Text("-\(formatTime(max(duration - currentTime, 0)))")
+
+                            Text(formatTime(duration))
+                                .foregroundStyle(.white.opacity(0.65))
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 22)
+                }
+            }
+            .background {
+                VStack {
+                    LinearGradient(
+                        colors: [.black.opacity(0.75), .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 150)
+
+                    Spacer()
+
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(0.8)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 150)
+                }
+                .ignoresSafeArea()
             }
         }
         .confirmationDialog(
@@ -179,11 +268,88 @@ struct ElixorPlayerView: View {
         .onAppear {
             startPlayback(url, label: activeSourceLabel)
         }
+        .task {
+            await monitorPlayback()
+        }
         .onDisappear {
             startupTask?.cancel()
             mediaPlayer.stop()
             mediaPlayer.drawable = nil
         }
+    }
+
+    // MARK: - Playback Monitoring
+
+    @MainActor
+    private func monitorPlayback() async {
+        while !Task.isCancelled {
+            if !isSeeking {
+                currentTime = Double(mediaPlayer.time.intValue) / 1000
+
+                let mediaLength = mediaPlayer.media?.length.intValue ?? 0
+                if mediaLength > 0 {
+                    duration = Double(mediaLength) / 1000
+                }
+            }
+
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+    }
+
+    // MARK: - Playback Controls
+
+    private func togglePlayback() {
+        if mediaPlayer.isPlaying {
+            mediaPlayer.pause()
+            isPlaying = false
+        } else {
+            mediaPlayer.play()
+            isPlaying = true
+        }
+    }
+
+    private func skip(by seconds: Double) {
+        guard duration > 0 else {
+            return
+        }
+
+        seek(to: currentTime + seconds)
+    }
+
+    private func seek(to seconds: Double) {
+        guard duration > 0 else {
+            return
+        }
+
+        let target = min(max(seconds, 0), duration)
+        mediaPlayer.position = Float(target / duration)
+        currentTime = target
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite else {
+            return "0:00"
+        }
+
+        let total = max(Int(seconds), 0)
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let remainingSeconds = total % 60
+
+        if hours > 0 {
+            return String(
+                format: "%d:%02d:%02d",
+                hours,
+                minutes,
+                remainingSeconds
+            )
+        }
+
+        return String(
+            format: "%d:%02d",
+            minutes,
+            remainingSeconds
+        )
     }
 
     // MARK: - Start Playback
@@ -196,6 +362,8 @@ struct ElixorPlayerView: View {
         isCheckingSource = true
         playbackMessage = nil
         isPlaying = true
+        currentTime = 0
+        duration = 0
 
         mediaPlayer.stop()
         mediaPlayer.media = VLCMedia(url: newURL)
