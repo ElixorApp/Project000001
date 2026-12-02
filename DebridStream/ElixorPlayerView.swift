@@ -217,7 +217,8 @@ struct ElixorPlayerView: View {
                 return
             }
 
-            let playbackTime = mediaPlayer.time?.intValue ?? 0
+            // VLCTime is non-optional.
+            let playbackTime = mediaPlayer.time.intValue
             let hasVideo = mediaPlayer.hasVideoOut
 
             print(
