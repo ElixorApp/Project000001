@@ -3,6 +3,9 @@ name: Build Custom MPVKit for iOS
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -53,7 +56,17 @@ jobs:
             '--enable-(decoder=truehd|protocols|gnutls)|--enable-network' \
             ../mpvkit-build.log | tail -30 || true
 
-          echo "Inspection complete. Continuing to artifact upload."
+          echo "===== Enforcing required ARM64 capabilities ====="
+          grep -R -q 'CONFIG_TRUEHD_DECODER 1' dist/FFmpeg/ios/thin/arm64/include || {
+            echo "ERROR: TrueHD decoder is not enabled in the ARM64 FFmpeg build."
+            exit 1
+          }
+          grep -R -q 'CONFIG_HTTPS_PROTOCOL 1' dist/FFmpeg/ios/thin/arm64/include || {
+            echo "ERROR: HTTPS protocol is not enabled in the ARM64 FFmpeg build."
+            exit 1
+          }
+          echo "PASS: ARM64 FFmpeg config enables TrueHD and HTTPS."
+          echo "Inspection complete."
 
       - name: Upload custom MPVKit frameworks and logs
         uses: actions/upload-artifact@v4
