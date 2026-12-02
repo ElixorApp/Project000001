@@ -5,7 +5,9 @@ import VLCKit
 
 private struct VLCTrackOption: Identifiable {
     let id: Int
+    let track: VLCMediaPlayerTrack
     let name: String
+    let isSelected: Bool
 }
 
 struct ElixorPlayerView: View {
@@ -68,6 +70,8 @@ struct ElixorPlayerView: View {
         _triedURLs = State(initialValue: [url.absoluteString])
     }
 
+    // MARK: - Main View
+
     var body: some View {
         ZStack {
             Color.black
@@ -80,324 +84,37 @@ struct ElixorPlayerView: View {
                     revealControls()
                 }
 
-            VStack(spacing: 0) {
-                // MARK: Top Bar
-
-                HStack(spacing: 14) {
-                    Button {
-                        startupTask?.cancel()
-                        hideControlsTask?.cancel()
-                        mediaPlayer.pause()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 19, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 42, height: 42)
-                            .background(.black.opacity(0.55))
-                            .clipShape(Circle())
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-
-                        Text(activeSourceLabel)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-
-                Spacer()
-
-                // MARK: Center Controls
-
-                if isCheckingSource {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                            .tint(.white)
-                            .scaleEffect(1.3)
-
-                        Text(playbackMessage ?? "Connecting to stream...")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white)
-                    }
-                    .padding(22)
-                    .background(.black.opacity(0.7))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-
-                } else if let playbackMessage {
-                    VStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.system(size: 28))
-                            .foregroundStyle(.white)
-
-                        Text(playbackMessage)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-
-                        if streams.count > 1 {
-                            Button("Choose another source") {
-                                showSourcePicker = true
-                                revealControls()
-                            }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 11)
-                            .background(.white)
-                            .clipShape(Capsule())
-                        }
-                    }
-                    .padding(22)
-                    .background(.black.opacity(0.75))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-
-                } else {
-                    HStack(spacing: 48) {
-                        Button {
-                            skip(by: -10)
-                        } label: {
-                            VStack(spacing: 5) {
-                                Image(systemName: "gobackward.10")
-                                    .font(.system(size: 34))
-
-                                Text("10 sec")
-                                    .font(.system(size: 10, weight: .medium))
-                            }
-                            .foregroundStyle(.white)
-                        }
-
-                        Button {
-                            togglePlayback()
-                        } label: {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 30, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 76, height: 76)
-                                .background(.white.opacity(0.2))
-                                .clipShape(Circle())
-                        }
-
-                        Button {
-                            skip(by: 10)
-                        } label: {
-                            VStack(spacing: 5) {
-                                Image(systemName: "goforward.10")
-                                    .font(.system(size: 34))
-
-                                Text("10 sec")
-                                    .font(.system(size: 10, weight: .medium))
-                            }
-                            .foregroundStyle(.white)
-                        }
-                    }
-                }
-
-                Spacer()
-
-                // MARK: Bottom Player Panel
-
-                if !isCheckingSource && playbackMessage == nil {
-                    VStack(spacing: 12) {
-                        Slider(
-                            value: $currentTime,
-                            in: 0...max(duration, 1),
-                            onEditingChanged: { editing in
-                                isSeeking = editing
-                                revealControls()
-
-                                if !editing {
-                                    seek(to: currentTime)
-                                }
-                            }
-                        )
-                        .tint(.white)
-
-                        HStack {
-                            Text(formatTime(currentTime))
-
-                            Spacer()
-
-                            Text("-\(formatTime(max(duration - currentTime, 0)))")
-
-                            Text(formatTime(duration))
-                                .foregroundStyle(.white.opacity(0.65))
-                        }
-                        .font(.system(size: 11, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-
-                        // Bottom options row
-
-                        HStack(spacing: 0) {
-                            bottomOption(
-                                icon: "arrow.left.arrow.right",
-                                title: "Sources",
-                                detail: "\(streams.count)"
-                            ) {
-                                showSourcePicker = true
-                            }
-
-                            Spacer(minLength: 8)
-
-                            bottomOption(
-                                icon: "waveform",
-                                title: "Audio",
-                                detail: audioTracks.count > 1
-                                    ? "\(audioTracks.count) tracks"
-                                    : "Track"
-                            ) {
-                                refreshTrackOptions()
-                                showAudioPicker = true
-                            }
-
-                            Spacer(minLength: 8)
-
-                            bottomOption(
-                                icon: "captions.bubble",
-                                title: "Subtitles",
-                                detail: subtitleTracks.isEmpty
-                                    ? "Options"
-                                    : "\(subtitleTracks.count) tracks"
-                            ) {
-                                refreshTrackOptions()
-                                showSubtitlePicker = true
-                            }
-                        }
-                        .padding(.top, 4)
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 22)
-                }
-            }
-            .opacity(controlsVisible ? 1 : 0)
-            .allowsHitTesting(controlsVisible)
-            .animation(.easeInOut(duration: 0.25), value: controlsVisible)
-            .background {
-                VStack {
-                    LinearGradient(
-                        colors: [.black.opacity(0.75), .clear],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 150)
-
-                    Spacer()
-
-                    LinearGradient(
-                        colors: [.clear, .black.opacity(0.85)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 210)
-                }
-                .ignoresSafeArea()
-                .opacity(controlsVisible ? 1 : 0)
-                .animation(.easeInOut(duration: 0.25), value: controlsVisible)
-            }
+            playerOverlay
         }
-
-        // MARK: Source Menu
-
         .confirmationDialog(
             "Available Sources",
             isPresented: $showSourcePicker,
             titleVisibility: .visible
         ) {
-            ForEach(streams) { stream in
-                Button(
-                    "\(stream.providerName): \(stream.streamName)"
-                ) {
-                    switchTo(stream)
-                }
-            }
-
-            Button("Cancel", role: .cancel) {}
+            sourceMenu
         }
-
-        // MARK: Audio Menu
-
         .confirmationDialog(
             "Audio Tracks",
             isPresented: $showAudioPicker,
             titleVisibility: .visible
         ) {
-            if audioTracks.isEmpty {
-                Button("No alternate audio tracks available") {}
-            } else {
-                ForEach(audioTracks) { track in
-                    Button(
-                        track.name + (
-                            mediaPlayer.currentAudioTrackIndex == track.id
-                                ? " ✓"
-                                : ""
-                        )
-                    ) {
-                        mediaPlayer.currentAudioTrackIndex = track.id
-                        revealControls()
-                    }
-                }
-            }
-
-            Button("Cancel", role: .cancel) {}
+            audioMenu
         }
-
-        // MARK: Subtitle Menu
-
         .confirmationDialog(
             "Subtitles",
             isPresented: $showSubtitlePicker,
             titleVisibility: .visible
         ) {
-            Button(
-                mediaPlayer.currentVideoSubTitleIndex == 0
-                    ? "Off ✓"
-                    : "Off"
-            ) {
-                mediaPlayer.currentVideoSubTitleIndex = 0
-                revealControls()
-            }
-
-            if subtitleTracks.isEmpty {
-                Button("No subtitle tracks available") {}
-            } else {
-                ForEach(subtitleTracks) { track in
-                    Button(
-                        track.name + (
-                            mediaPlayer.currentVideoSubTitleIndex == track.id
-                                ? " ✓"
-                                : ""
-                        )
-                    ) {
-                        mediaPlayer.currentVideoSubTitleIndex = track.id
-                        revealControls()
-                    }
-                }
-            }
-
-            Button("Cancel", role: .cancel) {}
+            subtitleMenu
         }
-
         .preferredColorScheme(.dark)
-
         .onAppear {
             startPlayback(url, label: activeSourceLabel)
             revealControls()
         }
-
         .task {
             await monitorPlayback()
         }
-
         .onDisappear {
             startupTask?.cancel()
             hideControlsTask?.cancel()
@@ -406,7 +123,279 @@ struct ElixorPlayerView: View {
         }
     }
 
-    // MARK: - Bottom Option Button
+    // MARK: - Player Overlay
+
+    private var playerOverlay: some View {
+        ZStack {
+            playerGradients
+
+            VStack(spacing: 0) {
+                topBar
+
+                Spacer()
+
+                centerControls
+
+                Spacer()
+
+                if !isCheckingSource && playbackMessage == nil {
+                    bottomControls
+                }
+            }
+            .opacity(controlsVisible ? 1 : 0)
+            .allowsHitTesting(controlsVisible)
+            .animation(
+                .easeInOut(duration: 0.25),
+                value: controlsVisible
+            )
+        }
+    }
+
+    private var playerGradients: some View {
+        VStack {
+            LinearGradient(
+                colors: [.black.opacity(0.75), .clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 150)
+
+            Spacer()
+
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.85)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 210)
+        }
+        .ignoresSafeArea()
+        .opacity(controlsVisible ? 1 : 0)
+        .animation(
+            .easeInOut(duration: 0.25),
+            value: controlsVisible
+        )
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - Top Bar
+
+    private var topBar: some View {
+        HStack(spacing: 14) {
+            Button {
+                startupTask?.cancel()
+                hideControlsTask?.cancel()
+                mediaPlayer.pause()
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(.black.opacity(0.55))
+                    .clipShape(Circle())
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+
+                Text(activeSourceLabel)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .lineLimit(1)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+    }
+
+    // MARK: - Center Controls
+
+    @ViewBuilder
+    private var centerControls: some View {
+        if isCheckingSource {
+            loadingIndicator
+        } else if let playbackMessage {
+            playbackError(playbackMessage)
+        } else {
+            playbackButtons
+        }
+    }
+
+    private var loadingIndicator: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+                .tint(.white)
+                .scaleEffect(1.3)
+
+            Text(playbackMessage ?? "Connecting to stream...")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+        }
+        .padding(22)
+        .background(.black.opacity(0.7))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func playbackError(_ message: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 28))
+                .foregroundStyle(.white)
+
+            Text(message)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+
+            if streams.count > 1 {
+                Button("Choose another source") {
+                    showSourcePicker = true
+                    revealControls()
+                }
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
+                .background(.white)
+                .clipShape(Capsule())
+            }
+        }
+        .padding(22)
+        .background(.black.opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var playbackButtons: some View {
+        HStack(spacing: 48) {
+            Button {
+                skip(by: -10)
+            } label: {
+                VStack(spacing: 5) {
+                    Image(systemName: "gobackward.10")
+                        .font(.system(size: 34))
+
+                    Text("10 sec")
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .foregroundStyle(.white)
+            }
+
+            Button {
+                togglePlayback()
+            } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 76, height: 76)
+                    .background(.white.opacity(0.2))
+                    .clipShape(Circle())
+            }
+
+            Button {
+                skip(by: 10)
+            } label: {
+                VStack(spacing: 5) {
+                    Image(systemName: "goforward.10")
+                        .font(.system(size: 34))
+
+                    Text("10 sec")
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .foregroundStyle(.white)
+            }
+        }
+    }
+
+    // MARK: - Bottom Controls
+
+    private var bottomControls: some View {
+        VStack(spacing: 12) {
+            timelineSlider
+
+            playbackTimeLabels
+
+            bottomOptions
+        }
+        .padding(.horizontal, 22)
+        .padding(.bottom, 22)
+    }
+
+    private var timelineSlider: some View {
+        Slider(
+            value: $currentTime,
+            in: 0...max(duration, 1),
+            onEditingChanged: { editing in
+                isSeeking = editing
+                revealControls()
+
+                if !editing {
+                    seek(to: currentTime)
+                }
+            }
+        )
+        .tint(.white)
+    }
+
+    private var playbackTimeLabels: some View {
+        HStack {
+            Text(formatTime(currentTime))
+
+            Spacer()
+
+            Text("-\(formatTime(max(duration - currentTime, 0)))")
+
+            Text(formatTime(duration))
+                .foregroundStyle(.white.opacity(0.65))
+        }
+        .font(.system(size: 11, weight: .medium))
+        .monospacedDigit()
+        .foregroundStyle(.white)
+    }
+
+    private var bottomOptions: some View {
+        HStack(spacing: 0) {
+            bottomOption(
+                icon: "arrow.left.arrow.right",
+                title: "Sources",
+                detail: "\(streams.count)"
+            ) {
+                showSourcePicker = true
+            }
+
+            Spacer(minLength: 8)
+
+            bottomOption(
+                icon: "waveform",
+                title: "Audio",
+                detail: audioTracks.count > 1
+                    ? "\(audioTracks.count) tracks"
+                    : "Track"
+            ) {
+                refreshTrackOptions()
+                showAudioPicker = true
+            }
+
+            Spacer(minLength: 8)
+
+            bottomOption(
+                icon: "captions.bubble",
+                title: "Subtitles",
+                detail: subtitleTracks.isEmpty
+                    ? "Options"
+                    : "\(subtitleTracks.count) tracks"
+            ) {
+                refreshTrackOptions()
+                showSubtitlePicker = true
+            }
+        }
+        .padding(.top, 4)
+    }
 
     private func bottomOption(
         icon: String,
@@ -435,6 +424,65 @@ struct ElixorPlayerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Menus
+
+    @ViewBuilder
+    private var sourceMenu: some View {
+        ForEach(streams) { stream in
+            Button(
+                "\(stream.providerName): \(stream.streamName)"
+            ) {
+                switchTo(stream)
+            }
+        }
+
+        Button("Cancel", role: .cancel) {}
+    }
+
+    @ViewBuilder
+    private var audioMenu: some View {
+        if audioTracks.isEmpty {
+            Button("No alternate audio tracks available") {}
+        } else {
+            ForEach(audioTracks) { option in
+                Button(
+                    option.name + (option.isSelected ? " ✓" : "")
+                ) {
+                    option.track.selectedExclusively = true
+                    refreshTrackOptions()
+                    revealControls()
+                }
+            }
+        }
+
+        Button("Cancel", role: .cancel) {}
+    }
+
+    @ViewBuilder
+    private var subtitleMenu: some View {
+        Button("Off") {
+            mediaPlayer.deselectAllTextTracks()
+            refreshTrackOptions()
+            revealControls()
+        }
+
+        if subtitleTracks.isEmpty {
+            Button("No subtitle tracks available") {}
+        } else {
+            ForEach(subtitleTracks) { option in
+                Button(
+                    option.name + (option.isSelected ? " ✓" : "")
+                ) {
+                    option.track.selectedExclusively = true
+                    refreshTrackOptions()
+                    revealControls()
+                }
+            }
+        }
+
+        Button("Cancel", role: .cancel) {}
     }
 
     // MARK: - Auto-Hide Controls
@@ -473,35 +521,34 @@ struct ElixorPlayerView: View {
         }
     }
 
-    // MARK: - Track Information
+    // MARK: - VLC Track Information
 
     private func refreshTrackOptions() {
-        let audioNames = mediaPlayer.audioTrackNames as? [String] ?? []
-        let audioIndexes = mediaPlayer.audioTrackIndexes as? [NSNumber] ?? []
+        let availableAudioTracks = mediaPlayer.audioTracks
 
-        audioTracks = zip(audioNames, audioIndexes).map {
+        audioTracks = availableAudioTracks.enumerated().map {
+            index, track in
+
             VLCTrackOption(
-                id: $0.1.intValue,
-                name: $0.0
+                id: index,
+                track: track,
+                name: track.trackName,
+                isSelected: track.isSelected
             )
         }
 
-        let subtitleNames = mediaPlayer.videoSubTitlesNames as? [String] ?? []
-        let subtitleIndexes = mediaPlayer.videoSubTitlesIndexes as? [NSNumber] ?? []
+        let availableSubtitleTracks = mediaPlayer.textTracks
 
-        subtitleTracks = zip(subtitleNames, subtitleIndexes)
-            .compactMap { name, index in
-                let trackID = index.intValue
+        subtitleTracks = availableSubtitleTracks.enumerated().map {
+            index, track in
 
-                guard trackID != 0 else {
-                    return nil
-                }
-
-                return VLCTrackOption(
-                    id: trackID,
-                    name: name
-                )
-            }
+            VLCTrackOption(
+                id: index,
+                track: track,
+                name: track.trackName,
+                isSelected: track.isSelected
+            )
+        }
     }
 
     // MARK: - Playback Monitoring
@@ -518,8 +565,6 @@ struct ElixorPlayerView: View {
                     duration = Double(mediaLength) / 1000
                 }
             }
-
-            refreshTrackOptions()
 
             try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
@@ -556,8 +601,10 @@ struct ElixorPlayerView: View {
         }
 
         let target = min(max(seconds, 0), duration)
+
         mediaPlayer.position = target / duration
         currentTime = target
+
         revealControls()
     }
 
