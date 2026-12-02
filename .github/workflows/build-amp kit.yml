@@ -1,0 +1,64 @@
+
+name: Build Custom MPVKit for iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-mpvkit:
+    runs-on: macos-15-intel
+    timeout-minutes: 350
+
+    steps:
+      - name: Install build tools
+        run: |
+          brew update
+          brew install pkg-config wget meson ninja nasm sdl2 cmake
+
+      - name: Clone Nuvio MPVKit source
+        run: |
+          git clone --depth 1 --branch Nuvio https://github.com/NuvioMedia/MPVKit.git MPVKit
+          cd MPVKit
+          git rev-parse HEAD
+
+      - name: Build MPVKit device and simulator frameworks
+        working-directory: MPVKit
+        run: |
+          set -o pipefail
+          swift run --build-path ./.build --package-path Sources/BuildScripts build platform=ios 2>&1 | tee ../mpvkit-build.log
+
+      - name: Verify FFmpeg build features
+        working-directory: MPVKit
+        run: |
+          set -euo pipefail
+
+          CODEC_CONFIG="dist/FFmpeg/ios/thin/arm64/include/libavcodec/config.h"
+          FORMAT_CONFIG="dist/FFmpeg/ios/thin/arm64/include/libavformat/config.h"
+
+          echo "=== Required FFmpeg build flags ==="
+          test -f "$CODEC_CONFIG"
+          test -f "$FORMAT_CONFIG"
+
+          grep -E 'CONFIG_(TRUEHD_DECODER|AC3_DECODER|EAC3_DECODER|DCA_DECODER)' "$CODEC_CONFIG" || true
+          grep -E 'CONFIG_(HTTPS_PROTOCOL|HTTP_PROTOCOL|GNUTLS)' "$FORMAT_CONFIG" || true
+
+          grep -Eq '^#define CONFIG_TRUEHD_DECODER 1$' "$CODEC_CONFIG"
+          grep -Eq '^#define CONFIG_HTTPS_PROTOCOL 1$' "$FORMAT_CONFIG"
+          grep -Eq '^#define CONFIG_GNUTLS 1$' "$FORMAT_CONFIG"
+
+          echo "PASS: TrueHD and HTTPS/GnuTLS are enabled."
+
+      - name: Upload custom MPVKit frameworks and build logs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Elixor-Custom-MPVKit-iOS
+          path: |
+            MPVKit/dist/release/xcframework/**
+            MPVKit/dist/FFmpeg/ios/thin/arm64/include/libavcodec/config.h
+            MPVKit/dist/FFmpeg/ios/thin/arm64/include/libavformat/config.h
+            mpvkit-build.log
+          if-no-files-found: error
+          retention-days: 14
