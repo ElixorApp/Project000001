@@ -77,13 +77,20 @@ struct ElixorPlayerView: View {
             Color.black
                 .ignoresSafeArea()
 
+            // Video surface
             VLCVideoSurface(player: mediaPlayer)
                 .ignoresSafeArea()
+
+            // Dedicated tap layer.
+            // This stays available even when the controls are hidden.
+            Color.clear
                 .contentShape(Rectangle())
+                .ignoresSafeArea()
                 .onTapGesture {
                     revealControls()
                 }
 
+            // Controls stay above the tap layer so buttons work normally.
             playerOverlay
         }
         .confirmationDialog(
