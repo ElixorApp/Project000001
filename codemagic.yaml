@@ -35,6 +35,11 @@ workflows:
           cp -R build/Build/Products/Release-iphoneos/DebridStream.app Payload/
           /usr/bin/zip -r Elixor-unsigned.ipa Payload
 
+      - name: Package IPA for iPhone download
+        script: |
+          /usr/bin/zip -j Elixor-download.zip Elixor-unsigned.ipa
+
     artifacts:
       - Elixor-unsigned.ipa
+      - Elixor-download.zip
       - build/Build/Products/Release-iphoneos/*.app
