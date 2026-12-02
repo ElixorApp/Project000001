@@ -7,6 +7,7 @@ private struct VLCTrackOption: Identifiable {
     let id: Int
     let track: VLCMediaPlayer.Track
     let name: String
+    let detail: String
     let isSelected: Bool
 }
 
@@ -77,12 +78,9 @@ struct ElixorPlayerView: View {
             Color.black
                 .ignoresSafeArea()
 
-            // Video surface
             VLCVideoSurface(player: mediaPlayer)
                 .ignoresSafeArea()
 
-            // Dedicated tap layer.
-            // This stays available even when the controls are hidden.
             Color.clear
                 .contentShape(Rectangle())
                 .ignoresSafeArea()
@@ -90,7 +88,6 @@ struct ElixorPlayerView: View {
                     revealControls()
                 }
 
-            // Controls stay above the tap layer so buttons work normally.
             playerOverlay
         }
         .confirmationDialog(
@@ -454,12 +451,27 @@ struct ElixorPlayerView: View {
             Button("No alternate audio tracks available") {}
         } else {
             ForEach(audioTracks) { option in
-                Button(
-                    option.name + (option.isSelected ? " ✓" : "")
-                ) {
+                Button {
+                    print(
+                        "ELIXOR AUDIO: Selecting track \(option.id): \(option.name) — \(option.detail)"
+                    )
+
                     option.track.isSelectedExclusively = true
                     refreshTrackOptions()
                     revealControls()
+                } label: {
+                    if option.detail.isEmpty {
+                        Text(
+                            option.name + (option.isSelected ? " ✓" : "")
+                        )
+                    } else {
+                        Text(
+                            option.name
+                            + " — "
+                            + option.detail
+                            + (option.isSelected ? " ✓" : "")
+                        )
+                    }
                 }
             }
         }
@@ -531,17 +543,33 @@ struct ElixorPlayerView: View {
     // MARK: - VLC Track Information
 
     private func refreshTrackOptions() {
+        let trackInformation =
+            mediaPlayer.media?.tracksInformation as? [[String: Any]] ?? []
+
         let availableAudioTracks = mediaPlayer.audioTracks
 
         audioTracks = availableAudioTracks.enumerated().map {
             index, track in
 
-            VLCTrackOption(
+            let information = trackInformation.first {
+                ($0["id"] as? NSNumber)?.intValue == Int(track.trackId)
+            }
+
+            let detail = audioTrackDetail(from: information)
+
+            let option = VLCTrackOption(
                 id: index,
                 track: track,
                 name: track.trackName,
+                detail: detail,
                 isSelected: track.isSelected
             )
+
+            print(
+                "ELIXOR AUDIO DIAGNOSTIC: Track \(index) | \(option.name) | \(detail.isEmpty ? "Metadata unavailable" : detail) | Selected: \(option.isSelected)"
+            )
+
+            return option
         }
 
         let availableSubtitleTracks = mediaPlayer.textTracks
@@ -553,8 +581,118 @@ struct ElixorPlayerView: View {
                 id: index,
                 track: track,
                 name: track.trackName,
+                detail: "",
                 isSelected: track.isSelected
             )
+        }
+    }
+
+    private func audioTrackDetail(
+        from information: [String: Any]?
+    ) -> String {
+        guard let information else {
+            return ""
+        }
+
+        var details: [String] = []
+
+        if let codecNumber = information["codec"] as? NSNumber {
+            let codec = readableCodec(codecNumber.uint32Value)
+
+            if !codec.isEmpty {
+                details.append(codec)
+            }
+        }
+
+        if let channels = information["channelsNumber"] as? NSNumber {
+            let count = channels.intValue
+
+            let channelDescription: String
+
+            switch count {
+            case 1:
+                channelDescription = "Mono"
+            case 2:
+                channelDescription = "Stereo"
+            case 6:
+                channelDescription = "5.1"
+            case 8:
+                channelDescription = "7.1"
+            case 0:
+                channelDescription = ""
+            default:
+                channelDescription = "\(count) channels"
+            }
+
+            if !channelDescription.isEmpty {
+                details.append(channelDescription)
+            }
+        }
+
+        if let rate = information["rate"] as? NSNumber {
+            let sampleRate = rate.intValue
+
+            if sampleRate > 0 {
+                details.append(
+                    "\(sampleRate / 1000) kHz"
+                )
+            }
+        }
+
+        if let bitrate = information["bitrate"] as? NSNumber {
+            let kbps = bitrate.intValue / 1000
+
+            if kbps > 0 {
+                details.append("\(kbps) kbps")
+            }
+        }
+
+        return details.joined(separator: " • ")
+    }
+
+    private func readableCodec(_ fourCC: UInt32) -> String {
+        let bytes: [UInt8] = [
+            UInt8((fourCC >> 24) & 0xFF),
+            UInt8((fourCC >> 16) & 0xFF),
+            UInt8((fourCC >> 8) & 0xFF),
+            UInt8(fourCC & 0xFF)
+        ]
+
+        let raw = String(bytes: bytes, encoding: .ascii)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        switch raw.lowercased() {
+        case "mp4a":
+            return "AAC"
+        case "ac-3":
+            return "AC-3"
+        case "ec-3":
+            return "E-AC-3"
+        case "dts ":
+            return "DTS"
+        case "dtsh":
+            return "DTS-HD"
+        case "flac":
+            return "FLAC"
+        case "alac":
+            return "ALAC"
+        case "opus":
+            return "Opus"
+        case "vorb":
+            return "Vorbis"
+        case "s16l", "s16b":
+            return "PCM"
+        default:
+            if !raw.isEmpty,
+               raw.unicodeScalars.allSatisfy({
+                   CharacterSet.alphanumerics
+                       .union(CharacterSet(charactersIn: " -_"))
+                       .contains($0)
+               }) {
+                return raw
+            }
+
+            return String(format: "0x%08X", fourCC)
         }
     }
 
