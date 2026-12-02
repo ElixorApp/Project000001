@@ -12,6 +12,7 @@ private struct MPVAudioTrack: Identifiable, Equatable {
     let codec: String
     let decoder: String
     let channels: String
+    let channelCount: Int
     let isSelected: Bool
 
     var displayName: String {
@@ -34,6 +35,7 @@ private struct MPVAudioTrack: Identifiable, Equatable {
         [
             codec,
             channels,
+            channelCount > 0 ? "\(channelCount) channels" : "",
             decoder
         ]
         .filter { !$0.isEmpty }
@@ -41,29 +43,43 @@ private struct MPVAudioTrack: Identifiable, Equatable {
     }
 }
 
-@MainActor
 private final class MPVAudioTestController: ObservableObject {
+
     @Published var tracks: [MPVAudioTrack] = []
     @Published var status = "Preparing MPV audio engine..."
     @Published var outputDetails = "Waiting for audio output..."
     @Published var selectedTrackID: Int?
     @Published var isReady = false
     @Published var errorMessage: String?
+    @Published var eventLog: [String] = []
 
     private var mpv: OpaquePointer?
-    private var monitorTask: Task<Void, Never>?
+    private let eventQueue = DispatchQueue(
+        label: "com.elixor.mpv.audio.events",
+        qos: .userInitiated
+    )
+
+    private var isStopping = false
     private var hasLoggedOutput = false
+    private var lastTrackSignature = ""
 
     func start(url: URL) {
         stop()
 
-        status = "Initializing MPV..."
-        errorMessage = nil
+        isStopping = false
         tracks = []
         selectedTrackID = nil
+        errorMessage = nil
+        eventLog = []
+        status = "Creating MPV engine..."
         outputDetails = "Waiting for audio output..."
         isReady = false
         hasLoggedOutput = false
+        lastTrackSignature = ""
+
+        log("Starting isolated MPV audio test.")
+        log("URL scheme: \(url.scheme ?? "unknown")")
+        log("URL host: \(url.host ?? "unknown")")
 
         do {
             let session = AVAudioSession.sharedInstance()
@@ -75,29 +91,38 @@ private final class MPVAudioTestController: ObservableObject {
             )
 
             try session.setActive(true)
+
+            log("AVAudioSession activated.")
+            log("Audio route: \(session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ", "))")
         } catch {
-            ElixorDiagnostics.shared.log(
-                "MPV AUDIO TEST: Audio session setup warning: \(error.localizedDescription)"
-            )
+            log("Audio session warning: \(error.localizedDescription)")
         }
 
         guard let context = mpv_create() else {
-            fail("MPV could not create its playback engine.")
+            fail("mpv_create returned nil.")
             return
         }
 
         mpv = context
+        log("MPV engine created.")
+
+        let logResult = mpv_request_log_messages(
+            context,
+            "info"
+        )
+
+        log("MPV logging request: \(errorDescription(logResult))")
 
         let options: [(String, String)] = [
+            ("config", "no"),
+            ("terminal", "no"),
             ("vo", "null"),
             ("ao", "audiounit"),
             ("audio-channels", "auto"),
             ("audio-fallback-to-null", "no"),
             ("hwdec", "no"),
-            ("terminal", "no"),
-            ("config", "no"),
-            ("osc", "no"),
-            ("idle", "yes")
+            ("idle", "yes"),
+            ("keep-open", "yes")
         ]
 
         for (name, value) in options {
@@ -108,30 +133,56 @@ private final class MPVAudioTestController: ObservableObject {
             )
 
             if result < 0 {
-                ElixorDiagnostics.shared.log(
-                    "MPV AUDIO TEST: Option warning \(name): \(errorDescription(result))"
-                )
+                log("OPTION ERROR: \(name)=\(value): \(errorDescription(result))")
+            } else {
+                log("Option accepted: \(name)=\(value)")
             }
         }
+
+        status = "Initializing MPV..."
 
         let initializeResult = mpv_initialize(context)
 
         guard initializeResult >= 0 else {
-            fail(
-                "MPV initialization failed: \(errorDescription(initializeResult))"
-            )
+            fail("MPV initialization failed: \(errorDescription(initializeResult))")
             return
         }
 
-        _ = mpv_set_property_string(
+        log("MPV initialization successful.")
+
+        observeProperties(context)
+
+        mpv_set_wakeup_callback(
+            context,
+            { callbackContext in
+                guard let callbackContext else {
+                    return
+                }
+
+                let controller = Unmanaged<MPVAudioTestController>
+                    .fromOpaque(callbackContext)
+                    .takeUnretainedValue()
+
+                controller.scheduleEventDrain()
+            },
+            UnsafeMutableRawPointer(
+                Unmanaged.passUnretained(self).toOpaque()
+            )
+        )
+
+        log("MPV event callback registered.")
+
+        let videoResult = mpv_set_property_string(
             context,
             "vid",
             "no"
         )
 
-        ElixorDiagnostics.shared.log(
-            "MPV AUDIO TEST: Starting audio-only playback: \(url.absoluteString)"
-        )
+        log("Video disabled for audio-only test: \(errorDescription(videoResult))")
+
+        status = "Sending stream to MPV..."
+
+        log("Loading stream with MPV loadfile command.")
 
         let loadResult = runCommand([
             "loadfile",
@@ -140,46 +191,279 @@ private final class MPVAudioTestController: ObservableObject {
         ])
 
         guard loadResult >= 0 else {
-            fail(
-                "MPV could not load this stream: \(errorDescription(loadResult))"
-            )
+            fail("MPV loadfile failed: \(errorDescription(loadResult))")
             return
         }
 
         isReady = true
-        status = "MPV is loading the stream..."
+        status = "MPV accepted the stream. Waiting for file-loaded event..."
 
-        monitorTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else {
-                    return
+        log("Load command accepted: \(errorDescription(loadResult))")
+    }
+
+    private func observeProperties(_ context: OpaquePointer) {
+        let properties: [(String, mpv_format)] = [
+            ("track-list", MPV_FORMAT_NODE),
+            ("aid", MPV_FORMAT_INT64),
+            ("current-ao", MPV_FORMAT_STRING),
+            ("audio-codec-name", MPV_FORMAT_STRING),
+            ("audio-out-params", MPV_FORMAT_NODE),
+            ("audio-params", MPV_FORMAT_NODE),
+            ("time-pos", MPV_FORMAT_DOUBLE),
+            ("pause", MPV_FORMAT_FLAG),
+            ("core-idle", MPV_FORMAT_FLAG),
+            ("eof-reached", MPV_FORMAT_FLAG)
+        ]
+
+        for (name, format) in properties {
+            let result = mpv_observe_property(
+                context,
+                0,
+                name,
+                format
+            )
+
+            if result < 0 {
+                log("PROPERTY OBSERVE ERROR: \(name): \(errorDescription(result))")
+            } else {
+                log("Observing MPV property: \(name)")
+            }
+        }
+    }
+
+    private func scheduleEventDrain() {
+        eventQueue.async { [weak self] in
+            self?.drainEvents()
+        }
+    }
+
+    private func drainEvents() {
+        guard !isStopping, let context = mpv else {
+            return
+        }
+
+        while !isStopping {
+            guard let event = mpv_wait_event(context, 0) else {
+                break
+            }
+
+            let eventID = event.pointee.event_id
+
+            if eventID == MPV_EVENT_NONE {
+                break
+            }
+
+            switch eventID {
+
+            case MPV_EVENT_FILE_LOADED:
+                log("EVENT: MPV_EVENT_FILE_LOADED")
+
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+
+                    self.status = "File loaded. Detecting audio tracks..."
+                    self.log("MPV successfully loaded the media file.")
                 }
 
-                self.refreshTrackInformation()
+                refreshSnapshot(context)
 
-                try? await Task.sleep(
-                    nanoseconds: 500_000_000
+            case MPV_EVENT_PLAYBACK_RESTART:
+                log("EVENT: MPV_EVENT_PLAYBACK_RESTART")
+                refreshSnapshot(context)
+
+                DispatchQueue.main.async { [weak self] in
+                    self?.status = "MPV playback started."
+                }
+
+            case MPV_EVENT_PROPERTY_CHANGE:
+                if let data = event.pointee.data {
+                    let property = data.assumingMemoryBound(
+                        to: mpv_event_property.self
+                    )
+
+                    if let name = property.pointee.name {
+                        let propertyName = String(cString: name)
+
+                        log("PROPERTY CHANGED: \(propertyName)")
+                    }
+                }
+
+                refreshSnapshot(context)
+
+            case MPV_EVENT_END_FILE:
+                log("EVENT: MPV_EVENT_END_FILE")
+
+                if let data = event.pointee.data {
+                    let endFile = UnsafePointer<mpv_event_end_file>(
+                        OpaquePointer(data)
+                    ).pointee
+
+                    if endFile.reason == MPV_END_FILE_REASON_ERROR {
+                        let message = errorDescription(endFile.error)
+
+                        log("MPV END FILE ERROR: \(message)")
+
+                        DispatchQueue.main.async { [weak self] in
+                            self?.errorMessage = message
+                            self?.status = "MPV encountered a playback error."
+                        }
+                    } else {
+                        log("MPV ended file. Reason: \(endFile.reason.rawValue)")
+                    }
+                }
+
+            case MPV_EVENT_LOG_MESSAGE:
+                if let data = event.pointee.data {
+                    let message = UnsafePointer<mpv_event_log_message>(
+                        OpaquePointer(data)
+                    ).pointee
+
+                    if let prefix = message.prefix,
+                       let level = message.level,
+                       let text = message.text {
+
+                        let prefixText = String(cString: prefix)
+                        let levelText = String(cString: level)
+                        let messageText = String(cString: text)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+                        log("MPV [\(prefixText)] \(levelText): \(messageText)")
+
+                        if levelText == "error" || levelText == "fatal" {
+                            DispatchQueue.main.async { [weak self] in
+                                self?.errorMessage = messageText
+                            }
+                        }
+                    }
+                }
+
+            case MPV_EVENT_SHUTDOWN:
+                log("EVENT: MPV_EVENT_SHUTDOWN")
+                return
+
+            default:
+                log("MPV EVENT ID: \(eventID.rawValue)")
+            }
+        }
+    }
+
+    private func refreshSnapshot(_ context: OpaquePointer) {
+        guard !isStopping else {
+            return
+        }
+
+        let count = max(
+            0,
+            min(getInt(context, "track-list/count"), 100)
+        )
+
+        var updatedTracks: [MPVAudioTrack] = []
+
+        if count > 0 {
+            for index in 0..<count {
+                let prefix = "track-list/\(index)"
+
+                guard getString(context, "\(prefix)/type") == "audio" else {
+                    continue
+                }
+
+                let track = MPVAudioTrack(
+                    id: getInt(context, "\(prefix)/id"),
+                    title: getString(context, "\(prefix)/title") ?? "",
+                    language: getString(context, "\(prefix)/lang") ?? "",
+                    codec: getString(context, "\(prefix)/codec") ?? "",
+                    decoder: getString(context, "\(prefix)/decoder-desc") ?? "",
+                    channels: getString(context, "\(prefix)/demux-channels") ?? "",
+                    channelCount: getInt(context, "\(prefix)/demux-channel-count"),
+                    isSelected: getFlag(context, "\(prefix)/selected")
+                )
+
+                updatedTracks.append(track)
+            }
+        }
+
+        let signature = updatedTracks.map {
+            "\($0.id)|\($0.codec)|\($0.channels)|\($0.isSelected)"
+        }
+        .joined(separator: ";")
+
+        let ao = getString(context, "current-ao") ?? "Waiting"
+        let codec = getString(context, "audio-codec-name") ?? "Waiting"
+
+        let outputChannels =
+            getString(context, "audio-out-params/hr-channels")
+            ?? getString(context, "audio-params/hr-channels")
+            ?? "Waiting"
+
+        let channelCount = getInt(
+            context,
+            "audio-out-params/channel-count"
+        )
+
+        let sampleRate = getInt(
+            context,
+            "audio-out-params/samplerate"
+        )
+
+        let position = getDouble(context, "time-pos")
+        let paused = getFlag(context, "pause")
+        let idle = getFlag(context, "core-idle")
+
+        let details = """
+        Audio Output: \(ao)
+        Codec: \(codec)
+        Output Channels: \(outputChannels)
+        Channel Count: \(channelCount)
+        Sample Rate: \(sampleRate) Hz
+        Playback Position: \(String(format: "%.2f", position)) sec
+        Paused: \(paused)
+        Core Idle: \(idle)
+        """
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+
+            if signature != self.lastTrackSignature {
+                self.lastTrackSignature = signature
+                self.tracks = updatedTracks
+
+                self.log(
+                    "TRACK SCAN: Found \(updatedTracks.count) audio tracks."
+                )
+
+                for track in updatedTracks {
+                    self.log(
+                        "TRACK \(track.id): \(track.displayName) | \(track.detail) | Selected: \(track.isSelected)"
+                    )
+                }
+            }
+
+            if let selected = updatedTracks.first(where: { $0.isSelected }) {
+                self.selectedTrackID = selected.id
+            }
+
+            self.outputDetails = details
+
+            if !updatedTracks.isEmpty {
+                self.status = "Found \(updatedTracks.count) audio tracks."
+            }
+
+            if ao != "Waiting" && !self.hasLoggedOutput {
+                self.hasLoggedOutput = true
+
+                self.log(
+                    "AUDIO OUTPUT ACTIVE: \(details.replacingOccurrences(of: "\n", with: " | "))"
                 )
             }
         }
     }
 
-    func stop() {
-        monitorTask?.cancel()
-        monitorTask = nil
-
-        if let context = mpv {
-            mpv_terminate_destroy(context)
-            mpv = nil
-        }
-
-        isReady = false
-    }
-
     func selectTrack(_ track: MPVAudioTrack) {
-        guard let context = mpv else {
+        guard let context = mpv, !isStopping else {
             return
         }
+
+        log("REQUESTING AUDIO TRACK \(track.id): \(track.displayName)")
 
         let result = mpv_set_property_string(
             context,
@@ -187,132 +471,39 @@ private final class MPVAudioTestController: ObservableObject {
             String(track.id)
         )
 
-        if result < 0 {
-            ElixorDiagnostics.shared.log(
-                "MPV AUDIO TEST: Failed selecting track \(track.id): \(errorDescription(result))"
-            )
+        guard result >= 0 else {
+            log("TRACK SELECTION FAILED: \(errorDescription(result))")
             return
         }
 
-        selectedTrackID = track.id
+        status = "Requested track \(track.id). Verifying selection..."
 
-        ElixorDiagnostics.shared.log(
-            "MPV AUDIO TEST: Requested track \(track.id): \(track.displayName) | \(track.detail)"
-        )
+        log("MPV accepted track selection request.")
 
-        status = "Switching audio track..."
-
-        Task { [weak self] in
-            try? await Task.sleep(
-                nanoseconds: 1_000_000_000
-            )
-
-            guard let self else {
-                return
-            }
-
-            self.refreshTrackInformation()
-            self.refreshOutputInformation()
-        }
+        scheduleEventDrain()
     }
 
-    private func refreshTrackInformation() {
-        guard mpv != nil else {
+    func stop() {
+        guard !isStopping || mpv != nil else {
             return
         }
 
-        let count = max(
-            0,
-            min(getInt("track-list/count"), 100)
-        )
+        isStopping = true
 
-        var updatedTracks: [MPVAudioTrack] = []
+        if let context = mpv {
+            mpv_set_wakeup_callback(context, nil, nil)
 
-        for index in 0..<count {
-            let prefix = "track-list/\(index)"
-
-            guard getString("\(prefix)/type") == "audio" else {
-                continue
+            eventQueue.sync {
+                // Wait for any pending MPV event processing to finish.
             }
 
-            let trackID = getInt("\(prefix)/id")
+            mpv = nil
+            mpv_terminate_destroy(context)
 
-            let title = getString("\(prefix)/title") ?? ""
-            let language = getString("\(prefix)/lang") ?? ""
-            let codec = getString("\(prefix)/codec") ?? ""
-            let decoder = getString("\(prefix)/decoder-desc") ?? ""
-            let channels = getString("\(prefix)/demux-channels") ?? ""
-
-            let selected = getFlag("\(prefix)/selected")
-
-            let track = MPVAudioTrack(
-                id: trackID,
-                title: title,
-                language: language,
-                codec: codec,
-                decoder: decoder,
-                channels: channels,
-                isSelected: selected
-            )
-
-            updatedTracks.append(track)
-
-            if selected {
-                selectedTrackID = trackID
-            }
+            log("MPV engine stopped.")
         }
 
-        if updatedTracks != tracks {
-            tracks = updatedTracks
-        }
-
-        if !tracks.isEmpty {
-            status = "Found \(tracks.count) audio tracks."
-        }
-
-        refreshOutputInformation()
-    }
-
-    private func refreshOutputInformation() {
-        guard mpv != nil else {
-            return
-        }
-
-        let ao = getString("current-ao") ?? "Waiting"
-        let codec = getString("audio-codec-name") ?? "Waiting"
-
-        let channels =
-            getString("audio-out-params/hr-channels")
-            ?? getString("audio-params/hr-channels")
-            ?? "Waiting"
-
-        let channelCount = getInt(
-            "audio-out-params/channel-count"
-        )
-
-        let sampleRate = getInt(
-            "audio-out-params/samplerate"
-        )
-
-        let details = """
-        Audio Output: \(ao)
-        Codec: \(codec)
-        Output Channels: \(channels)
-        Channel Count: \(channelCount)
-        Sample Rate: \(sampleRate) Hz
-        """
-
-        if details != outputDetails {
-            outputDetails = details
-
-            if ao != "Waiting" && !hasLoggedOutput {
-                hasLoggedOutput = true
-
-                ElixorDiagnostics.shared.log(
-                    "MPV AUDIO OUTPUT: \(details.replacingOccurrences(of: "\n", with: " | "))"
-                )
-            }
-        }
+        isReady = false
     }
 
     private func runCommand(_ arguments: [String]) -> CInt {
@@ -334,9 +525,7 @@ private final class MPVAudioTestController: ObservableObject {
             }
         }
 
-        return pointers.withUnsafeMutableBufferPointer {
-            buffer in
-
+        return pointers.withUnsafeMutableBufferPointer { buffer in
             mpv_command(
                 context,
                 buffer.baseAddress
@@ -344,11 +533,10 @@ private final class MPVAudioTestController: ObservableObject {
         }
     }
 
-    private func getString(_ name: String) -> String? {
-        guard let context = mpv else {
-            return nil
-        }
-
+    private func getString(
+        _ context: OpaquePointer,
+        _ name: String
+    ) -> String? {
         guard let pointer = mpv_get_property_string(
             context,
             name
@@ -362,11 +550,10 @@ private final class MPVAudioTestController: ObservableObject {
         return value
     }
 
-    private func getInt(_ name: String) -> Int {
-        guard let context = mpv else {
-            return 0
-        }
-
+    private func getInt(
+        _ context: OpaquePointer,
+        _ name: String
+    ) -> Int {
         var value: Int64 = 0
 
         _ = mpv_get_property(
@@ -379,11 +566,26 @@ private final class MPVAudioTestController: ObservableObject {
         return Int(value)
     }
 
-    private func getFlag(_ name: String) -> Bool {
-        guard let context = mpv else {
-            return false
-        }
+    private func getDouble(
+        _ context: OpaquePointer,
+        _ name: String
+    ) -> Double {
+        var value: Double = 0
 
+        _ = mpv_get_property(
+            context,
+            name,
+            MPV_FORMAT_DOUBLE,
+            &value
+        )
+
+        return value
+    }
+
+    private func getFlag(
+        _ context: OpaquePointer,
+        _ name: String
+    ) -> Bool {
         var value: Int32 = 0
 
         _ = mpv_get_property(
@@ -404,15 +606,46 @@ private final class MPVAudioTestController: ObservableObject {
         errorMessage = message
         status = "MPV test failed."
 
-        ElixorDiagnostics.shared.log(
-            "MPV AUDIO TEST ERROR: \(message)"
-        )
+        log("FATAL: \(message)")
 
         stop()
+    }
+
+    private func log(_ message: String) {
+        let timestamp = Date().formatted(
+            dateFormat: "HH:mm:ss.SSS"
+        )
+
+        let entry = "[\(timestamp)] \(message)"
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+
+            self.eventLog.append(entry)
+
+            if self.eventLog.count > 100 {
+                self.eventLog.removeFirst(
+                    self.eventLog.count - 100
+                )
+            }
+
+            ElixorDiagnostics.shared.log(
+                "MPV AUDIO TEST: \(message)"
+            )
+        }
+    }
+}
+
+private extension Date {
+    func formatted(dateFormat: String) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = dateFormat
+        return formatter.string(from: self)
     }
 }
 
 struct MPVAudioTestView: View {
+
     let url: URL
     let title: String
 
@@ -426,11 +659,9 @@ struct MPVAudioTestView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
-
                     outputCard
-
                     trackSection
-
+                    diagnosticLogCard
                     diagnosticNote
                 }
                 .padding(18)
@@ -459,18 +690,25 @@ struct MPVAudioTestView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             Text(title)
                 .font(.system(size: 19, weight: .bold))
                 .foregroundStyle(.white)
 
             Text(controller.status)
                 .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(.white.opacity(0.75))
 
-            Text("This is an isolated audio-only MPV test. Your normal VLC playback remains separate.")
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.5))
+            Text("Isolated MPV audio test. VLC remains separate.")
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.45))
+
+            if let error = controller.errorMessage {
+                Text(error)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -488,8 +726,8 @@ struct MPVAudioTestView: View {
             .foregroundStyle(.white)
 
             Text(controller.outputDetails)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.8))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
         }
@@ -512,15 +750,7 @@ struct MPVAudioTestView: View {
                     .foregroundStyle(.white.opacity(0.6))
             }
 
-            if let error = controller.errorMessage {
-                Text(error)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.red)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            } else if controller.tracks.isEmpty {
+            if controller.tracks.isEmpty {
                 HStack(spacing: 10) {
                     ProgressView()
                         .tint(.white)
@@ -587,6 +817,47 @@ struct MPVAudioTestView: View {
         .buttonStyle(.plain)
     }
 
+    private var diagnosticLogCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(
+                    "MPV Event Log",
+                    systemImage: "terminal"
+                )
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.white)
+
+                Spacer()
+
+                Text("\(controller.eventLog.count) entries")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+
+            if controller.eventLog.isEmpty {
+                Text("Waiting for MPV events...")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.5))
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(
+                        Array(controller.eventLog.suffix(35).enumerated()),
+                        id: \.offset
+                    ) { _, entry in
+                        Text(entry)
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.07))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
     private var diagnosticNote: some View {
         VStack(alignment: .leading, spacing: 7) {
             Label(
@@ -596,7 +867,7 @@ struct MPVAudioTestView: View {
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(.white)
 
-            Text("Try the English TrueHD 7.1 track first. Listen for 15–20 seconds, then switch to an English AC-3 track. Compare whether both play, whether either stutters, and what output information MPV reports.")
+            Text("First, let MPV load and detect the tracks. Try English TrueHD 7.1, then English AC-3. Listen for 15–20 seconds on each. We need to compare actual playback and the reported audio output.")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.65))
         }
