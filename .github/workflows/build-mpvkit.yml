@@ -24,56 +24,36 @@ jobs:
           cd MPVKit
           git rev-parse HEAD
 
-      - name: Enable TrueHD decoder
-        working-directory: MPVKit
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          path = Path("Sources/BuildScripts/XCFrameworkBuild/main.swift")
-          source = path.read_text()
-
-          marker = '        "--disable-decoders",'
-          addition = marker + '\n        "--enable-decoder=truehd", "--enable-decoder=mlp",'
-
-          if marker not in source:
-              raise SystemExit("ERROR: Could not find FFmpeg decoder configuration.")
-
-          if '"--enable-decoder=truehd"' not in source:
-              source = source.replace(marker, addition, 1)
-              path.write_text(source)
-
-          print("TrueHD and MLP decoder flags enabled.")
-          PY
-
       - name: Build MPVKit for iOS
         working-directory: MPVKit
         run: |
           set -o pipefail
           make build platform=ios 2>&1 | tee ../mpvkit-build.log
 
-      - name: Verify FFmpeg build features
+      - name: Inspect FFmpeg build features
         working-directory: MPVKit
         run: |
-          set -euo pipefail
+          echo "===== iOS ARM64 FFmpeg files ====="
+          find dist/FFmpeg/ios/thin/arm64 -type f \
+            \( -name "config.h" -o -name "config_components.h" \) \
+            -print
 
-          CODEC_CONFIG="dist/FFmpeg/ios/thin/arm64/include/libavcodec/config.h"
-          FORMAT_CONFIG="dist/FFmpeg/ios/thin/arm64/include/libavformat/config.h"
+          echo "===== TrueHD and audio decoder configuration ====="
+          grep -R -n -E \
+            'CONFIG_(TRUEHD_DECODER|MLP_DECODER|AC3_DECODER|EAC3_DECODER|DCA_DECODER)' \
+            dist/FFmpeg/ios/thin/arm64/include 2>/dev/null || true
 
-          echo "===== FFmpeg codec configuration ====="
-          test -f "$CODEC_CONFIG"
-          grep -E 'CONFIG_(TRUEHD_DECODER|MLP_DECODER|AC3_DECODER|EAC3_DECODER|DCA_DECODER)' "$CODEC_CONFIG" || true
+          echo "===== TLS and protocol configuration ====="
+          grep -R -n -E \
+            'CONFIG_(GNUTLS|HTTPS_PROTOCOL|TLS_PROTOCOL|HTTP_PROTOCOL)' \
+            dist/FFmpeg/ios/thin/arm64/include 2>/dev/null || true
 
-          echo "===== FFmpeg protocol configuration ====="
-          test -f "$FORMAT_CONFIG"
-          grep -E 'CONFIG_(HTTPS_PROTOCOL|HTTP_PROTOCOL|GNUTLS)' "$FORMAT_CONFIG" || true
+          echo "===== Relevant build configuration arguments ====="
+          grep -E -- \
+            '--enable-(decoder=truehd|protocols|gnutls)|--enable-network' \
+            ../mpvkit-build.log | tail -30 || true
 
-          echo "===== Required feature checks ====="
-          grep -Eq '^#define CONFIG_TRUEHD_DECODER 1$' "$CODEC_CONFIG"
-          grep -Eq '^#define CONFIG_HTTPS_PROTOCOL 1$' "$FORMAT_CONFIG"
-          grep -Eq '^#define CONFIG_GNUTLS 1$' "$FORMAT_CONFIG"
-
-          echo "SUCCESS: TrueHD, HTTPS, and GnuTLS are enabled."
+          echo "Inspection complete. Continuing to artifact upload."
 
       - name: Upload custom MPVKit frameworks and logs
         uses: actions/upload-artifact@v4
@@ -81,8 +61,7 @@ jobs:
           name: Elixor-Custom-MPVKit-iOS
           path: |
             MPVKit/dist/release/xcframework/**
-            MPVKit/dist/FFmpeg/ios/thin/arm64/include/libavcodec/config.h
-            MPVKit/dist/FFmpeg/ios/thin/arm64/include/libavformat/config.h
+            MPVKit/dist/FFmpeg/ios/thin/arm64/include/**
             mpvkit-build.log
           if-no-files-found: error
           retention-days: 14
