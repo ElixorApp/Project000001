@@ -427,10 +427,11 @@ struct ElixorTitleDetailView: View {
     @State private var recommendations: [TMDBTitle] = []
     @State private var isLoading = true
 
-    // VLC Playback state
+    // Playback state
     @State private var isPreparingPlayback = false
     @State private var playbackError: String?
     @State private var streamURL: URL?
+    @State private var availableStreams: [ElixorStreamCandidate] = []
     @State private var showPlayer = false
 
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
@@ -498,7 +499,8 @@ struct ElixorTitleDetailView: View {
             if let streamURL {
                 ElixorPlayerView(
                     url: streamURL,
-                    title: currentTitle.displayTitle
+                    title: currentTitle.displayTitle,
+                    streams: availableStreams
                 )
             }
         }
@@ -862,7 +864,7 @@ struct ElixorTitleDetailView: View {
             .padding(.horizontal, 22)
     }
 
-    // MARK: - TorBox Playback
+    // MARK: - Automatic Playback
 
     @MainActor
     private func playCurrentTitle() async {
@@ -875,90 +877,18 @@ struct ElixorTitleDetailView: View {
             isPreparingPlayback = false
         }
 
-        do {
-            let torrents = try await TorBoxService.shared.getTorrents()
-            let wantedTitle = normalizedTitle(currentTitle.displayTitle)
+        let streams = await ElixorPlaybackService.shared.findStreams(
+            for: currentTitle
+        )
 
-            guard !wantedTitle.isEmpty else {
-                throw PlaybackSetupError.notFound
-            }
-
-            let matchingTorrent = torrents.first { torrent in
-                let candidate = normalizedTitle(torrent.displayName)
-
-                return !candidate.isEmpty &&
-                    (candidate.contains(wantedTitle) ||
-                     wantedTitle.contains(candidate))
-            }
-
-            guard let torrent = matchingTorrent else {
-                throw PlaybackSetupError.notFound
-            }
-
-            guard let files = torrent.files, !files.isEmpty else {
-                throw PlaybackSetupError.noFiles
-            }
-
-            let supportedExtensions = [
-                "mp4", "m4v", "mkv", "avi", "mov", "webm", "ts"
-            ]
-
-            let videoFiles = files.filter { file in
-                let fileExtension = URL(fileURLWithPath: file.displayName)
-                    .pathExtension
-                    .lowercased()
-
-                return supportedExtensions.contains(fileExtension)
-            }
-
-            guard let selectedFile = videoFiles.max(by: {
-                ($0.size ?? 0) < ($1.size ?? 0)
-            }) else {
-                throw PlaybackSetupError.noVideo
-            }
-
-            let playbackURL = try TorBoxService.shared.makeStreamingURL(
-                torrentID: torrent.id,
-                fileID: selectedFile.id
-            )
-
-            streamURL = playbackURL
-            showPlayer = true
-
-        } catch {
-            playbackError = error.localizedDescription
+        guard let bestStream = streams.first else {
+            playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
+            return
         }
-    }
 
-    private func normalizedTitle(_ value: String) -> String {
-        value
-            .folding(
-                options: [.diacriticInsensitive, .caseInsensitive],
-                locale: .current
-            )
-            .components(
-                separatedBy: CharacterSet.alphanumerics.inverted
-            )
-            .joined()
-    }
-
-    private enum PlaybackSetupError: LocalizedError {
-        case notFound
-        case noFiles
-        case noVideo
-
-        var errorDescription: String? {
-            switch self {
-            case .notFound:
-                return "This title wasn't found in your TorBox library. Make sure it's added and cached in TorBox."
-
-            case .noFiles:
-                return "TorBox found the title, but didn't return its file list. Refresh your TorBox library and try again."
-
-            case .noVideo:
-                return "The matching TorBox item doesn't contain a supported video file."
-            }
-        }
+        availableStreams = streams
+        streamURL = bestStream.url
+        showPlayer = true
     }
 
     // MARK: - TMDB Information
