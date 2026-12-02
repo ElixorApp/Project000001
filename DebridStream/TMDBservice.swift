@@ -53,6 +53,12 @@ struct TMDBTitle: Decodable, Identifiable {
     }
 }
 
+// MARK: - External IDs
+
+struct TMDBExternalIDs: Decodable {
+    let imdb_id: String?
+}
+
 // MARK: - Full Title Details
 
 struct TMDBTitleDetails: Decodable {
@@ -220,6 +226,18 @@ final class TMDBService {
         return try await request(
             path: "/\(title.mediaType)/\(title.id)"
         )
+    }
+
+    // MARK: IMDb ID Lookup
+
+    func fetchIMDbID(
+        for title: TMDBTitle
+    ) async throws -> String? {
+        let externalIDs: TMDBExternalIDs = try await request(
+            path: "/\(title.mediaType)/\(title.id)/external_ids"
+        )
+
+        return externalIDs.imdb_id
     }
 
     // MARK: Cast
