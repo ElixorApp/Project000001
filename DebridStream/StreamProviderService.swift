@@ -166,16 +166,12 @@ enum StreamProviderError: LocalizedError {
         switch self {
         case .invalidURL:
             return "Please enter a valid provider JSON URL."
-
         case .invalidManifest:
             return "This URL did not return a supported Stremio manifest or PureFire configuration."
-
         case .missingStreamResource:
             return "This add-on does not provide streaming resources."
-
         case .networkError(let message):
             return message
-
         case .noStreamsFound:
             return "No playable streams were found."
         }
@@ -203,7 +199,6 @@ final class StreamProviderService {
 
     private func saveAddons(_ addons: [StreamAddon]) {
         guard let data = try? JSONEncoder().encode(addons) else { return }
-
         UserDefaults.standard.set(data, forKey: storageKey)
     }
 
@@ -249,9 +244,7 @@ final class StreamProviderService {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            throw StreamProviderError.networkError(
-                error.localizedDescription
-            )
+            throw StreamProviderError.networkError(error.localizedDescription)
         }
 
         guard let httpResponse = response as? HTTPURLResponse,
@@ -261,7 +254,6 @@ final class StreamProviderService {
 
         let addon: StreamAddon
 
-        // First try a standard Stremio manifest.
         if let manifest = try? JSONDecoder().decode(
             StremioManifest.self,
             from: data
@@ -273,7 +265,6 @@ final class StreamProviderService {
                 format: "stremio"
             )
 
-        // Then try a PureFire-style JSON configuration.
         } else if let providers = try? JSONDecoder().decode(
             [PureFireProvider].self,
             from: data
@@ -284,9 +275,7 @@ final class StreamProviderService {
                $0.searchPattern["movie"] != nil
            }) {
 
-            let providerNames = providers
-                .map { $0.name }
-                .joined(separator: ", ")
+            let providerNames = providers.map { $0.name }.joined(separator: ", ")
 
             addon = StreamAddon(
                 name: "PureFire (\(providers.count) providers)",
@@ -313,7 +302,6 @@ final class StreamProviderService {
         }
 
         saveAddons(addons)
-
         return addon
     }
 
@@ -489,9 +477,7 @@ final class StreamProviderService {
             return decoded.streams ?? []
 
         } catch {
-            print(
-                "Elixor: Stremio request failed: \(error.localizedDescription)"
-            )
+            print("Elixor: Stremio request failed: \(error.localizedDescription)")
             return []
         }
     }
@@ -556,13 +542,26 @@ final class StreamProviderService {
             return []
         }
 
+        // IMPORTANT: Give the PureFire configuration download
+        // a firm 15-second timeout.
+        var configRequest = URLRequest(
+            url: configURL,
+            timeoutInterval: 15
+        )
+
+        configRequest.setValue(
+            "application/json",
+            forHTTPHeaderField: "Accept"
+        )
+
         do {
             let (data, response) = try await URLSession.shared.data(
-                from: configURL
+                for: configRequest
             )
 
             guard let httpResponse = response as? HTTPURLResponse,
                   (200...299).contains(httpResponse.statusCode) else {
+                print("Elixor: PureFire configuration returned an HTTP error")
                 return []
             }
 
@@ -608,7 +607,7 @@ final class StreamProviderService {
         contentID: String
     ) async -> [StremioStream] {
 
-        // PureFire TV URLs require season and episode numbers.
+        // TV requires season and episode numbers.
         // Episode selection will be added separately.
         let patternKey = contentType == "movie" ? "movie" : "tv"
 
@@ -616,12 +615,8 @@ final class StreamProviderService {
             return []
         }
 
-        // The current playback interface supplies an IMDb ID.
-        // TV patterns also require season and episode placeholders.
         if pattern.contains("%season") || pattern.contains("%episode") {
-            print(
-                "Elixor: \(provider.name) needs a TV season and episode."
-            )
+            print("Elixor: \(provider.name) needs a TV season and episode.")
             return []
         }
 
@@ -750,10 +745,7 @@ final class StreamProviderService {
                 )
             }
 
-            print(
-                "Elixor: \(provider.name) returned \(streams.count) results"
-            )
-
+            print("Elixor: \(provider.name) returned \(streams.count) results")
             return streams
 
         } catch {
