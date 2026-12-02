@@ -10,7 +10,7 @@ enum ElixorPlaybackError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noPlayableSources:
-            return "No playable streams were found. Check PureFire results and TorBox cached availability."
+            return "No playable streams were found. Check your enabled providers and TorBox cached availability."
         case .noIMDbID:
             return "Elixor couldn't find an IMDb ID for this title."
         case .searchTimedOut:
@@ -38,12 +38,17 @@ final class ElixorPlaybackService {
     ) async -> [ElixorStreamCandidate] {
 
         let startedAt = Date()
+
         var deliveredStreams: [ElixorStreamCandidate] = []
+        var deliveredIDs = Set<String>()
+        var processedHashes = Set<String>()
 
         print("======================================")
         print("ELIXOR: Starting playback search")
         print("ELIXOR: Title: \(title.displayTitle)")
         print("======================================")
+
+        // MARK: IMDb Lookup
 
         print("ELIXOR: Looking up IMDb ID...")
 
@@ -58,6 +63,7 @@ final class ElixorPlaybackService {
             }
 
             imdbID = result
+
         } catch {
             print("ELIXOR: IMDb lookup failed: \(error.localizedDescription)")
             return []
@@ -67,54 +73,116 @@ final class ElixorPlaybackService {
 
         let contentType = title.isTV ? "series" : "movie"
 
-        print("ELIXOR: Searching providers...")
+        // MARK: Live Provider Search
 
-        let providerResults = await StreamProviderService.shared.fetchTorrentCandidates(
+        print("ELIXOR: Starting live provider search...")
+
+        let providerBatches = StreamProviderService.shared.streamProviderResults(
             contentType: contentType,
             contentID: imdbID
         )
 
-        print("ELIXOR: Found \(providerResults.count) torrent results")
+        var providerBatchCount = 0
 
-        // Direct streams are delivered immediately when no hash
-        // candidates are returned.
+        for await batch in providerBatches {
 
-        if providerResults.isEmpty {
-            print("ELIXOR: Checking direct streams...")
+            providerBatchCount += 1
 
-            let directResults = await StreamProviderService.shared.fetchStreams(
-                contentType: contentType,
-                contentID: imdbID
+            print(
+                "ELIXOR: Provider batch \(providerBatchCount) received (\(batch.count) results)"
             )
 
-            let sorted = directResults.sorted {
+            // MARK: Direct HTTP Streams
+
+            let directStreams = batch.compactMap { addon, stream -> ElixorStreamCandidate? in
+
+                guard let url = stream.directURL else {
+                    return nil
+                }
+
+                return ElixorStreamCandidate(
+                    providerName: addon.name,
+                    streamName: stream.displayName,
+                    url: url
+                )
+            }
+            .sorted {
                 qualityScore($0.streamName) > qualityScore($1.streamName)
             }
 
-            for stream in sorted {
+            for stream in directStreams {
+
+                guard deliveredIDs.insert(stream.id).inserted else {
+                    continue
+                }
+
                 deliveredStreams.append(stream)
+
+                print("ELIXOR: Direct source ready: \(stream.streamName)")
+
                 await onStream(stream)
             }
 
-            print("ELIXOR: Delivered \(deliveredStreams.count) direct streams")
-            return deliveredStreams
+            // MARK: Torrent Candidates
+
+            let torrentCandidates = batch.compactMap { addon, stream -> ElixorTorrentCandidate? in
+
+                guard let hash = stream.normalizedInfoHash else {
+                    return nil
+                }
+
+                return ElixorTorrentCandidate(
+                    providerName: addon.name,
+                    streamName: stream.displayName,
+                    infoHash: hash,
+                    fileIndex: stream.fileIndex
+                )
+            }
+
+            let uniqueCandidates = torrentCandidates.filter { candidate in
+                processedHashes.insert(candidate.infoHash.lowercased()).inserted
+            }
+
+            guard !uniqueCandidates.isEmpty else {
+                continue
+            }
+
+            print(
+                "ELIXOR: Processing \(uniqueCandidates.count) new torrent candidates"
+            )
+
+            // TorBox operations remain sequential. This avoids racing
+            // multiple library refreshes and torrent additions.
+            let torrentStreams = await resolveCachedTorrents(
+                uniqueCandidates,
+                title: title,
+                onStream: onStream
+            )
+
+            for stream in torrentStreams {
+
+                guard deliveredIDs.insert(stream.id).inserted else {
+                    continue
+                }
+
+                deliveredStreams.append(stream)
+            }
         }
-
-        let results = await resolveCachedTorrents(
-            providerResults,
-            title: title,
-            onStream: onStream
-        )
-
-        deliveredStreams.append(contentsOf: results)
 
         let elapsed = Date().timeIntervalSince(startedAt)
 
-        print("ELIXOR: Delivered \(deliveredStreams.count) playable streams")
-        print("ELIXOR: Search completed in \(String(format: "%.1f", elapsed)) seconds")
+        let sortedStreams = deliveredStreams.sorted {
+            qualityScore($0.streamName) > qualityScore($1.streamName)
+        }
+
+        print("======================================")
+        print("ELIXOR: Provider search finished")
+        print("ELIXOR: Provider batches: \(providerBatchCount)")
+        print("ELIXOR: Playable sources: \(sortedStreams.count)")
+        print("ELIXOR: Total search time: \(String(format: "%.1f", elapsed)) seconds")
         print("======================================")
 
-        return deliveredStreams
+        return sortedStreams
     }
 
     // MARK: - Resolve Cached Torrents
@@ -133,14 +201,8 @@ final class ElixorPlaybackService {
             qualityScore($0.streamName) > qualityScore($1.streamName)
         }
 
-        var seenHashes = Set<String>()
-
-        let uniqueCandidates = sortedCandidates.filter {
-            seenHashes.insert($0.infoHash.lowercased()).inserted
-        }
-
         let selectedCandidates = Array(
-            uniqueCandidates.prefix(maximumCandidates)
+            sortedCandidates.prefix(maximumCandidates)
         )
 
         let hashes = selectedCandidates.map {
@@ -149,14 +211,19 @@ final class ElixorPlaybackService {
 
         print("ELIXOR: Checking \(hashes.count) hashes with TorBox")
 
+        // MARK: Cache Check
+
         let cachedHashes: Set<String>
 
         do {
             cachedHashes = try await TorBoxService.shared.checkCachedHashes(
                 hashes
             )
+
         } catch {
-            print("ELIXOR: Cache check failed: \(error.localizedDescription)")
+            print(
+                "ELIXOR: TorBox cache check failed: \(error.localizedDescription)"
+            )
             return []
         }
 
@@ -166,7 +233,7 @@ final class ElixorPlaybackService {
             return []
         }
 
-        // Download the existing library once.
+        // MARK: Existing TorBox Library
 
         var existingTorrents: [TorBoxTorrent] = []
 
@@ -175,18 +242,23 @@ final class ElixorPlaybackService {
                 bypassCache: true
             )
 
-            print("ELIXOR: Retrieved \(existingTorrents.count) existing torrents")
+            print(
+                "ELIXOR: Retrieved \(existingTorrents.count) existing TorBox torrents"
+            )
+
         } catch {
-            print("ELIXOR: Library lookup failed: \(error.localizedDescription)")
+            print(
+                "ELIXOR: Library lookup failed: \(error.localizedDescription)"
+            )
         }
 
         var playableStreams: [ElixorStreamCandidate] = []
         var deliveredIDs = Set<String>()
 
-        // Prepare sources in quality order. Each source is delivered
-        // immediately instead of waiting for the entire list.
+        // MARK: Prepare Sources
 
         for candidate in selectedCandidates {
+
             let hash = candidate.infoHash.lowercased()
 
             guard cachedHashes.contains(hash) else {
@@ -204,7 +276,7 @@ final class ElixorPlaybackService {
 
                 guard let files = torrent.files,
                       !files.isEmpty else {
-                    print("ELIXOR: No files available")
+                    print("ELIXOR: No files available for candidate")
                     continue
                 }
 
@@ -235,16 +307,21 @@ final class ElixorPlaybackService {
 
                 print("ELIXOR: Source ready: \(stream.streamName)")
 
-                // Tell the UI about this source immediately.
+                // Deliver the source immediately. The player can begin
+                // while the remaining provider batches are still arriving.
                 await onStream(stream)
 
             } catch {
-                print("ELIXOR: Candidate failed: \(error.localizedDescription)")
+                print(
+                    "ELIXOR: Candidate failed: \(error.localizedDescription)"
+                )
                 continue
             }
         }
 
-        print("ELIXOR: Finished preparing all prioritized sources")
+        print(
+            "ELIXOR: Finished preparing this batch (\(playableStreams.count) playable)"
+        )
 
         return playableStreams.sorted {
             qualityScore($0.streamName) > qualityScore($1.streamName)
@@ -264,6 +341,7 @@ final class ElixorPlaybackService {
         if let existing = existingTorrents.first(where: {
             $0.hash?.lowercased() == hash
         }), existing.files?.isEmpty == false {
+
             print("ELIXOR: Using existing TorBox torrent")
             return existing
         }
@@ -275,10 +353,17 @@ final class ElixorPlaybackService {
             name: "\(title.displayTitle) - \(candidate.streamName)"
         )
 
-        for attempt in 1...readinessAttempts {
-            try await Task.sleep(nanoseconds: 1_000_000_000)
+        // MARK: Wait for Torrent Files
 
-            print("ELIXOR: Waiting for files (\(attempt)/\(readinessAttempts))")
+        for attempt in 1...readinessAttempts {
+
+            try await Task.sleep(
+                nanoseconds: 1_000_000_000
+            )
+
+            print(
+                "ELIXOR: Waiting for TorBox files (\(attempt)/\(readinessAttempts))"
+            )
 
             let refreshed = try await TorBoxService.shared.getTorrents(
                 bypassCache: true
@@ -289,6 +374,7 @@ final class ElixorPlaybackService {
             if let torrent = refreshed.first(where: {
                 $0.hash?.lowercased() == hash
             }), torrent.files?.isEmpty == false {
+
                 print("ELIXOR: Torrent ready")
                 return torrent
             }
@@ -305,14 +391,24 @@ final class ElixorPlaybackService {
     ) -> TorBoxFile? {
 
         let supportedExtensions: Set<String> = [
-            "mp4", "m4v", "mkv", "avi", "mov",
-            "webm", "ts", "mpeg", "mpg"
+            "mp4",
+            "m4v",
+            "mkv",
+            "avi",
+            "mov",
+            "webm",
+            "ts",
+            "mpeg",
+            "mpg"
         ]
 
         let videoFiles = files.filter { file in
+
             let ext = URL(
                 fileURLWithPath: file.displayName
-            ).pathExtension.lowercased()
+            )
+            .pathExtension
+            .lowercased()
 
             return supportedExtensions.contains(ext)
         }
@@ -322,6 +418,7 @@ final class ElixorPlaybackService {
         }
 
         if let fileIndex, fileIndex >= 0 {
+
             if let exactMatch = videoFiles.first(where: {
                 $0.id == fileIndex
             }) {
@@ -341,12 +438,24 @@ final class ElixorPlaybackService {
     // MARK: - Quality Ranking
 
     private func qualityScore(_ value: String) -> Int {
+
         let name = value.lowercased()
 
-        if name.contains("2160") || name.contains("4k") { return 5 }
-        if name.contains("1080") { return 4 }
-        if name.contains("720") { return 3 }
-        if name.contains("480") { return 2 }
+        if name.contains("2160") || name.contains("4k") {
+            return 5
+        }
+
+        if name.contains("1080") {
+            return 4
+        }
+
+        if name.contains("720") {
+            return 3
+        }
+
+        if name.contains("480") {
+            return 2
+        }
 
         return 1
     }
