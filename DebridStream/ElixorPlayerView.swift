@@ -1,6 +1,7 @@
 
 import SwiftUI
 import UIKit
+import AVFoundation
 import VLCKit
 
 private struct VLCTrackOption: Identifiable {
@@ -321,9 +322,7 @@ struct ElixorPlayerView: View {
     private var bottomControls: some View {
         VStack(spacing: 12) {
             timelineSlider
-
             playbackTimeLabels
-
             bottomOptions
         }
         .padding(.horizontal, 22)
@@ -458,6 +457,7 @@ struct ElixorPlayerView: View {
 
                     option.track.isSelectedExclusively = true
                     refreshTrackOptions()
+                    logAudioPipelineSnapshot(reason: "After selecting audio track")
                     revealControls()
                 } label: {
                     if option.detail.isEmpty {
@@ -508,7 +508,6 @@ struct ElixorPlayerView: View {
 
     private func revealControls() {
         controlsVisible = true
-
         hideControlsTask?.cancel()
 
         guard isPlaying,
@@ -642,9 +641,53 @@ struct ElixorPlayerView: View {
 
     // MARK: - Playback Monitoring
 
+    private func logAudioPipelineSnapshot(reason: String) {
+        let session = AVAudioSession.sharedInstance()
+        let route = session.currentRoute.outputs.map {
+            "\($0.portName) [\($0.portType.rawValue)]"
+        }.joined(separator: ", ")
+
+        print("ELIXOR AUDIO PIPELINE [\(reason)]")
+        print(
+            "ELIXOR AUDIO OUTPUT: Route=\(route.isEmpty ? "No output route reported" : route) | SampleRate=\(session.sampleRate) Hz | OutputChannels=\(session.outputNumberOfChannels) | Category=\(session.category.rawValue) | Mode=\(session.mode.rawValue)"
+        )
+        print(
+            "ELIXOR VLC STATE: Playing=\(mediaPlayer.isPlaying) | State=\(String(describing: mediaPlayer.state)) | Time=\(mediaPlayer.time.intValue)ms | HasVideoOutput=\(mediaPlayer.hasVideoOut)"
+        )
+
+        let tracks = mediaPlayer.audioTracks
+
+        if tracks.isEmpty {
+            print("ELIXOR AUDIO TRACKS: VLC reports no audio tracks")
+            return
+        }
+
+        for (index, track) in tracks.enumerated() {
+            let codec = track.codecName()
+            let channels = track.audio?.channelsNumber ?? 0
+            let sampleRate = track.audio?.rate ?? 0
+            let bitrate = track.bitrate
+            let language = track.language ?? "unknown"
+
+            print(
+                "ELIXOR AUDIO TRACK \(index + 1): Name=\(track.trackName) | Codec=\(codec) | Channels=\(channels) | SampleRate=\(sampleRate) Hz | Bitrate=\(bitrate) bps | Language=\(language) | Selected=\(track.isSelected)"
+            )
+        }
+    }
+
     @MainActor
     private func monitorPlayback() async {
+        var diagnosticTicks = 0
+
         while !Task.isCancelled {
+            diagnosticTicks += 1
+
+            if diagnosticTicks % 5 == 0,
+               !isCheckingSource,
+               playbackMessage == nil {
+                logAudioPipelineSnapshot(reason: "Playback monitor")
+            }
+
             if !isSeeking {
                 currentTime = Double(mediaPlayer.time.intValue) / 1000
 
@@ -779,6 +822,7 @@ struct ElixorPlayerView: View {
                 startupTask = nil
 
                 refreshTrackOptions()
+                logAudioPipelineSnapshot(reason: "Startup confirmed")
                 revealControls()
                 return
             }
