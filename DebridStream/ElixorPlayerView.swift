@@ -16,6 +16,12 @@ struct ElixorPlayerView: View {
     @State private var showSourcePicker = false
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
+    @State private var triedURLs = Set<String>()
+    @State private var startupTask: Task<Void, Never>?
+    @State private var isCheckingSource = true
+    @State private var playbackMessage: String?
+
+    private let startupTimeout: UInt64 = 12_000_000_000
 
     init(
         url: URL,
@@ -36,6 +42,7 @@ struct ElixorPlayerView: View {
                 "\($0.providerName) — \($0.streamName)"
             } ?? "Current stream"
         )
+        _triedURLs = State(initialValue: [url.absoluteString])
     }
 
     var body: some View {
@@ -49,6 +56,7 @@ struct ElixorPlayerView: View {
             VStack {
                 HStack(spacing: 14) {
                     Button {
+                        startupTask?.cancel()
                         mediaPlayer.pause()
                         dismiss()
                     } label: {
@@ -91,23 +99,64 @@ struct ElixorPlayerView: View {
 
                 Spacer()
 
-                Button {
-                    if mediaPlayer.isPlaying {
-                        mediaPlayer.pause()
-                        isPlaying = false
-                    } else {
-                        mediaPlayer.play()
-                        isPlaying = true
+                if isCheckingSource {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .tint(.white)
+
+                        Text(playbackMessage ?? "Connecting to stream...")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
                     }
-                } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(18)
-                        .background(.black.opacity(0.65))
-                        .clipShape(Circle())
+                    .padding(18)
+                    .background(.black.opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                } else if let playbackMessage {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 25))
+                            .foregroundStyle(.white)
+
+                        Text(playbackMessage)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+
+                        if streams.count > 1 {
+                            Button("Choose another source") {
+                                showSourcePicker = true
+                            }
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.white)
+                            .clipShape(Capsule())
+                        }
+                    }
+                    .padding(20)
+                    .background(.black.opacity(0.8))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                } else {
+                    Button {
+                        if mediaPlayer.isPlaying {
+                            mediaPlayer.pause()
+                            isPlaying = false
+                        } else {
+                            mediaPlayer.play()
+                            isPlaying = true
+                        }
+                    } label: {
+                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(18)
+                            .background(.black.opacity(0.65))
+                            .clipShape(Circle())
+                    }
                 }
-                .padding(.bottom, 35)
+
+                Spacer()
             }
         }
         .confirmationDialog(
@@ -127,31 +176,112 @@ struct ElixorPlayerView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            mediaPlayer.media = VLCMedia(url: activeURL)
-            mediaPlayer.play()
-            isPlaying = true
+            startPlayback(url, label: activeSourceLabel)
         }
         .onDisappear {
+            startupTask?.cancel()
             mediaPlayer.stop()
             mediaPlayer.drawable = nil
         }
     }
+
+    // MARK: - Start Playback
+
+    private func startPlayback(_ newURL: URL, label: String) {
+        startupTask?.cancel()
+
+        activeURL = newURL
+        activeSourceLabel = label
+        isCheckingSource = true
+        playbackMessage = nil
+        isPlaying = true
+
+        mediaPlayer.stop()
+        mediaPlayer.media = VLCMedia(url: newURL)
+        mediaPlayer.play()
+
+        print("ELIXOR PLAYER: Starting source: \(label)")
+
+        startupTask = Task { @MainActor in
+            do {
+                try await Task.sleep(
+                    nanoseconds: startupTimeout
+                )
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled,
+                  activeURL == newURL else {
+                return
+            }
+
+            // VLC must actually have a video output.
+            if mediaPlayer.hasVideoOut {
+                print("ELIXOR PLAYER: Video output detected")
+                isCheckingSource = false
+                playbackMessage = nil
+                startupTask = nil
+                return
+            }
+
+            print("ELIXOR PLAYER: No video output after startup timeout")
+
+            tryNextSource(after: newURL)
+        }
+    }
+
+    // MARK: - Automatic Fallback
+
+    private func tryNextSource(after failedURL: URL) {
+        guard activeURL == failedURL else {
+            return
+        }
+
+        let nextStream = streams.first {
+            !triedURLs.contains($0.url.absoluteString)
+        }
+
+        guard let nextStream else {
+            print("ELIXOR PLAYER: No untried sources remain")
+
+            isCheckingSource = false
+            playbackMessage = "This source didn't start. No other available sources could be started."
+
+            mediaPlayer.stop()
+            startupTask = nil
+            return
+        }
+
+        triedURLs.insert(nextStream.url.absoluteString)
+
+        print(
+            "ELIXOR PLAYER: Automatically trying \(nextStream.providerName): \(nextStream.streamName)"
+        )
+
+        startPlayback(
+            nextStream.url,
+            label: "\(nextStream.providerName) — \(nextStream.streamName)"
+        )
+    }
+
+    // MARK: - Manual Source Switching
 
     private func switchTo(_ stream: ElixorStreamCandidate) {
         guard stream.url != activeURL else {
             return
         }
 
-        activeURL = stream.url
-        activeSourceLabel = "\(stream.providerName) — \(stream.streamName)"
+        triedURLs.insert(stream.url.absoluteString)
 
-        mediaPlayer.stop()
-        mediaPlayer.media = VLCMedia(url: stream.url)
-        mediaPlayer.play()
-
-        isPlaying = true
+        startPlayback(
+            stream.url,
+            label: "\(stream.providerName) — \(stream.streamName)"
+        )
     }
 }
+
+// MARK: - VLC Video Surface
 
 private struct VLCVideoSurface: UIViewRepresentable {
     let player: VLCMediaPlayer
