@@ -2,9 +2,11 @@ name: Build Debrid Stream for iOS
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
+  workflow_run:
+    workflows:
+      - Build Custom MPVKit for iOS
+    types:
+      - completed
 
 permissions:
   contents: read
@@ -12,6 +14,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-15-intel
 
     steps:
@@ -23,47 +26,75 @@ jobs:
         with:
           name: Elixor-Custom-MPVKit-iOS
           path: mpvkit-artifact
-          run-id: 46943538625
+          run-id: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || 46943538625 }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Prepare pinned MPVKit source and custom framework
+      - name: Prepare pinned MPVKit source and all custom frameworks
         run: |
           set -euo pipefail
           mkdir -p Vendor
-          git clone https://github.com/NuvioMedia/MPVKit.git Vendor/MPVKit
-          cd Vendor/MPVKit
-          git checkout 1671d3016195f8a703cc21296121ea6b988325a8
-          cd ../..
-
-          FRAMEWORK="$(find mpvkit-artifact -type d -name Libmpv.xcframework -print -quit)"
-          if [ -z "$FRAMEWORK" ]; then
-            echo "ERROR: Libmpv.xcframework was not found in the downloaded artifact."
-            find mpvkit-artifact -maxdepth 6 -print
-            exit 1
-          fi
-
-          mkdir -p Vendor/MPVKit/Frameworks
-          cp -R "$FRAMEWORK" Vendor/MPVKit/Frameworks/Libmpv.xcframework
+          git clone --depth 1 --branch Nuvio https://github.com/NuvioMedia/MPVKit.git Vendor/MPVKit
 
           python3 - <<'PY'
           from pathlib import Path
           import re
+          import shutil
+
+          artifact_root = Path("mpvkit-artifact")
+          framework_root = Path("Vendor/MPVKit/Frameworks")
+          framework_root.mkdir(parents=True, exist_ok=True)
+
+          copied = []
+          for source in artifact_root.rglob("*.xcframework"):
+              if source.is_dir():
+                  destination = framework_root / source.name
+                  if destination.exists():
+                      shutil.rmtree(destination)
+                  shutil.copytree(source, destination)
+                  copied.append(source.stem)
+
+          print("Copied custom XCFrameworks:", ", ".join(sorted(copied)))
+          required = {
+              "Libmpv", "Libavcodec", "Libavformat", "Libavfilter",
+              "Libavutil", "Libavdevice", "Libswresample", "Libswscale"
+          }
+          missing = sorted(required - set(copied))
+          if missing:
+              raise SystemExit("Missing required custom frameworks: " + ", ".join(missing))
 
           manifest = Path("Vendor/MPVKit/Package.swift")
           source = manifest.read_text()
-          pattern = r'        \.binaryTarget\(\s*name: "Libmpv",\s*url: "[^"]+",\s*checksum: "[^"]+"\s*\)'
-          replacement = '        .binaryTarget(\n            name: "Libmpv",\n            path: "Frameworks/Libmpv.xcframework"\n        )'
-          updated, count = re.subn(pattern, replacement, source)
-          if count != 1:
-              raise SystemExit(f"Expected to patch exactly one Libmpv binary target; patched {count}")
+          pattern = re.compile(
+              r'\\.binaryTarget\\(\\s*name: "([^"]+)",\\s*url: "[^"]+",\\s*checksum: "[^"]+"\\s*\\)',
+              re.MULTILINE
+          )
+
+          patched = []
+          def replace_target(match):
+              name = match.group(1)
+              local = framework_root / f"{name}.xcframework"
+              if local.is_dir():
+                  patched.append(name)
+                  return (
+                      ".binaryTarget(\\n"
+                      f'            name: "{name}",\\n'
+                      f'            path: "Frameworks/{name}.xcframework"\\n'
+                      "        )"
+                  )
+              return match.group(0)
+
+          updated = pattern.sub(replace_target, source)
+          if not required.issubset(set(patched)):
+              raise SystemExit("Not all required FFmpeg/MPVKit targets were switched to local frameworks.")
           manifest.write_text(updated)
-          print("Patched MPVKit Package.swift to use the custom local Libmpv.xcframework")
+          print("Patched SwiftPM targets to custom local frameworks:", ", ".join(sorted(patched)))
           PY
 
+          echo "===== Verify local custom framework references ====="
+          grep -n -E 'name: "(Libmpv|Libavcodec|Libavformat|Libavfilter|Libavutil|Libavdevice|Libswresample|Libswscale)"' Vendor/MPVKit/Package.swift
           test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
-
-      - name: Confirm custom MPVKit integration is prepared
-        run: test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
+          test -d Vendor/MPVKit/Frameworks/Libavcodec.xcframework
+          test -d Vendor/MPVKit/Frameworks/Libavformat.xcframework
 
       - name: Install XcodeGen
         run: brew install xcodegen
