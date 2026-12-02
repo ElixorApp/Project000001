@@ -5,7 +5,7 @@ import VLCKit
 
 private struct VLCTrackOption: Identifiable {
     let id: Int
-    let track: VLCMediaPlayerTrack
+    let track: VLCMediaPlayer.Track
     let name: String
     let isSelected: Bool
 }
@@ -450,7 +450,7 @@ struct ElixorPlayerView: View {
                 Button(
                     option.name + (option.isSelected ? " ✓" : "")
                 ) {
-                    option.track.selectedExclusively = true
+                    option.track.isSelectedExclusively = true
                     refreshTrackOptions()
                     revealControls()
                 }
@@ -475,7 +475,7 @@ struct ElixorPlayerView: View {
                 Button(
                     option.name + (option.isSelected ? " ✓" : "")
                 ) {
-                    option.track.selectedExclusively = true
+                    option.track.isSelectedExclusively = true
                     refreshTrackOptions()
                     revealControls()
                 }
