@@ -5,7 +5,7 @@ import AVFoundation
 import Libmpv
 import Darwin
 
-private struct MPVAudioTrack: Identifiable {
+private struct MPVAudioTrack: Identifiable, Equatable {
     let id: Int
     let title: String
     let language: String
@@ -25,7 +25,9 @@ private struct MPVAudioTrack: Identifiable {
             parts.append(title)
         }
 
-        return parts.isEmpty ? "Audio Track \(id)" : parts.joined(separator: " — ")
+        return parts.isEmpty
+            ? "Audio Track \(id)"
+            : parts.joined(separator: " — ")
     }
 
     var detail: String {
@@ -65,11 +67,13 @@ private final class MPVAudioTestController: ObservableObject {
 
         do {
             let session = AVAudioSession.sharedInstance()
+
             try session.setCategory(
                 .playback,
                 mode: .moviePlayback,
                 options: []
             )
+
             try session.setActive(true)
         } catch {
             ElixorDiagnostics.shared.log(
@@ -276,7 +280,9 @@ private final class MPVAudioTestController: ObservableObject {
 
         let ao = getString("current-ao") ?? "Waiting"
         let codec = getString("audio-codec-name") ?? "Waiting"
-        let channels = getString("audio-out-params/hr-channels")
+
+        let channels =
+            getString("audio-out-params/hr-channels")
             ?? getString("audio-params/hr-channels")
             ?? "Waiting"
 
@@ -330,7 +336,11 @@ private final class MPVAudioTestController: ObservableObject {
 
         return pointers.withUnsafeMutableBufferPointer {
             buffer in
-            mpv_command(context, buffer.baseAddress)
+
+            mpv_command(
+                context,
+                buffer.baseAddress
+            )
         }
     }
 
@@ -407,7 +417,9 @@ struct MPVAudioTestView: View {
     let title: String
 
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var controller = MPVAudioTestController()
+
+    @StateObject private var controller =
+        MPVAudioTestController()
 
     var body: some View {
         NavigationStack {
