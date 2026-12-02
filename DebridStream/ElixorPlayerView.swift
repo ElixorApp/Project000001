@@ -1,4 +1,3 @@
-
 import SwiftUI
 import UIKit
 import AVFoundation
@@ -451,13 +450,15 @@ struct ElixorPlayerView: View {
         } else {
             ForEach(audioTracks) { option in
                 Button {
-                    print(
+                    ElixorDiagnostics.shared.log(
                         "ELIXOR AUDIO: Selecting track \(option.id): \(option.name) — \(option.detail)"
                     )
 
                     option.track.isSelectedExclusively = true
                     refreshTrackOptions()
-                    logAudioPipelineSnapshot(reason: "After selecting audio track")
+                    logAudioPipelineSnapshot(
+                        reason: "After selecting audio track"
+                    )
                     revealControls()
                 } label: {
                     if option.detail.isEmpty {
@@ -557,7 +558,7 @@ struct ElixorPlayerView: View {
                 isSelected: track.isSelected
             )
 
-            print(
+            ElixorDiagnostics.shared.log(
                 "ELIXOR AUDIO DIAGNOSTIC: Track \(index + 1) | \(option.name) | \(detail.isEmpty ? "Metadata unavailable" : detail) | Selected: \(option.isSelected)"
             )
 
@@ -647,18 +648,24 @@ struct ElixorPlayerView: View {
             "\($0.portName) [\($0.portType.rawValue)]"
         }.joined(separator: ", ")
 
-        print("ELIXOR AUDIO PIPELINE [\(reason)]")
-        print(
+        ElixorDiagnostics.shared.log(
+            "ELIXOR AUDIO PIPELINE [\(reason)]"
+        )
+
+        ElixorDiagnostics.shared.log(
             "ELIXOR AUDIO OUTPUT: Route=\(route.isEmpty ? "No output route reported" : route) | SampleRate=\(session.sampleRate) Hz | OutputChannels=\(session.outputNumberOfChannels) | Category=\(session.category.rawValue) | Mode=\(session.mode.rawValue)"
         )
-        print(
+
+        ElixorDiagnostics.shared.log(
             "ELIXOR VLC STATE: Playing=\(mediaPlayer.isPlaying) | State=\(String(describing: mediaPlayer.state)) | Time=\(mediaPlayer.time.intValue)ms | HasVideoOutput=\(mediaPlayer.hasVideoOut)"
         )
 
         let tracks = mediaPlayer.audioTracks
 
         if tracks.isEmpty {
-            print("ELIXOR AUDIO TRACKS: VLC reports no audio tracks")
+            ElixorDiagnostics.shared.log(
+                "ELIXOR AUDIO TRACKS: VLC reports no audio tracks"
+            )
             return
         }
 
@@ -669,7 +676,7 @@ struct ElixorPlayerView: View {
             let bitrate = track.bitrate
             let language = track.language ?? "unknown"
 
-            print(
+            ElixorDiagnostics.shared.log(
                 "ELIXOR AUDIO TRACK \(index + 1): Name=\(track.trackName) | Codec=\(codec) | Channels=\(channels) | SampleRate=\(sampleRate) Hz | Bitrate=\(bitrate) bps | Language=\(language) | Selected=\(track.isSelected)"
             )
         }
@@ -685,7 +692,9 @@ struct ElixorPlayerView: View {
             if diagnosticTicks % 5 == 0,
                !isCheckingSource,
                playbackMessage == nil {
-                logAudioPipelineSnapshot(reason: "Playback monitor")
+                logAudioPipelineSnapshot(
+                    reason: "Playback monitor"
+                )
             }
 
             if !isSeeking {
@@ -791,7 +800,9 @@ struct ElixorPlayerView: View {
         mediaPlayer.media = VLCMedia(url: newURL)
         mediaPlayer.play()
 
-        print("ELIXOR PLAYER: Starting source: \(label)")
+        ElixorDiagnostics.shared.log(
+            "ELIXOR PLAYER: Starting source: \(label)"
+        )
 
         startupTask = Task { @MainActor in
             do {
@@ -810,24 +821,28 @@ struct ElixorPlayerView: View {
             let playbackTime = mediaPlayer.time.intValue
             let hasVideo = mediaPlayer.hasVideoOut
 
-            print(
+            ElixorDiagnostics.shared.log(
                 "ELIXOR PLAYER: Startup check — video: \(hasVideo), time: \(playbackTime)ms"
             )
 
             if hasVideo && playbackTime >= minimumPlaybackTime {
-                print("ELIXOR PLAYER: Playback confirmed")
+                ElixorDiagnostics.shared.log(
+                    "ELIXOR PLAYER: Playback confirmed"
+                )
 
                 isCheckingSource = false
                 playbackMessage = nil
                 startupTask = nil
 
                 refreshTrackOptions()
-                logAudioPipelineSnapshot(reason: "Startup confirmed")
+                logAudioPipelineSnapshot(
+                    reason: "Startup confirmed"
+                )
                 revealControls()
                 return
             }
 
-            print(
+            ElixorDiagnostics.shared.log(
                 "ELIXOR PLAYER: Source failed startup validation. Trying next source."
             )
 
@@ -847,7 +862,9 @@ struct ElixorPlayerView: View {
         }
 
         guard let nextStream else {
-            print("ELIXOR PLAYER: No untried sources remain")
+            ElixorDiagnostics.shared.log(
+                "ELIXOR PLAYER: No untried sources remain"
+            )
 
             isCheckingSource = false
             playbackMessage = "This source didn't start. No other available sources could be started."
@@ -859,7 +876,7 @@ struct ElixorPlayerView: View {
 
         triedURLs.insert(nextStream.url.absoluteString)
 
-        print(
+        ElixorDiagnostics.shared.log(
             "ELIXOR PLAYER: Automatically trying \(nextStream.providerName): \(nextStream.streamName)"
         )
 
