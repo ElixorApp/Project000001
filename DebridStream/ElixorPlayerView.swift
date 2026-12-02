@@ -543,19 +543,12 @@ struct ElixorPlayerView: View {
     // MARK: - VLC Track Information
 
     private func refreshTrackOptions() {
-        let trackInformation =
-            mediaPlayer.media?.tracksInformation as? [[String: Any]] ?? []
-
         let availableAudioTracks = mediaPlayer.audioTracks
 
         audioTracks = availableAudioTracks.enumerated().map {
             index, track in
 
-            let information = trackInformation.first {
-                ($0["id"] as? NSNumber)?.intValue == Int(track.trackId)
-            }
-
-            let detail = audioTrackDetail(from: information)
+            let detail = audioTrackDetail(from: track)
 
             let option = VLCTrackOption(
                 id: index,
@@ -566,7 +559,7 @@ struct ElixorPlayerView: View {
             )
 
             print(
-                "ELIXOR AUDIO DIAGNOSTIC: Track \(index) | \(option.name) | \(detail.isEmpty ? "Metadata unavailable" : detail) | Selected: \(option.isSelected)"
+                "ELIXOR AUDIO DIAGNOSTIC: Track \(index + 1) | \(option.name) | \(detail.isEmpty ? "Metadata unavailable" : detail) | Selected: \(option.isSelected)"
             )
 
             return option
@@ -588,28 +581,22 @@ struct ElixorPlayerView: View {
     }
 
     private func audioTrackDetail(
-        from information: [String: Any]?
+        from track: VLCMediaPlayer.Track
     ) -> String {
-        guard let information else {
-            return ""
-        }
-
         var details: [String] = []
 
-        if let codecNumber = information["codec"] as? NSNumber {
-            let codec = readableCodec(codecNumber.uint32Value)
+        let codec = track.codecName()
 
-            if !codec.isEmpty {
-                details.append(codec)
-            }
+        if !codec.isEmpty {
+            details.append(codec)
         }
 
-        if let channels = information["channelsNumber"] as? NSNumber {
-            let count = channels.intValue
+        if let audio = track.audio {
+            let channels = audio.channelsNumber
 
             let channelDescription: String
 
-            switch count {
+            switch channels {
             case 1:
                 channelDescription = "Mono"
             case 2:
@@ -621,79 +608,36 @@ struct ElixorPlayerView: View {
             case 0:
                 channelDescription = ""
             default:
-                channelDescription = "\(count) channels"
+                channelDescription = "\(channels) channels"
             }
 
             if !channelDescription.isEmpty {
                 details.append(channelDescription)
             }
-        }
 
-        if let rate = information["rate"] as? NSNumber {
-            let sampleRate = rate.intValue
+            let rate = audio.rate
 
-            if sampleRate > 0 {
+            if rate > 0 {
+                let sampleRate = Double(rate) / 1000.0
+
                 details.append(
-                    "\(sampleRate / 1000) kHz"
+                    String(format: "%.1f kHz", sampleRate)
                 )
             }
         }
 
-        if let bitrate = information["bitrate"] as? NSNumber {
-            let kbps = bitrate.intValue / 1000
+        let bitrate = track.bitrate
 
-            if kbps > 0 {
-                details.append("\(kbps) kbps")
-            }
+        if bitrate > 0 {
+            details.append("\(bitrate / 1000) kbps")
+        }
+
+        if let language = track.language,
+           !language.isEmpty {
+            details.append(language.uppercased())
         }
 
         return details.joined(separator: " • ")
-    }
-
-    private func readableCodec(_ fourCC: UInt32) -> String {
-        let bytes: [UInt8] = [
-            UInt8((fourCC >> 24) & 0xFF),
-            UInt8((fourCC >> 16) & 0xFF),
-            UInt8((fourCC >> 8) & 0xFF),
-            UInt8(fourCC & 0xFF)
-        ]
-
-        let raw = String(bytes: bytes, encoding: .ascii)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-        switch raw.lowercased() {
-        case "mp4a":
-            return "AAC"
-        case "ac-3":
-            return "AC-3"
-        case "ec-3":
-            return "E-AC-3"
-        case "dts ":
-            return "DTS"
-        case "dtsh":
-            return "DTS-HD"
-        case "flac":
-            return "FLAC"
-        case "alac":
-            return "ALAC"
-        case "opus":
-            return "Opus"
-        case "vorb":
-            return "Vorbis"
-        case "s16l", "s16b":
-            return "PCM"
-        default:
-            if !raw.isEmpty,
-               raw.unicodeScalars.allSatisfy({
-                   CharacterSet.alphanumerics
-                       .union(CharacterSet(charactersIn: " -_"))
-                       .contains($0)
-               }) {
-                return raw
-            }
-
-            return String(format: "0x%08X", fourCC)
-        }
     }
 
     // MARK: - Playback Monitoring
