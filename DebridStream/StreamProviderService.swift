@@ -332,6 +332,55 @@ final class StreamProviderService {
         return components.url
     }
 
+    // MARK: Streaming Provider Results
+
+    /// Emits each provider's results as soon as that provider finishes.
+    /// PureFire results are emitted individually as each scraper completes.
+    func streamProviderResults(
+        contentType: String,
+        contentID: String
+    ) -> AsyncStream<[(StreamAddon, StremioStream)]> {
+
+        let addons = getAddons().filter { $0.isEnabled }
+
+        return AsyncStream { continuation in
+            Task {
+                await withTaskGroup(of: Void.self) { group in
+
+                    for addon in addons {
+                        group.addTask {
+                            if addon.format == "purefire" {
+
+                                await self.fetchPureFireStreamsStreaming(
+                                    from: addon,
+                                    contentType: contentType,
+                                    contentID: contentID,
+                                    continuation: continuation
+                                )
+
+                            } else {
+
+                                let streams = await self.fetchStremioStreams(
+                                    from: addon,
+                                    contentType: contentType,
+                                    contentID: contentID
+                                )
+
+                                if !streams.isEmpty {
+                                    continuation.yield(
+                                        streams.map { (addon, $0) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                continuation.finish()
+            }
+        }
+    }
+
     // MARK: Fetch Direct Streams
 
     func fetchStreams(
@@ -530,6 +579,71 @@ final class StreamProviderService {
         return components.url
     }
 
+    // MARK: PureFire Streaming Requests
+
+    private func fetchPureFireStreamsStreaming(
+        from addon: StreamAddon,
+        contentType: String,
+        contentID: String,
+        continuation: AsyncStream<[(StreamAddon, StremioStream)]>.Continuation
+    ) async {
+
+        guard let configURL = URL(string: addon.manifestURL) else {
+            return
+        }
+
+        var configRequest = URLRequest(
+            url: configURL,
+            timeoutInterval: 15
+        )
+
+        configRequest.setValue(
+            "application/json",
+            forHTTPHeaderField: "Accept"
+        )
+
+        do {
+            let (data, response) = try await URLSession.shared.data(
+                for: configRequest
+            )
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode) else {
+                print("Elixor: PureFire configuration returned an HTTP error")
+                return
+            }
+
+            let providers = try JSONDecoder().decode(
+                [PureFireProvider].self,
+                from: data
+            )
+
+            await withTaskGroup(of: Void.self) { group in
+
+                for provider in providers {
+                    group.addTask {
+                        let streams = await self.fetchPureFireProvider(
+                            provider,
+                            contentType: contentType,
+                            contentID: contentID
+                        )
+
+                        guard !streams.isEmpty else { return }
+
+                        continuation.yield(
+                            streams.map { (addon, $0) }
+                        )
+                    }
+                }
+            }
+
+        } catch {
+            print(
+                "Elixor: Could not load PureFire configuration: \(error.localizedDescription)"
+            )
+        }
+    }
+
     // MARK: PureFire Requests
 
     private func fetchPureFireStreams(
@@ -542,8 +656,6 @@ final class StreamProviderService {
             return []
         }
 
-        // IMPORTANT: Give the PureFire configuration download
-        // a firm 15-second timeout.
         var configRequest = URLRequest(
             url: configURL,
             timeoutInterval: 15
@@ -607,8 +719,6 @@ final class StreamProviderService {
         contentID: String
     ) async -> [StremioStream] {
 
-        // TV requires season and episode numbers.
-        // Episode selection will be added separately.
         let patternKey = contentType == "movie" ? "movie" : "tv"
 
         guard let pattern = provider.searchPattern[patternKey] else {
