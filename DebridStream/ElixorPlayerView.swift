@@ -21,7 +21,7 @@ struct ElixorPlayerView: View {
     @State private var isCheckingSource = true
     @State private var playbackMessage: String?
 
-    private let startupTimeout: UInt64 = 18_000_000_000
+    private let startupTimeout: UInt64 = 8_000_000_000
     private let minimumPlaybackTime = 3_000
 
     init(
@@ -217,7 +217,6 @@ struct ElixorPlayerView: View {
                 return
             }
 
-            // VLCTime is non-optional.
             let playbackTime = mediaPlayer.time.intValue
             let hasVideo = mediaPlayer.hasVideoOut
 
