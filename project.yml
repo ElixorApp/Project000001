@@ -1,4 +1,3 @@
-
 name: DebridStream
 
 options:
@@ -10,6 +9,10 @@ packages:
   VLCKit:
     url: https://code.videolan.org/videolan/VLCKit.git
     exactVersion: 4.0.0-a26
+
+  MPVKit:
+    url: https://github.com/NuvioMedia/MPVKit.git
+    branch: Nuvio
 
 settings:
   base:
@@ -24,6 +27,8 @@ targets:
       - path: DebridStream
     dependencies:
       - package: VLCKit
+      - package: MPVKit
+        product: MPVKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.debridstream.ios
