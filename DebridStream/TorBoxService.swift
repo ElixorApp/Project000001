@@ -6,6 +6,7 @@ final class TorBoxService {
     static let shared = TorBoxService()
 
     private let service = "com.debridstream.torbox"
+    private let baseURL = "https://api.torbox.app/v1/api"
 
     private init() {}
 
@@ -21,7 +22,6 @@ final class TorBoxService {
         ]
 
         SecItemDelete(query as CFDictionary)
-
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 
@@ -55,21 +55,63 @@ final class TorBoxService {
         SecItemDelete(query as CFDictionary)
     }
 
-    // MARK: - TorBox Connection
+    // MARK: - Shared Request Helpers
 
-    func testConnection() async throws -> Bool {
+    private func authorizedRequest(
+        url: URL,
+        method: String = "GET"
+    ) throws -> URLRequest {
         guard let apiKey = getAPIKey() else {
             throw TorBoxError.missingAPIKey
         }
 
-        var request = URLRequest(
-            url: URL(string: "https://api.torbox.app/v1/api/user/me")!
-        )
-
+        var request = URLRequest(url: url)
+        request.httpMethod = method
         request.setValue(
             "Bearer \(apiKey)",
             forHTTPHeaderField: "Authorization"
         )
+
+        return request
+    }
+
+    private func validateResponse(
+        data: Data,
+        response: URLResponse
+    ) throws {
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw TorBoxError.invalidResponse
+        }
+
+        guard (200...299).contains(httpResponse.statusCode) else {
+            let message = String(
+                data: data,
+                encoding: .utf8
+            ) ?? "Unknown TorBox error"
+
+            throw TorBoxError.requestFailed(
+                "TorBox HTTP \(httpResponse.statusCode): \(message)"
+            )
+        }
+
+        if let json = try? JSONSerialization.jsonObject(with: data)
+            as? [String: Any] {
+            if let success = json["success"] as? Bool,
+               !success {
+                throw TorBoxError.requestFailed(
+                    json["error"] as? String ??
+                    json["detail"] as? String ??
+                    "TorBox request failed."
+                )
+            }
+        }
+    }
+
+    // MARK: - Connection
+
+    func testConnection() async throws -> Bool {
+        let url = URL(string: "\(baseURL)/user/me")!
+        let request = try authorizedRequest(url: url)
 
         let (_, response) = try await URLSession.shared.data(for: request)
 
@@ -80,54 +122,195 @@ final class TorBoxService {
         return httpResponse.statusCode == 200
     }
 
-    // MARK: - Torrent Library
+    // MARK: - Cached Torrent Search
 
-    func getTorrents() async throws -> [TorBoxTorrent] {
+    func checkCachedHashes(
+        _ hashes: [String]
+    ) async throws -> Set<String> {
+        let uniqueHashes = Array(
+            Set(hashes.map { $0.lowercased() })
+        )
+
+        guard !uniqueHashes.isEmpty else {
+            return []
+        }
+
+        var components = URLComponents(
+            string: "\(baseURL)/torrents/checkcached"
+        )!
+
+        var queryItems = uniqueHashes.map {
+            URLQueryItem(name: "hash", value: $0)
+        }
+
+        queryItems.append(
+            URLQueryItem(name: "format", value: "object")
+        )
+
+        components.queryItems = queryItems
+
+        guard let url = components.url else {
+            throw TorBoxError.invalidResponse
+        }
+
+        var request = try authorizedRequest(url: url)
+        request.timeoutInterval = 15
+
+        let (data, response) = try await URLSession.shared.data(
+            for: request
+        )
+
+        try validateResponse(data: data, response: response)
+
+        guard let json = try JSONSerialization.jsonObject(with: data)
+            as? [String: Any],
+              let dataObject = json["data"] as? [String: Any] else {
+            throw TorBoxError.invalidResponse
+        }
+
+        var cachedHashes = Set<String>()
+
+        for hash in uniqueHashes {
+            if let value = dataObject[hash] {
+                if !(value is NSNull) {
+                    if let available = value as? Bool {
+                        if available {
+                            cachedHashes.insert(hash)
+                        }
+                    } else {
+                        cachedHashes.insert(hash)
+                    }
+                }
+            }
+        }
+
+        return cachedHashes
+    }
+
+    // MARK: - Add Cached Torrent Only
+
+    func addTorrentIfCached(
+        infoHash: String,
+        name: String
+    ) async throws {
         guard let apiKey = getAPIKey() else {
             throw TorBoxError.missingAPIKey
         }
 
-        var components = URLComponents(
-            string: "https://api.torbox.app/v1/api/torrents/mylist"
-        )!
+        let hash = infoHash.lowercased()
 
-        components.queryItems = [
-            URLQueryItem(name: "limit", value: "50"),
-            URLQueryItem(name: "files", value: "true")
-        ]
+        guard hash.count == 40,
+              hash.allSatisfy({ $0.isHexDigit }) else {
+            throw TorBoxError.invalidHash
+        }
 
-        var request = URLRequest(url: components.url!)
-        request.httpMethod = "GET"
+        let magnet = "magnet:?xt=urn:btih:\(hash)"
+
+        let boundary = UUID().uuidString
+
+        var request = URLRequest(
+            url: URL(string: "\(baseURL)/torrents/createtorrent")!
+        )
+
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
 
         request.setValue(
             "Bearer \(apiKey)",
             forHTTPHeaderField: "Authorization"
         )
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw TorBoxError.invalidResponse
-        }
-
-        guard httpResponse.statusCode == 200 else {
-            throw TorBoxError.requestFailed(
-                "TorBox returned HTTP \(httpResponse.statusCode)"
-            )
-        }
-
-        let decoded = try JSONDecoder().decode(
-            TorBoxTorrentResponse.self,
-            from: data
+        request.setValue(
+            "multipart/form-data; boundary=\(boundary)",
+            forHTTPHeaderField: "Content-Type"
         )
 
-        guard decoded.success else {
-            throw TorBoxError.requestFailed(
-                decoded.error ?? decoded.detail ?? "TorBox request failed"
+        var body = Data()
+
+        func appendField(_ field: String, value: String) {
+            body.append(
+                Data("--\(boundary)\r\n".utf8)
             )
+            body.append(
+                Data(
+                    "Content-Disposition: form-data; name=\"\(field)\"\r\n\r\n".utf8
+                )
+            )
+            body.append(Data("\(value)\r\n".utf8))
         }
 
-        return decoded.data ?? []
+        appendField("magnet", value: magnet)
+        appendField("name", value: name)
+        appendField("add_only_if_cached", value: "true")
+
+        body.append(Data("--\(boundary)--\r\n".utf8))
+        request.httpBody = body
+
+        let (data, response) = try await URLSession.shared.data(
+            for: request
+        )
+
+        try validateResponse(data: data, response: response)
+    }
+
+    // MARK: - Torrent Library
+
+    func getTorrents(
+        bypassCache: Bool = false
+    ) async throws -> [TorBoxTorrent] {
+        guard getAPIKey() != nil else {
+            throw TorBoxError.missingAPIKey
+        }
+
+        var allTorrents: [TorBoxTorrent] = []
+        var offset = 0
+        let limit = 1000
+
+        while true {
+            var components = URLComponents(
+                string: "\(baseURL)/torrents/mylist"
+            )!
+
+            var queryItems = [
+                URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "offset", value: String(offset)),
+                URLQueryItem(name: "files", value: "true")
+            ]
+
+            if bypassCache {
+                queryItems.append(
+                    URLQueryItem(name: "bypass_cache", value: "true")
+                )
+            }
+
+            components.queryItems = queryItems
+
+            let request = try authorizedRequest(
+                url: components.url!
+            )
+
+            let (data, response) = try await URLSession.shared.data(
+                for: request
+            )
+
+            try validateResponse(data: data, response: response)
+
+            let decoded = try JSONDecoder().decode(
+                TorBoxTorrentResponse.self,
+                from: data
+            )
+
+            let page = decoded.data ?? []
+            allTorrents.append(contentsOf: page)
+
+            if page.count < limit {
+                break
+            }
+
+            offset += limit
+        }
+
+        return allTorrents
     }
 
     // MARK: - Streaming
@@ -141,7 +324,7 @@ final class TorBoxService {
         }
 
         var components = URLComponents(
-            string: "https://api.torbox.app/v1/api/torrents/requestdl"
+            string: "\(baseURL)/torrents/requestdl"
         )!
 
         components.queryItems = [
@@ -162,6 +345,7 @@ final class TorBoxService {
 enum TorBoxError: LocalizedError {
     case missingAPIKey
     case invalidResponse
+    case invalidHash
     case requestFailed(String)
 
     var errorDescription: String? {
@@ -170,6 +354,8 @@ enum TorBoxError: LocalizedError {
             return "Please enter your TorBox API key in Settings."
         case .invalidResponse:
             return "TorBox returned an invalid response."
+        case .invalidHash:
+            return "The stream provider returned an invalid torrent hash."
         case .requestFailed(let message):
             return message
         }
