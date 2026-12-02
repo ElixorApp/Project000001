@@ -427,7 +427,6 @@ struct ElixorTitleDetailView: View {
     @State private var recommendations: [TMDBTitle] = []
     @State private var isLoading = true
 
-    // Playback state
     @State private var isPreparingPlayback = false
     @State private var playbackError: String?
     @State private var streamURL: URL?
@@ -500,7 +499,7 @@ struct ElixorTitleDetailView: View {
                 ElixorPlayerView(
                     url: streamURL,
                     title: currentTitle.displayTitle,
-                    streams: availableStreams
+                    streams: $availableStreams
                 )
             }
         }
@@ -864,8 +863,6 @@ struct ElixorTitleDetailView: View {
             .padding(.horizontal, 22)
     }
 
-    // MARK: - Automatic Playback
-
     @MainActor
     private func playCurrentTitle() async {
         guard !isPreparingPlayback else { return }
@@ -886,7 +883,6 @@ struct ElixorTitleDetailView: View {
                 availableStreams.append(stream)
             }
 
-            // Open the player immediately when the first source is ready.
             if streamURL == nil {
                 streamURL = stream.url
                 showPlayer = true
@@ -897,8 +893,6 @@ struct ElixorTitleDetailView: View {
             playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
         }
     }
-
-    // MARK: - TMDB Information
 
     @MainActor
     private func loadTitleInformation() async {
