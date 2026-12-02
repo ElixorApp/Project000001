@@ -6,7 +6,8 @@ import VLCKit
 struct ElixorPlayerView: View {
     let url: URL
     let title: String
-    let streams: [ElixorStreamCandidate]
+
+    @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
 
@@ -19,13 +20,13 @@ struct ElixorPlayerView: View {
     init(
         url: URL,
         title: String,
-        streams: [ElixorStreamCandidate] = []
+        streams: Binding<[ElixorStreamCandidate]>
     ) {
         self.url = url
         self.title = title
-        self.streams = streams
+        self._streams = streams
 
-        let initialStream = streams.first {
+        let initialStream = streams.wrappedValue.first {
             $0.url == url
         }
 
