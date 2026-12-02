@@ -872,6 +872,8 @@ struct ElixorTitleDetailView: View {
 
         isPreparingPlayback = true
         playbackError = nil
+        availableStreams = []
+        streamURL = nil
 
         defer {
             isPreparingPlayback = false
@@ -879,16 +881,21 @@ struct ElixorTitleDetailView: View {
 
         let streams = await ElixorPlaybackService.shared.findStreams(
             for: currentTitle
-        )
+        ) { stream in
+            if !availableStreams.contains(where: { $0.id == stream.id }) {
+                availableStreams.append(stream)
+            }
 
-        guard let bestStream = streams.first else {
-            playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
-            return
+            // Open the player immediately when the first source is ready.
+            if streamURL == nil {
+                streamURL = stream.url
+                showPlayer = true
+            }
         }
 
-        availableStreams = streams
-        streamURL = bestStream.url
-        showPlayer = true
+        if streams.isEmpty && streamURL == nil {
+            playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
+        }
     }
 
     // MARK: - TMDB Information
