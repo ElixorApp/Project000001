@@ -26,6 +26,7 @@ struct ElixorPlayerView: View {
     @State private var showSourcePicker = false
     @State private var showAudioPicker = false
     @State private var showSubtitlePicker = false
+    @State private var showMPVAudioTest = false
 
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -111,6 +112,19 @@ struct ElixorPlayerView: View {
             titleVisibility: .visible
         ) {
             subtitleMenu
+        }
+        .sheet(
+            isPresented: $showMPVAudioTest,
+            onDismiss: {
+                mediaPlayer.play()
+                isPlaying = true
+                revealControls()
+            }
+        ) {
+            MPVAudioTestView(
+                url: activeURL,
+                title: title
+            )
         }
         .preferredColorScheme(.dark)
         .onAppear {
@@ -371,7 +385,7 @@ struct ElixorPlayerView: View {
                 showSourcePicker = true
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
             bottomOption(
                 icon: "waveform",
@@ -384,7 +398,7 @@ struct ElixorPlayerView: View {
                 showAudioPicker = true
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
             bottomOption(
                 icon: "captions.bubble",
@@ -395,6 +409,18 @@ struct ElixorPlayerView: View {
             ) {
                 refreshTrackOptions()
                 showSubtitlePicker = true
+            }
+
+            Spacer(minLength: 4)
+
+            bottomOption(
+                icon: "waveform.badge.magnifyingglass",
+                title: "MPV Test",
+                detail: "TrueHD"
+            ) {
+                mediaPlayer.pause()
+                isPlaying = false
+                showMPVAudioTest = true
             }
         }
         .padding(.top, 4)
@@ -415,14 +441,14 @@ struct ElixorPlayerView: View {
                     .font(.system(size: 19, weight: .semibold))
 
                 Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
 
                 Text(detail)
                     .font(.system(size: 9))
                     .foregroundStyle(.white.opacity(0.65))
             }
             .foregroundStyle(.white)
-            .frame(minWidth: 76)
+            .frame(minWidth: 68)
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
@@ -472,7 +498,7 @@ struct ElixorPlayerView: View {
         Button("Cancel", role: .cancel) {}
     }
 
-    // MARK: - Verified Audio Track Selection
+    // MARK: - Audio Track Selection
 
     private func selectAndVerifyAudioTrack(_ option: VLCTrackOption) {
         let requestedTrackID = option.track.trackId
@@ -481,7 +507,7 @@ struct ElixorPlayerView: View {
             "ELIXOR AUDIO: Requesting track \(option.id + 1): \(option.name) — \(option.detail) | VLC Track ID: \(requestedTrackID)"
         )
 
-        // Restore the previously working exclusive track-selection API.
+        // Keep the verified exclusive selection method.
         option.track.isSelectedExclusively = true
 
         revealControls()
@@ -581,7 +607,8 @@ struct ElixorPlayerView: View {
                   isPlaying,
                   !showSourcePicker,
                   !showAudioPicker,
-                  !showSubtitlePicker else {
+                  !showSubtitlePicker,
+                  !showMPVAudioTest else {
                 return
             }
 
@@ -691,10 +718,11 @@ struct ElixorPlayerView: View {
         return details.joined(separator: " • ")
     }
 
-    // MARK: - Playback Monitoring
+    // MARK: - Audio Diagnostics
 
     private func logAudioPipelineSnapshot(reason: String) {
         let session = AVAudioSession.sharedInstance()
+
         let route = session.currentRoute.outputs.map {
             "\($0.portName) [\($0.portType.rawValue)]"
         }.joined(separator: ", ")
@@ -732,6 +760,8 @@ struct ElixorPlayerView: View {
             )
         }
     }
+
+    // MARK: - Playback Monitoring
 
     @MainActor
     private func monitorPlayback() async {
