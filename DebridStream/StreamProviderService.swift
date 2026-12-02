@@ -1,19 +1,25 @@
 
 import Foundation
 
+// MARK: - Saved Add-ons
+
 struct StreamAddon: Codable, Identifiable, Equatable {
     var id: UUID
     var name: String
     var manifestURL: String
     var isEnabled: Bool
+    var format: String?
 
-    init(name: String, manifestURL: String) {
+    init(name: String, manifestURL: String, format: String = "stremio") {
         id = UUID()
         self.name = name
         self.manifestURL = manifestURL
         isEnabled = true
+        self.format = format
     }
 }
+
+// MARK: - Stremio Manifest
 
 struct StremioManifest: Decodable {
     let id: String?
@@ -28,6 +34,7 @@ struct StremioManifest: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+
         id = try container.decodeIfPresent(String.self, forKey: .id)
         name = try container.decodeIfPresent(String.self, forKey: .name)
         version = try container.decodeIfPresent(String.self, forKey: .version)
@@ -46,6 +53,22 @@ struct StremioManifest: Decodable {
 private struct StremioResource: Decodable {
     let name: String
 }
+
+// MARK: - PureFire Configuration
+
+private struct PureFireProvider: Decodable {
+    let name: String
+    let type: String
+    let itemType: String?
+    let infoHashTargetKey: String?
+    let jsonResultsKey: String?
+    let torrentNameTargetKey: String?
+    let sizeAttr: String?
+    let searchPattern: [String: String]
+    let url: String
+}
+
+// MARK: - Stream Models
 
 struct StremioStreamResponse: Decodable {
     let streams: [StremioStream]?
@@ -76,20 +99,27 @@ struct StremioStream: Decodable {
               scheme == "https" || scheme == "http" else {
             return nil
         }
+
         return parsedURL
     }
 
     var normalizedInfoHash: String? {
         guard let infoHash else { return nil }
-        let value = infoHash.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let value = infoHash
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
 
         guard value.count == 40,
               value.allSatisfy({ $0.isHexDigit }) else {
             return nil
         }
+
         return value
     }
 }
+
+// MARK: - Playback Candidates
 
 struct ElixorStreamCandidate: Identifiable {
     let providerName: String
@@ -102,10 +132,12 @@ struct ElixorStreamCandidate: Identifiable {
 
     var qualityRank: Int {
         let value = streamName.lowercased()
+
         if value.contains("2160") || value.contains("4k") { return 5 }
         if value.contains("1080") { return 4 }
         if value.contains("720") { return 3 }
         if value.contains("480") { return 1 }
+
         return 0
     }
 }
@@ -121,6 +153,8 @@ struct ElixorTorrentCandidate: Identifiable {
     }
 }
 
+// MARK: - Errors
+
 enum StreamProviderError: LocalizedError {
     case invalidURL
     case invalidManifest
@@ -131,40 +165,57 @@ enum StreamProviderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "Please enter a valid add-on manifest URL."
+            return "Please enter a valid provider JSON URL."
+
         case .invalidManifest:
-            return "This URL did not return a valid Stremio manifest."
+            return "This URL did not return a supported Stremio manifest or PureFire configuration."
+
         case .missingStreamResource:
             return "This add-on does not provide streaming resources."
+
         case .networkError(let message):
             return message
+
         case .noStreamsFound:
             return "No playable streams were found."
         }
     }
 }
 
+// MARK: - Provider Service
+
 final class StreamProviderService {
     static let shared = StreamProviderService()
+
     private let storageKey = "com.elixor.streamAddons.v1"
 
     private init() {}
+
+    // MARK: Saved Providers
 
     func getAddons() -> [StreamAddon] {
         guard let data = UserDefaults.standard.data(forKey: storageKey) else {
             return []
         }
+
         return (try? JSONDecoder().decode([StreamAddon].self, from: data)) ?? []
     }
 
     private func saveAddons(_ addons: [StreamAddon]) {
         guard let data = try? JSONEncoder().encode(addons) else { return }
+
         UserDefaults.standard.set(data, forKey: storageKey)
     }
 
     func setEnabled(_ enabled: Bool, for addonID: UUID) {
         var addons = getAddons()
-        guard let index = addons.firstIndex(where: { $0.id == addonID }) else { return }
+
+        guard let index = addons.firstIndex(where: {
+            $0.id == addonID
+        }) else {
+            return
+        }
+
         addons[index].isEnabled = enabled
         saveAddons(addons)
     }
@@ -175,13 +226,22 @@ final class StreamProviderService {
         saveAddons(addons)
     }
 
+    // MARK: Add Provider
+
     func addAddon(manifestURLString: String) async throws -> StreamAddon {
-        guard let manifestURL = makeManifestURL(manifestURLString) else {
+        guard let providerURL = makeProviderURL(manifestURLString) else {
             throw StreamProviderError.invalidURL
         }
 
-        var request = URLRequest(url: manifestURL, timeoutInterval: 10)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var request = URLRequest(
+            url: providerURL,
+            timeoutInterval: 15
+        )
+
+        request.setValue(
+            "application/json",
+            forHTTPHeaderField: "Accept"
+        )
 
         let data: Data
         let response: URLResponse
@@ -189,7 +249,9 @@ final class StreamProviderService {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            throw StreamProviderError.networkError(error.localizedDescription)
+            throw StreamProviderError.networkError(
+                error.localizedDescription
+            )
         }
 
         guard let httpResponse = response as? HTTPURLResponse,
@@ -197,37 +259,68 @@ final class StreamProviderService {
             throw StreamProviderError.invalidManifest
         }
 
-        let manifest: StremioManifest
-        do {
-            manifest = try JSONDecoder().decode(StremioManifest.self, from: data)
-        } catch {
+        let addon: StreamAddon
+
+        // First try a standard Stremio manifest.
+        if let manifest = try? JSONDecoder().decode(
+            StremioManifest.self,
+            from: data
+        ), manifest.resources.contains("stream") {
+
+            addon = StreamAddon(
+                name: manifest.name ?? providerURL.host ?? "Stremio Add-on",
+                manifestURL: providerURL.absoluteString,
+                format: "stremio"
+            )
+
+        // Then try a PureFire-style JSON configuration.
+        } else if let providers = try? JSONDecoder().decode(
+            [PureFireProvider].self,
+            from: data
+        ), !providers.isEmpty,
+           providers.allSatisfy({
+               $0.type == "json_imdb" &&
+               $0.url.contains("%searchPattern") &&
+               $0.searchPattern["movie"] != nil
+           }) {
+
+            let providerNames = providers
+                .map { $0.name }
+                .joined(separator: ", ")
+
+            addon = StreamAddon(
+                name: "PureFire (\(providers.count) providers)",
+                manifestURL: providerURL.absoluteString,
+                format: "purefire"
+            )
+
+            print("Elixor: Loaded PureFire providers: \(providerNames)")
+
+        } else {
             throw StreamProviderError.invalidManifest
         }
 
-        guard manifest.resources.contains("stream") else {
-            throw StreamProviderError.missingStreamResource
-        }
-
-        let addon = StreamAddon(
-            name: manifest.name ?? manifestURL.host ?? "Stream Add-on",
-            manifestURL: manifestURL.absoluteString
-        )
-
         var addons = getAddons()
 
-        if let index = addons.firstIndex(where: { $0.manifestURL == addon.manifestURL }) {
+        if let index = addons.firstIndex(where: {
+            $0.manifestURL == addon.manifestURL
+        }) {
             addons[index].name = addon.name
+            addons[index].format = addon.format
             addons[index].isEnabled = true
         } else {
             addons.append(addon)
         }
 
         saveAddons(addons)
+
         return addon
     }
 
-    private func makeManifestURL(_ value: String) -> URL? {
-        let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func makeProviderURL(_ value: String) -> URL? {
+        let cleaned = value.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
 
         guard var components = URLComponents(string: cleaned),
               let scheme = components.scheme?.lowercased(),
@@ -236,20 +329,28 @@ final class StreamProviderService {
             return nil
         }
 
-        if !components.path.lowercased().hasSuffix("/manifest.json") {
+        let path = components.path.lowercased()
+
+        if !path.hasSuffix(".json") &&
+            !path.hasSuffix("/manifest.json") {
+
             if !components.path.hasSuffix("/") {
                 components.path += "/"
             }
+
             components.path += "manifest.json"
         }
 
         return components.url
     }
 
+    // MARK: Fetch Direct Streams
+
     func fetchStreams(
         contentType: String,
         contentID: String
     ) async -> [ElixorStreamCandidate] {
+
         let results = await fetchAllProviderResults(
             contentType: contentType,
             contentID: contentID
@@ -264,20 +365,27 @@ final class StreamProviderService {
                 url: url
             )
         }
-        .sorted { $0.qualityRank > $1.qualityRank }
+        .sorted {
+            $0.qualityRank > $1.qualityRank
+        }
     }
+
+    // MARK: Fetch Torrent Hashes
 
     func fetchTorrentCandidates(
         contentType: String,
         contentID: String
     ) async -> [ElixorTorrentCandidate] {
+
         let results = await fetchAllProviderResults(
             contentType: contentType,
             contentID: contentID
         )
 
         return results.compactMap { addon, stream in
-            guard let hash = stream.normalizedInfoHash else { return nil }
+            guard let hash = stream.normalizedInfoHash else {
+                return nil
+            }
 
             return ElixorTorrentCandidate(
                 providerName: addon.name,
@@ -288,39 +396,64 @@ final class StreamProviderService {
         }
     }
 
+    // MARK: Fetch All Enabled Providers
+
     private func fetchAllProviderResults(
         contentType: String,
         contentID: String
     ) async -> [(StreamAddon, StremioStream)] {
-        let addons = getAddons().filter { $0.isEnabled }
-        guard !addons.isEmpty else { return [] }
 
-        return await withTaskGroup(of: [(StreamAddon, StremioStream)].self) { group in
+        let addons = getAddons().filter { $0.isEnabled }
+
+        guard !addons.isEmpty else {
+            return []
+        }
+
+        return await withTaskGroup(
+            of: [(StreamAddon, StremioStream)].self
+        ) { group in
+
             for addon in addons {
                 group.addTask {
-                    let streams = await self.fetchStreams(
-                        from: addon,
-                        contentType: contentType,
-                        contentID: contentID
-                    )
+                    let streams: [StremioStream]
+
+                    if addon.format == "purefire" {
+                        streams = await self.fetchPureFireStreams(
+                            from: addon,
+                            contentType: contentType,
+                            contentID: contentID
+                        )
+                    } else {
+                        streams = await self.fetchStremioStreams(
+                            from: addon,
+                            contentType: contentType,
+                            contentID: contentID
+                        )
+                    }
+
                     return streams.map { (addon, $0) }
                 }
             }
 
             var results: [(StreamAddon, StremioStream)] = []
-            for await streams in group {
-                results.append(contentsOf: streams)
+
+            for await providerResults in group {
+                results.append(contentsOf: providerResults)
             }
+
             return results
         }
     }
 
-    private func fetchStreams(
+    // MARK: Standard Stremio Requests
+
+    private func fetchStremioStreams(
         from addon: StreamAddon,
         contentType: String,
         contentID: String
     ) async -> [StremioStream] {
-        guard let endpoint = makeStreamURL(
+
+        guard let endpoint = makeStremioStreamURL(
             manifestURL: addon.manifestURL,
             contentType: contentType,
             contentID: contentID
@@ -328,38 +461,65 @@ final class StreamProviderService {
             return []
         }
 
-        var request = URLRequest(url: endpoint, timeoutInterval: 12)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var request = URLRequest(
+            url: endpoint,
+            timeoutInterval: 12
+        )
+
+        request.setValue(
+            "application/json",
+            forHTTPHeaderField: "Accept"
+        )
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await URLSession.shared.data(
+                for: request
+            )
 
             guard let httpResponse = response as? HTTPURLResponse,
                   (200...299).contains(httpResponse.statusCode) else {
                 return []
             }
 
-            let decoded = try JSONDecoder().decode(StremioStreamResponse.self, from: data)
+            let decoded = try JSONDecoder().decode(
+                StremioStreamResponse.self,
+                from: data
+            )
+
             return decoded.streams ?? []
+
         } catch {
+            print(
+                "Elixor: Stremio request failed: \(error.localizedDescription)"
+            )
             return []
         }
     }
 
-    private func makeStreamURL(
+    private func makeStremioStreamURL(
         manifestURL: String,
         contentType: String,
         contentID: String
     ) -> URL? {
+
         guard let url = URL(string: manifestURL),
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+              var components = URLComponents(
+                url: url,
+                resolvingAgainstBaseURL: false
+              ) else {
             return nil
         }
 
         let suffix = "manifest.json"
-        guard components.path.hasSuffix(suffix) else { return nil }
 
-        var basePath = String(components.path.dropLast(suffix.count))
+        guard components.path.hasSuffix(suffix) else {
+            return nil
+        }
+
+        var basePath = String(
+            components.path.dropLast(suffix.count)
+        )
+
         if !basePath.hasSuffix("/") {
             basePath += "/"
         }
@@ -368,11 +528,280 @@ final class StreamProviderService {
             charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-"
         )
 
-        guard let safeID = contentID.addingPercentEncoding(withAllowedCharacters: allowedCharacters) else {
+        guard let safeID = contentID.addingPercentEncoding(
+            withAllowedCharacters: allowedCharacters
+        ) else {
             return nil
         }
 
-        components.path = basePath + "stream/" + contentType + "/" + safeID + ".json"
+        components.path = basePath +
+            "stream/" +
+            contentType +
+            "/" +
+            safeID +
+            ".json"
+
         return components.url
+    }
+
+    // MARK: PureFire Requests
+
+    private func fetchPureFireStreams(
+        from addon: StreamAddon,
+        contentType: String,
+        contentID: String
+    ) async -> [StremioStream] {
+
+        guard let configURL = URL(string: addon.manifestURL) else {
+            return []
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(
+                from: configURL
+            )
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode) else {
+                return []
+            }
+
+            let providers = try JSONDecoder().decode(
+                [PureFireProvider].self,
+                from: data
+            )
+
+            return await withTaskGroup(
+                of: [StremioStream].self
+            ) { group in
+
+                for provider in providers {
+                    group.addTask {
+                        await self.fetchPureFireProvider(
+                            provider,
+                            contentType: contentType,
+                            contentID: contentID
+                        )
+                    }
+                }
+
+                var results: [StremioStream] = []
+
+                for await providerResults in group {
+                    results.append(contentsOf: providerResults)
+                }
+
+                return results
+            }
+
+        } catch {
+            print(
+                "Elixor: Could not load PureFire configuration: \(error.localizedDescription)"
+            )
+            return []
+        }
+    }
+
+    private func fetchPureFireProvider(
+        _ provider: PureFireProvider,
+        contentType: String,
+        contentID: String
+    ) async -> [StremioStream] {
+
+        // PureFire TV URLs require season and episode numbers.
+        // Episode selection will be added separately.
+        let patternKey = contentType == "movie" ? "movie" : "tv"
+
+        guard let pattern = provider.searchPattern[patternKey] else {
+            return []
+        }
+
+        // The current playback interface supplies an IMDb ID.
+        // TV patterns also require season and episode placeholders.
+        if pattern.contains("%season") || pattern.contains("%episode") {
+            print(
+                "Elixor: \(provider.name) needs a TV season and episode."
+            )
+            return []
+        }
+
+        let allowedCharacters = CharacterSet(
+            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-"
+        )
+
+        guard let safeID = contentID.addingPercentEncoding(
+            withAllowedCharacters: allowedCharacters
+        ) else {
+            return []
+        }
+
+        let searchPath = pattern.replacingOccurrences(
+            of: "%imdbId",
+            with: safeID
+        )
+
+        let endpointString = provider.url.replacingOccurrences(
+            of: "%searchPattern",
+            with: searchPath
+        )
+
+        guard let endpoint = URL(string: endpointString) else {
+            return []
+        }
+
+        var request = URLRequest(
+            url: endpoint,
+            timeoutInterval: 12
+        )
+
+        request.setValue(
+            "application/json",
+            forHTTPHeaderField: "Accept"
+        )
+
+        do {
+            let (data, response) = try await URLSession.shared.data(
+                for: request
+            )
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode) else {
+                return []
+            }
+
+            let json = try JSONSerialization.jsonObject(
+                with: data,
+                options: [.fragmentsAllowed]
+            )
+
+            let resultItems: [Any]
+
+            if let resultsKey = provider.jsonResultsKey,
+               let extracted = value(
+                in: json,
+                path: resultsKey
+               ) as? [Any] {
+                resultItems = extracted
+            } else if let array = json as? [Any] {
+                resultItems = array
+            } else {
+                return []
+            }
+
+            let streams = resultItems.compactMap { item -> StremioStream? in
+
+                let hashValue: String?
+
+                if let hashKey = provider.infoHashTargetKey {
+                    hashValue = stringValue(
+                        value(in: item, path: hashKey)
+                    )
+                } else {
+                    hashValue = stringValue(
+                        value(in: item, path: "infoHash")
+                    )
+                }
+
+                let nameValue: String?
+
+                if let nameKey = provider.torrentNameTargetKey {
+                    nameValue = stringValue(
+                        value(in: item, path: nameKey)
+                    )
+                } else {
+                    nameValue = nil
+                }
+
+                let sizeValue: String?
+
+                if let sizeKey = provider.sizeAttr {
+                    sizeValue = stringValue(
+                        value(in: item, path: sizeKey)
+                    )
+                } else {
+                    sizeValue = nil
+                }
+
+                let fallbackName =
+                    stringValue(value(in: item, path: "title")) ??
+                    stringValue(value(in: item, path: "name")) ??
+                    provider.name
+
+                let displayName = [
+                    nameValue ?? fallbackName,
+                    sizeValue
+                ]
+                .compactMap { $0 }
+                .joined(separator: " — ")
+
+                let fileIndex = (
+                    value(in: item, path: "fileIdx") as? NSNumber
+                )?.intValue
+
+                return StremioStream(
+                    name: displayName,
+                    title: displayName,
+                    url: stringValue(value(in: item, path: "url")),
+                    externalURL: stringValue(
+                        value(in: item, path: "externalUrl")
+                    ),
+                    infoHash: hashValue,
+                    fileIndex: fileIndex
+                )
+            }
+
+            print(
+                "Elixor: \(provider.name) returned \(streams.count) results"
+            )
+
+            return streams
+
+        } catch {
+            print(
+                "Elixor: \(provider.name) request failed: \(error.localizedDescription)"
+            )
+            return []
+        }
+    }
+
+    // MARK: JSON Helpers
+
+    private func value(
+        in object: Any,
+        path: String
+    ) -> Any? {
+
+        let keys = path.split(separator: ".").map(String.init)
+
+        guard !keys.isEmpty else {
+            return nil
+        }
+
+        var current: Any = object
+
+        for key in keys {
+            guard let dictionary = current as? [String: Any],
+                  let next = dictionary[key] else {
+                return nil
+            }
+
+            current = next
+        }
+
+        return current
+    }
+
+    private func stringValue(_ value: Any?) -> String? {
+        guard let value else { return nil }
+
+        if let string = value as? String {
+            return string
+        }
+
+        if let number = value as? NSNumber {
+            return number.stringValue
+        }
+
+        return nil
     }
 }
