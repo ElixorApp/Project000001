@@ -1,4 +1,3 @@
-
 import SwiftUI
 
 struct TorBoxSettingsView: View {
@@ -44,6 +43,12 @@ struct TorBoxSettingsView: View {
                 // MARK: - Stream Sources
 
                 streamSourcesSection
+
+                Divider().overlay(.white.opacity(0.12))
+
+                // MARK: - Playback Diagnostics
+
+                PlaybackDiagnosticsView()
 
                 Divider().overlay(.white.opacity(0.12))
 
