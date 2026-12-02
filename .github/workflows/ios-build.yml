@@ -1,4 +1,3 @@
-
 name: Build Debrid Stream for iOS
 
 on:
@@ -7,6 +6,10 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build:
     runs-on: macos-15-intel
@@ -14,6 +17,50 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Download custom MPVKit build
+        uses: actions/download-artifact@v4
+        with:
+          name: Elixor-Custom-MPVKit-iOS
+          path: mpvkit-artifact
+          run-id: 46943538625
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare pinned MPVKit source and custom framework
+        run: |
+          set -euo pipefail
+          mkdir -p Vendor
+          git clone https://github.com/NuvioMedia/MPVKit.git Vendor/MPVKit
+          cd Vendor/MPVKit
+          git checkout 1671d3016195f8a703cc21296121ea6b988325a8
+          cd ../..
+
+          FRAMEWORK="$(find mpvkit-artifact -type d -name Libmpv.xcframework -print -quit)"
+          if [ -z "$FRAMEWORK" ]; then
+            echo "ERROR: Libmpv.xcframework was not found in the downloaded artifact."
+            find mpvkit-artifact -maxdepth 6 -print
+            exit 1
+          fi
+
+          mkdir -p Vendor/MPVKit/Frameworks
+          cp -R "$FRAMEWORK" Vendor/MPVKit/Frameworks/Libmpv.xcframework
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("Vendor/MPVKit/Package.swift")
+          source = manifest.read_text()
+          pattern = r'        \.binaryTarget\(\s*name: "Libmpv",\s*url: "[^"]+",\s*checksum: "[^"]+"\s*\)'
+          replacement = '        .binaryTarget(\n            name: "Libmpv",\n            path: "Frameworks/Libmpv.xcframework"\n        )'
+          updated, count = re.subn(pattern, replacement, source)
+          if count != 1:
+              raise SystemExit(f"Expected to patch exactly one Libmpv binary target; patched {count}")
+          manifest.write_text(updated)
+          print("Patched MPVKit Package.swift to use the custom local Libmpv.xcframework")
+          PY
+
+          test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -42,3 +89,4 @@ jobs:
         with:
           name: DebridStream-unsigned-IPA
           path: DebridStream-unsigned.ipa
+          retention-days: 30
