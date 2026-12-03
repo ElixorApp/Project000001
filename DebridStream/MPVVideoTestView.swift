@@ -521,9 +521,11 @@ final class MPVMetalSurfaceView: UIView {
     }
 
     private func configureLayer() {
+        // MoltenVK owns the drawable format and framebuffer configuration.
+        // Reapplying BGRA8 here from layoutSubviews can overwrite the
+        // RGBA16Float/EDR format selected when the Vulkan surface is created.
+        // Only maintain the device and drawable dimensions from SwiftUI.
         metalLayer.device = metalLayer.device ?? MTLCreateSystemDefaultDevice()
-        metalLayer.pixelFormat = .bgra8Unorm
-        metalLayer.framebufferOnly = true
         metalLayer.contentsScale = UIScreen.main.scale
         metalLayer.drawableSize = CGSize(
             width: bounds.width * metalLayer.contentsScale,
