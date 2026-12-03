@@ -12,9 +12,10 @@ struct ElixorPlayerView: View {
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
     @State private var showSources = false
-    @State private var showAudio = false
+    @State private var showAudioPanel = false
     @State private var showSubtitles = false
     @State private var subtitleStyle = SubtitlePreferences.shared.style
+    @StateObject private var audioPreferences = AudioPreferences.shared
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
     @State private var controlsVisible = true
@@ -51,13 +52,20 @@ struct ElixorPlayerView: View {
                 .onTapGesture { revealControls() }
 
             overlay
-            if showSubtitles {
-                subtitlePanel
-                    .zIndex(20)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            GeometryReader { geometry in
+                if showSubtitles {
+                    subtitlePanel(in: geometry.size)
+                        .zIndex(20)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                } else if showAudioPanel {
+                    audioPanel(in: geometry.size)
+                        .zIndex(20)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                }
             }
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitles)
+        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showAudioPanel)
         .confirmationDialog("Available Sources", isPresented: $showSources, titleVisibility: .visible) {
             ForEach(streams) { stream in
                 Button("\(stream.providerName): \(stream.streamName)") {
@@ -70,16 +78,6 @@ struct ElixorPlayerView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog("Audio Tracks", isPresented: $showAudio, titleVisibility: .visible) {
-            ForEach(audioTracks) { track in
-                Button("\(track.name)\(track.detail.isEmpty ? "" : " — " + track.detail)\(track.selected ? " ✓" : "")") {
-                    controller.selectAudio(track.id)
-                    revealControls()
-                }
-            }
-            if audioTracks.isEmpty { Button("No audio tracks reported") {} }
-            Button("Cancel", role: .cancel) {}
-        }
         .preferredColorScheme(.dark)
         .onAppear { revealControls() }
         .onDisappear {
@@ -88,100 +86,283 @@ struct ElixorPlayerView: View {
         }
     }
 
-    private var subtitlePanel: some View {
-        ZStack {
-            Color.black.opacity(0.62)
+    private func subtitlePanel(in size: CGSize) -> some View {
+        floatingSettingsPanel(title: "Subtitles", subtitle: "Choose a track and customize how it looks", size: size) {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("SUBTITLE TRACK")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.5))
+                    VStack(spacing: 0) {
+                        subtitleTrackRow(title: "Off", detail: "Disable subtitles", selected: !subtitleTracks.contains(where: { $0.selected })) {
+                            controller.selectSubtitle(nil)
+                        }
+                        ForEach(subtitleTracks) { track in
+                            Divider().overlay(.white.opacity(0.08))
+                            subtitleTrackRow(title: track.name, detail: track.detail, selected: track.selected) {
+                                controller.selectSubtitle(track.id)
+                            }
+                        }
+                        if subtitleTracks.isEmpty {
+                            Text("No subtitle tracks were found in this video.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                        }
+                    }
+                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("SUBTITLE OPTIONS")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.5))
+                    SubtitleSettingsPanel(
+                        style: $subtitleStyle,
+                        onChange: { controller.applySubtitleSettings($0) }
+                    )
+                }
+            }
+        }
+    }
+
+    private func audioPanel(in size: CGSize) -> some View {
+        floatingSettingsPanel(title: "Audio", subtitle: "Choose your language and playback preferences", size: size) {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("LANGUAGE PREFERENCES")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.5))
+                    audioLanguagePicker(title: "Primary language", selection: Binding(
+                        get: { audioPreferences.preferences.primaryLanguage },
+                        set: { updateAudioPreferences { $0.primaryLanguage = $0 } }
+                    ))
+                    audioLanguagePicker(title: "Secondary language", selection: Binding(
+                        get: { audioPreferences.preferences.secondaryLanguage },
+                        set: { updateAudioPreferences { $0.secondaryLanguage = $0 } }
+                    ), includeNone: true)
+                    Text("Elixor will try your primary language first, then your secondary language when the preferred language is unavailable.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.52))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("AUDIO PREFERENCES")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.5))
+                    Toggle(isOn: Binding(
+                        get: { audioPreferences.preferences.preferSurround },
+                        set: { updateAudioPreferences { $0.preferSurround = $0 } }
+                    )) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Prefer surround sound").font(.system(size: 14, weight: .semibold))
+                            Text("Favor 5.1 / 7.1 tracks when available.")
+                                .font(.system(size: 10)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.blue)
+                    Toggle(isOn: Binding(
+                        get: { audioPreferences.preferences.preferLossless },
+                        set: { updateAudioPreferences { $0.preferLossless = $0 } }
+                    )) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Prefer lossless audio").font(.system(size: 14, weight: .semibold))
+                            Text("Favor TrueHD, DTS-HD, FLAC, and PCM tracks.")
+                                .font(.system(size: 10)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.blue)
+                }
+
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("AVAILABLE AUDIO TRACKS")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.5))
+                    VStack(spacing: 0) {
+                        ForEach(audioTracks) { track in
+                            audioTrackRow(track)
+                            if track.id != audioTracks.last?.id {
+                                Divider().overlay(.white.opacity(0.08))
+                            }
+                        }
+                        if audioTracks.isEmpty {
+                            Text("Waiting for MPV to detect audio tracks.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                        }
+                    }
+                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+    }
+
+    private func floatingSettingsPanel<Content: View>(
+        title: String,
+        subtitle: String,
+        size: CGSize,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let landscape = size.width > size.height
+        let panelWidth = landscape ? min(max(size.width * 0.42, 320), 440) : min(size.width - 36, 520)
+        let panelHeight = landscape ? max(240, size.height - 28) : min(size.height * 0.78, 720)
+
+        return ZStack(alignment: landscape ? .trailing : .center) {
+            Color.black.opacity(landscape ? 0.035 : 0.62)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture { showSubtitles = false }
+                .onTapGesture { closeSettingsPanels() }
 
-            VStack(spacing: 0) {
-                Capsule()
-                    .fill(Color.white.opacity(0.28))
-                    .frame(width: 38, height: 5)
-                    .padding(.top, 12)
-                    .padding(.bottom, 15)
+            HStack(spacing: 0) {
+                if landscape { Spacer(minLength: 0) }
+                VStack(spacing: 0) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.28))
+                        .frame(width: 38, height: 5)
+                        .padding(.top, 12)
+                        .padding(.bottom, 15)
 
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Subtitles")
-                            .font(.system(size: 22, weight: .bold))
-                        Text("Choose a track and customize how it looks")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.58))
-                    }
-                    Spacer()
-                    Button { showSubtitles = false } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 32, height: 32)
-                            .background(.white.opacity(0.1), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
-
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        VStack(alignment: .leading, spacing: 9) {
-                            Text("SUBTITLE TRACK")
-                                .font(.system(size: 10, weight: .bold))
-                                .tracking(1.2)
-                                .foregroundStyle(.white.opacity(0.5))
-
-                            VStack(spacing: 0) {
-                                subtitleTrackRow(title: "Off", detail: "Disable subtitles", selected: !subtitleTracks.contains(where: { $0.selected })) {
-                                    controller.selectSubtitle(nil)
-                                }
-                                ForEach(subtitleTracks) { track in
-                                    Divider().overlay(.white.opacity(0.08))
-                                    subtitleTrackRow(title: track.name, detail: track.detail, selected: track.selected) {
-                                        controller.selectSubtitle(track.id)
-                                    }
-                                }
-                                if subtitleTracks.isEmpty {
-                                    Text("No subtitle tracks were found in this video.")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(.white.opacity(0.55))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(14)
-                                }
-                            }
-                            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.system(size: 22, weight: .bold))
+                            Text(subtitle)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.58))
                         }
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("SUBTITLE OPTIONS")
-                                .font(.system(size: 10, weight: .bold))
-                                .tracking(1.2)
-                                .foregroundStyle(.white.opacity(0.5))
-                            SubtitleSettingsPanel(
-                                style: $subtitleStyle,
-                                onChange: { controller.applySubtitleSettings($0) }
-                            )
+                        Spacer()
+                        Button { closeSettingsPanels() } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .frame(width: 32, height: 32)
+                                .background(.white.opacity(0.1), in: Circle())
                         }
+                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 20)
-                }
-            }
-            .frame(maxWidth: 520)
-            .frame(maxHeight: min(UIScreen.main.bounds.height * 0.78, 720))
-            .background {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(Color(red: 0.055, green: 0.065, blue: 0.085).opacity(0.98))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .stroke(.white.opacity(0.12), lineWidth: 1)
+                    .padding(.bottom, 16)
+
+                    ScrollView(showsIndicators: false) {
+                        content()
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 20)
                     }
-                    .shadow(color: .black.opacity(0.5), radius: 32, y: 16)
+                }
+                .frame(width: panelWidth, height: panelHeight)
+                .background {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(Color(red: 0.055, green: 0.065, blue: 0.085).opacity(0.98))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .stroke(.white.opacity(0.12), lineWidth: 1)
+                        }
+                        .shadow(color: .black.opacity(0.5), radius: 32, y: 16)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .onTapGesture {}
+                if !landscape { EmptyView() }
             }
-            .padding(.horizontal, 18)
-            .onTapGesture {}
+            .padding(.horizontal, landscape ? 14 : 18)
+            .padding(.vertical, landscape ? 14 : 0)
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var availableAudioLanguages: [(name: String, code: String)] {
+        var options: [(name: String, code: String)] = [
+            ("English", "en"), ("Spanish", "es"), ("French", "fr"),
+            ("German", "de"), ("Japanese", "ja"), ("Italian", "it"),
+            ("Portuguese", "pt"), ("Korean", "ko"), ("Chinese", "zh"),
+            ("Russian", "ru"), ("Hindi", "hi"), ("Arabic", "ar")
+        ]
+        for track in audioTracks where !track.language.isEmpty {
+            let code = track.language.lowercased().split(separator: "-").first.map(String.init) ?? track.language.lowercased()
+            if !options.contains(where: { $0.code == code }) {
+                options.append((track.language.uppercased(), code))
+            }
+        }
+        return options
+    }
+
+    private func audioLanguagePicker(
+        title: String,
+        selection: Binding<String>,
+        includeNone: Bool = false
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 12, weight: .semibold))
+            Menu {
+                if includeNone {
+                    Button("None") { selection.wrappedValue = "none" }
+                }
+                ForEach(availableAudioLanguages, id: \.code) { language in
+                    Button(language.name) { selection.wrappedValue = language.code }
+                }
+            } label: {
+                HStack {
+                    Text(languageName(for: selection.wrappedValue))
+                        .font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 11)
+                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func languageName(for code: String) -> String {
+        if code == "none" { return "None" }
+        return availableAudioLanguages.first(where: { $0.code == code })?.name ?? code.uppercased()
+    }
+
+    private func updateAudioPreferences(_ update: (inout ElixorAudioPreferences) -> Void) {
+        var value = audioPreferences.preferences
+        update(&value)
+        audioPreferences.preferences = value
+        controller.applyAudioPreferences(value)
+    }
+
+    private func audioTrackRow(_ track: MPVVideoTrack) -> some View {
+        Button {
+            controller.selectAudio(track.id)
+            revealControls()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(track.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    if !track.detail.isEmpty {
+                        Text(track.detail).font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+                Spacer()
+                if track.id == controller.selectedAudioID {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.blue)
+                }
+            }
+            .padding(13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func closeSettingsPanels() {
+        showSubtitles = false
+        showAudioPanel = false
     }
 
     private var overlay: some View {
@@ -281,7 +462,7 @@ struct ElixorPlayerView: View {
                     }
                     Spacer(minLength: 2)
                     option("waveform", "Audio", "\(audioTracks.count) tracks") {
-                        showAudio = true
+                        showAudioPanel = true
                     }
                     Spacer(minLength: 2)
                     option("captions.bubble", "Subtitles", subtitleTracks.first(where: { $0.selected })?.name ?? "Off") {
@@ -293,8 +474,8 @@ struct ElixorPlayerView: View {
             .padding(.bottom, 22)
         }
         .foregroundStyle(.white)
-        .opacity(controlsVisible ? 1 : 0)
-        .allowsHitTesting(controlsVisible)
+        .opacity(controlsVisible && !showSubtitles && !showAudioPanel ? 1 : 0)
+        .allowsHitTesting(controlsVisible && !showSubtitles && !showAudioPanel)
         .background {
             VStack {
                 LinearGradient(colors: [.black.opacity(0.72), .clear], startPoint: .top, endPoint: .bottom)
@@ -358,7 +539,7 @@ struct ElixorPlayerView: View {
         hideControlsTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             guard !Task.isCancelled, !controller.paused,
-                  !showSources, !showAudio, !showSubtitles else { return }
+                  !showSources, !showAudioPanel, !showSubtitles else { return }
             withAnimation(.easeInOut(duration: 0.22)) { controlsVisible = false }
         }
     }

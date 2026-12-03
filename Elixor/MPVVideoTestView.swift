@@ -41,6 +41,42 @@ struct MPVVideoTrack: Identifiable, Equatable {
     }
 }
 
+struct ElixorAudioPreferences: Codable, Equatable {
+    var primaryLanguage = "en"
+    var secondaryLanguage = "none"
+    var preferSurround = false
+    var preferLossless = false
+
+    var mpvLanguageList: String {
+        [primaryLanguage, secondaryLanguage]
+            .filter { !$0.isEmpty && $0 != "none" }
+            .joined(separator: ",")
+    }
+}
+
+final class AudioPreferences: ObservableObject {
+    static let shared = AudioPreferences()
+    private let storageKey = "com.elixor.audio.preferences.v1"
+
+    @Published var preferences: ElixorAudioPreferences {
+        didSet { save() }
+    }
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let saved = try? JSONDecoder().decode(ElixorAudioPreferences.self, from: data) {
+            preferences = saved
+        } else {
+            preferences = ElixorAudioPreferences()
+        }
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(preferences) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+}
+
 final class MPVVideoController: ObservableObject {
     @Published var status = "Preparing MPV video engine..."
     @Published var error: String?
@@ -56,6 +92,7 @@ final class MPVVideoController: ObservableObject {
     private weak var outputLayer: CAMetalLayer?
     private let eventQueue = DispatchQueue(label: "com.elixor.mpv.video.events", qos: .userInitiated)
     private var isStopping = false
+    private var lastAudioPreferenceSignature = ""
 
     func start(url: URL, layer: CAMetalLayer) {
         guard mpv == nil else { return }
@@ -98,6 +135,7 @@ final class MPVVideoController: ObservableObject {
             ("idle", "yes"),
             ("osd-level", "0"),
             ("sub-auto", "fuzzy"),
+            ("alang", AudioPreferences.shared.preferences.mpvLanguageList),
             ("embeddedfonts", "yes")
         ]
 
@@ -141,6 +179,7 @@ final class MPVVideoController: ObservableObject {
         log("Metal drawable size: \(Int(layer.drawableSize.width)) × \(Int(layer.drawableSize.height)).")
 
         applySubtitleSettings(SubtitlePreferences.shared.style)
+        applyAudioPreferences(AudioPreferences.shared.preferences)
 
         let result = command(["loadfile", url.absoluteString, "replace"])
         guard result >= 0 else {
@@ -306,6 +345,7 @@ final class MPVVideoController: ObservableObject {
             switch id {
             case MPV_EVENT_FILE_LOADED:
                 log("EVENT: FILE_LOADED")
+                lastAudioPreferenceSignature = ""
                 refresh(context)
                 logColorPipelineSnapshot(context)
                 logMetalOutputSnapshot("FILE_LOADED")
@@ -367,6 +407,15 @@ final class MPVVideoController: ObservableObject {
         }
         let audio = found.first(where: { $0.type == "audio" && $0.selected })?.id
         let subtitle = found.first(where: { $0.type == "sub" && $0.selected })?.id
+        let audioCandidates = found.filter { $0.type == "audio" }
+        let preferences = AudioPreferences.shared.preferences
+        let signature = preferences.mpvLanguageList + "|" +
+            String(preferences.preferSurround) + "|" + String(preferences.preferLossless) + "|" +
+            audioCandidates.map { "\($0.id):\($0.language):\($0.codec):\($0.channels)" }.joined(separator: ";")
+        if !audioCandidates.isEmpty && signature != lastAudioPreferenceSignature {
+            lastAudioPreferenceSignature = signature
+            selectPreferredAudioTrack(audioCandidates, preferences: preferences, currentID: audio)
+        }
         DispatchQueue.main.async {
             self.position = time.isFinite ? max(0, time) : 0
             self.duration = length.isFinite ? max(0, length) : 0
@@ -379,6 +428,7 @@ final class MPVVideoController: ObservableObject {
 
     func load(url: URL) {
         guard mpv != nil else { return }
+        lastAudioPreferenceSignature = ""
         error = nil
         status = "Loading selected source..."
         log("Loading replacement source: \(url.host ?? "stream").")
@@ -412,6 +462,68 @@ final class MPVVideoController: ObservableObject {
     func selectAudio(_ id: Int) {
         setStringProperty("aid", String(id))
         log("Requested audio track ID \(id).")
+    }
+
+    func applyAudioPreferences(_ preferences: ElixorAudioPreferences) {
+        guard mpv != nil else { return }
+        lastAudioPreferenceSignature = ""
+        if !preferences.mpvLanguageList.isEmpty {
+            setStringProperty("alang", preferences.mpvLanguageList)
+        }
+        selectPreferredAudioTrack(
+            tracks.filter { $0.type == "audio" },
+            preferences: preferences,
+            currentID: selectedAudioID
+        )
+        log("AUDIO PREFERENCES APPLIED: primary=\(preferences.primaryLanguage), secondary=\(preferences.secondaryLanguage), surround=\(preferences.preferSurround), lossless=\(preferences.preferLossless)")
+    }
+
+    private func selectPreferredAudioTrack(
+        _ candidates: [MPVVideoTrack],
+        preferences: ElixorAudioPreferences,
+        currentID: Int?
+    ) {
+        guard !candidates.isEmpty else { return }
+        let primary = normalizedLanguage(preferences.primaryLanguage)
+        let secondary = normalizedLanguage(preferences.secondaryLanguage)
+        let primaryMatches = candidates.filter { normalizedLanguage($0.language) == primary && primary != "none" }
+        let secondaryMatches = candidates.filter { normalizedLanguage($0.language) == secondary && secondary != "none" }
+        let preferredPool = !primaryMatches.isEmpty ? primaryMatches : (!secondaryMatches.isEmpty ? secondaryMatches : [])
+        let pool = preferredPool.isEmpty
+            ? (currentID.flatMap { id in candidates.first(where: { $0.id == id }) }.map { [$0] } ?? [candidates[0]])
+            : preferredPool
+
+        let selected = pool.max { lhs, rhs in
+            audioPreferenceScore(lhs, preferences: preferences) < audioPreferenceScore(rhs, preferences: preferences)
+        }
+        guard let selected, selected.id != currentID else { return }
+        setStringProperty("aid", String(selected.id))
+        log("AUTO AUDIO SELECTION: track=\(selected.id), language=\(selected.language), codec=\(selected.codec), channels=\(selected.channels)")
+    }
+
+    private func normalizedLanguage(_ value: String) -> String {
+        let code = value.lowercased().split(separator: "-").first.map(String.init) ?? value.lowercased()
+        let aliases = [
+            "eng": "en", "spa": "es", "fra": "fr", "fre": "fr", "deu": "de",
+            "ger": "de", "jpn": "ja", "ita": "it", "por": "pt", "kor": "ko",
+            "zho": "zh", "chi": "zh", "rus": "ru", "hin": "hi", "ara": "ar"
+        ]
+        return aliases[code] ?? code
+    }
+
+    private func audioPreferenceScore(_ track: MPVVideoTrack, preferences: ElixorAudioPreferences) -> Int {
+        var score = 0
+        let channels = track.channels.lowercased()
+        let codec = track.codec.lowercased()
+        if preferences.preferSurround &&
+            ["5.1", "7.1", "6.1", "5.0", "7.0"].contains(where: { channels.contains($0) }) {
+            score += 100
+        }
+        if preferences.preferLossless &&
+            ["truehd", "dts-hd", "dts_hd", "flac", "alac", "pcm", "mlp"].contains(where: { codec.contains($0) }) {
+            score += 50
+        }
+        return score
     }
 
     func applySubtitleSettings(_ style: ElixorSubtitleStyle) {
