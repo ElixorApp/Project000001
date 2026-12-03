@@ -52,8 +52,8 @@ struct ElixorDiscoveryView: View {
                             posterRow(title: "TOP 10 MOVIES · TMDB POPULARITY", items: topMovies, ranked: true)
                             posterRow(title: "TOP 10 SHOWS · TMDB POPULARITY", items: topShows, ranked: true)
                             posterRow(title: "Trending This Week", items: trending)
-                            posterRow(title: "Popular Movies", items: movies)
-                            posterRow(title: "Popular Shows", items: shows)
+                            posterRow(title: "Popular Movies", items: movies.filter { movie in !topMovies.contains(where: { $0.id == movie.id }) })
+                            posterRow(title: "Popular Shows", items: shows.filter { show in !topShows.contains(where: { $0.id == show.id }) })
                             posterRow(title: "Now Playing", items: nowPlayingMovies)
                             posterRow(title: "Airing Today", items: airingTodayShows)
                         } else if selectedHomeFilter == "Movies" {
