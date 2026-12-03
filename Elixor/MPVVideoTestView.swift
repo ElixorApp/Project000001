@@ -140,6 +140,8 @@ final class MPVVideoController: ObservableObject {
         log("MPV initialized with gpu-next / Vulkan / MoltenVK.")
         log("Metal drawable size: \(Int(layer.drawableSize.width)) × \(Int(layer.drawableSize.height)).")
 
+        applySubtitleSettings(SubtitlePreferences.shared.style)
+
         let result = command(["loadfile", url.absoluteString, "replace"])
         guard result >= 0 else {
             fail("MPV loadfile failed: \(errorDescription(result))")
@@ -410,6 +412,22 @@ final class MPVVideoController: ObservableObject {
     func selectAudio(_ id: Int) {
         setStringProperty("aid", String(id))
         log("Requested audio track ID \(id).")
+    }
+
+    func applySubtitleSettings(_ style: ElixorSubtitleStyle) {
+        guard mpv != nil else { return }
+        let properties: [(String, String)] = [
+            ("sub-font-size", String(format: "%.1f", style.fontSize)),
+            ("sub-pos", String(format: "%.1f", style.verticalPosition)),
+            ("sub-color", style.textColor),
+            ("sub-border-color", "#000000"),
+            ("sub-border-size", String(format: "%.1f", style.outlineSize)),
+            ("sub-delay", String(format: "%.2f", style.delay))
+        ]
+        for (name, value) in properties {
+            setStringProperty(name, value)
+        }
+        log("SUBTITLE SETTINGS APPLIED: size=\(style.fontSize), position=\(style.verticalPosition), color=\(style.textColor), outline=\(style.outlineSize), delay=\(style.delay)s")
     }
 
     func selectSubtitle(_ id: Int?) {
