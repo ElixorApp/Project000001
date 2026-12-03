@@ -81,8 +81,6 @@ struct ElixorPlayerView: View {
             Button("Cancel", role: .cancel) {}
         }
         .preferredColorScheme(.dark)
-        }
-        .preferredColorScheme(.dark)
         .onAppear { revealControls() }
         .onDisappear {
             hideControlsTask?.cancel()
