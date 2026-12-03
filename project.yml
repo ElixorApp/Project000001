@@ -19,7 +19,7 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: DebridStream
+      - path: Elixor
     dependencies:
       - package: MPVKit
         product: MPVKit
