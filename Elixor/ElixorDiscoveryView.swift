@@ -31,57 +31,65 @@ struct ElixorDiscoveryView: View {
     private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 25) {
-                if searchMode {
-                    searchField
-                    searchContent
-                } else {
-                    homeCategoryBar
+        VStack(spacing: 0) {
+            // Keep primary discovery navigation outside the scrolling content so
+            // vertical scroll gesture handling can never swallow its taps.
+            if !searchMode {
+                homeCategoryBar
+                    .zIndex(10)
+            }
 
-                    if isLoading && trending.isEmpty {
-                        loadingView
-                    } else if let errorMessage, trending.isEmpty {
-                        errorView(errorMessage)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 25) {
+                    if searchMode {
+                        searchField
+                        searchContent
                     } else {
-                        if selectedHomeFilter == "For You", let featured = trending.first {
-                            featuredCard(featured)
-                        }
+                        if isLoading && trending.isEmpty {
+                            loadingView
+                        } else if let errorMessage, trending.isEmpty {
+                            errorView(errorMessage)
+                        } else {
+                            if selectedHomeFilter == "For You", let featured = trending.first {
+                                featuredCard(featured)
+                            }
 
-                        if selectedHomeFilter == "For You" {
-                            posterRow(title: "TOP 10 MOVIES · TMDB POPULARITY", items: topMovies, ranked: true)
-                            posterRow(title: "TOP 10 SHOWS · TMDB POPULARITY", items: topShows, ranked: true)
-                            posterRow(title: "Trending This Week", items: trending)
-                            posterRow(title: "Popular Movies", items: movies.filter { movie in !topMovies.contains(where: { $0.id == movie.id }) })
-                            posterRow(title: "Popular Shows", items: shows.filter { show in !topShows.contains(where: { $0.id == show.id }) })
-                            posterRow(title: "Now Playing", items: nowPlayingMovies)
-                            posterRow(title: "Airing Today", items: airingTodayShows)
-                        } else if selectedHomeFilter == "Movies" {
-                            posterRow(title: "Top 10 Movies · TMDB Popularity", items: topMovies, ranked: true)
-                            posterRow(title: "Popular Movies", items: movies)
-                            posterRow(title: "Now Playing in Theaters", items: nowPlayingMovies)
-                            posterRow(title: "Coming Soon", items: upcomingMovies)
-                            posterRow(title: "Top Rated Movies", items: topRatedMovies)
-                            posterRow(title: "Trending This Week", items: trending.filter { !$0.isTV })
-                        } else if selectedHomeFilter == "Shows" {
-                            posterRow(title: "Top 10 Shows · TMDB Popularity", items: topShows, ranked: true)
-                            posterRow(title: "Popular Shows", items: shows)
-                            posterRow(title: "Trending Shows", items: trending.filter { $0.isTV })
-                            posterRow(title: "Airing Today", items: airingTodayShows)
-                            posterRow(title: "Currently On Air", items: onTheAirShows)
-                            posterRow(title: "Top Rated Shows", items: topRatedShows)
-                        } else if let selectedGenre {
-                            posterRow(title: selectedGenre.name, items: selectedGenre.name == "Holiday" ? holidayTitles : genreResults)
-                        }
+                            if selectedHomeFilter == "For You" {
+                                posterRow(title: "TOP 10 MOVIES · TMDB POPULARITY", items: topMovies, ranked: true)
+                                posterRow(title: "TOP 10 SHOWS · TMDB POPULARITY", items: topShows, ranked: true)
+                                posterRow(title: "Trending This Week", items: trending)
+                                posterRow(title: "Popular Movies", items: movies.filter { movie in !topMovies.contains(where: { $0.id == movie.id }) })
+                                posterRow(title: "Popular Shows", items: shows.filter { show in !topShows.contains(where: { $0.id == show.id }) })
+                                posterRow(title: "Now Playing", items: nowPlayingMovies)
+                                posterRow(title: "Airing Today", items: airingTodayShows)
+                            } else if selectedHomeFilter == "Movies" {
+                                posterRow(title: "Top 10 Movies · TMDB Popularity", items: topMovies, ranked: true)
+                                posterRow(title: "Popular Movies", items: movies)
+                                posterRow(title: "Now Playing in Theaters", items: nowPlayingMovies)
+                                posterRow(title: "Coming Soon", items: upcomingMovies)
+                                posterRow(title: "Top Rated Movies", items: topRatedMovies)
+                                posterRow(title: "Trending This Week", items: trending.filter { !$0.isTV })
+                            } else if selectedHomeFilter == "Shows" {
+                                posterRow(title: "Top 10 Shows · TMDB Popularity", items: topShows, ranked: true)
+                                posterRow(title: "Popular Shows", items: shows)
+                                posterRow(title: "Trending Shows", items: trending.filter { $0.isTV })
+                                posterRow(title: "Airing Today", items: airingTodayShows)
+                                posterRow(title: "Currently On Air", items: onTheAirShows)
+                                posterRow(title: "Top Rated Shows", items: topRatedShows)
+                            } else if let selectedGenre {
+                                posterRow(title: selectedGenre.name, items: selectedGenre.name == "Holiday" ? holidayTitles : genreResults)
+                            }
 
-                        if !isLoading, trending.isEmpty && movies.isEmpty && shows.isEmpty {
-                            errorView(errorMessage ?? "Your discovery feed is empty.")
+                            if !isLoading, trending.isEmpty && movies.isEmpty && shows.isEmpty {
+                                errorView(errorMessage ?? "Your discovery feed is empty.")
+                            }
                         }
                     }
                 }
+                .padding(.top, 8)
+                .padding(.bottom, 30)
             }
-            .padding(.top, 8)
-            .padding(.bottom, 30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(background)
@@ -110,6 +118,8 @@ struct ElixorDiscoveryView: View {
                                 .font(.system(size: 13, weight: selectedHomeFilter == category ? .bold : .semibold))
                                 .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(selectedHomeFilter == category ? .white : .white.opacity(0.62))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             Capsule()
                                 .fill(selectedHomeFilter == category ? accent : .clear)
                                 .frame(height: 3)
@@ -132,6 +142,8 @@ struct ElixorDiscoveryView: View {
                     }
                     .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? .white : .white.opacity(0.68))
                     .padding(.bottom, 10)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
