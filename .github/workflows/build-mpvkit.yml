@@ -94,6 +94,44 @@ jobs:
           set -o pipefail
           make build platform=ios 2>&1 | tee ../mpvkit-build.log
 
+      - name: Verify MPV is linked to the custom FFmpeg network stack
+        working-directory: MPVKit
+        run: |
+          set -euo pipefail
+          MESON_INFO="dist/libmpv/ios/scratch/arm64/meson-info/intro-dependencies.json"
+          MPV_ARCHIVE="dist/libmpv/ios/thin/arm64/lib/Libmpv.a"
+          test -f "$MESON_INFO" || { echo "ERROR: MPV Meson dependency report is missing."; exit 1; }
+          test -f "$MPV_ARCHIVE" || { echo "ERROR: iOS ARM64 Libmpv archive is missing."; exit 1; }
+
+          python3 - "$MESON_INFO" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          dependencies = json.loads(Path(sys.argv[1]).read_text())
+          names = {item.get("name", "").lower() for item in dependencies}
+          required = {"libavcodec", "libavfilter", "libavformat", "libavutil", "libswresample", "libswscale"}
+          missing = sorted(required - names)
+          if missing:
+              raise SystemExit("ERROR: MPV Meson did not resolve custom FFmpeg dependencies: " + ", ".join(missing))
+          print("PASS: MPV Meson resolved all required FFmpeg libraries:", ", ".join(sorted(required)))
+          PY
+
+          echo "===== Verify libmpv contains FFmpeg stream handler ====="
+          ar -t "$MPV_ARCHIVE" | tee /tmp/elixor-mpv-objects.txt
+          grep -q 'stream_lavf' /tmp/elixor-mpv-objects.txt || {
+            echo "ERROR: libmpv archive does not contain the FFmpeg stream_lavf object."
+            exit 1
+          }
+          nm -u "$MPV_ARCHIVE" | grep -q 'avio_enum_protocols' || {
+            echo "ERROR: libmpv does not reference FFmpeg protocol enumeration."
+            exit 1
+          }
+          nm -u "$MPV_ARCHIVE" | grep -q 'avformat_open_input' || {
+            echo "ERROR: libmpv does not reference FFmpeg demux input."
+            exit 1
+          }
+          echo "PASS: libmpv includes stream_lavf and references FFmpeg protocol/demux APIs."
+
       - name: Save MPVKit intermediate build cache
         if: always()
         uses: actions/cache/save@v4
