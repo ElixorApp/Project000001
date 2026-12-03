@@ -156,15 +156,32 @@ final class TMDBService {
 
         var result: AnyObject?
 
-        guard SecItemCopyMatching(
-            query as CFDictionary,
-            &result
-        ) == errSecSuccess,
-        let data = result as? Data else {
+        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+           let data = result as? Data {
+            return String(data: data, encoding: .utf8)
+        }
+
+        // Backward compatibility: earlier Elixor builds stored this item
+        // without an account attribute. Read it and write the new schema.
+        let legacyQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+
+        var legacyResult: AnyObject?
+        guard SecItemCopyMatching(legacyQuery as CFDictionary, &legacyResult) == errSecSuccess,
+              let legacyData = legacyResult as? Data,
+              let legacyToken = String(data: legacyData, encoding: .utf8),
+              !legacyToken.isEmpty else {
             return nil
         }
 
-        return String(data: data, encoding: .utf8)
+        // Keep the legacy item intact; saveAccessToken creates/updates the
+        // account-scoped item without risking deletion of the migrated token.
+        _ = saveAccessToken(legacyToken)
+        return legacyToken
     }
 
     func deleteAccessToken() {
