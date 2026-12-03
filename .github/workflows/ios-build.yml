@@ -1,4 +1,4 @@
-name: Build Debrid Stream for iOS
+name: Build Elixor for iOS
 
 on:
   workflow_dispatch:
@@ -127,8 +127,8 @@ jobs:
       - name: Build iOS app
         run: |
           xcodebuild \
-            -project DebridStream.xcodeproj \
-            -scheme DebridStream \
+            -project Elixor.xcodeproj \
+            -scheme Elixor \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
@@ -137,7 +137,7 @@ jobs:
       - name: Verify final app links the custom FFmpeg runtime APIs
         run: |
           set -euo pipefail
-          APP_BINARY="build/Build/Products/Release-iphoneos/DebridStream.app/DebridStream"
+          APP_BINARY="build/Build/Products/Release-iphoneos/Elixor.app/Elixor"
           test -f "$APP_BINARY"
           nm -g "$APP_BINARY" > /tmp/elixor-final-app-symbols.txt
           for symbol in avcodec_version avformat_version avcodec_find_decoder_by_name avio_find_protocol_name; do
@@ -150,12 +150,12 @@ jobs:
       - name: Package unsigned IPA
         run: |
           mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/DebridStream.app Payload/
-          zip -r DebridStream-unsigned.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/Elixor.app Payload/
+          zip -r Elixor-unsigned.ipa Payload
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: DebridStream-unsigned-IPA
+          name: Elixor-unsigned-IPA
           path: DebridStream-unsigned.ipa
           retention-days: 30

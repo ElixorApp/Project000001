@@ -1,8 +1,7 @@
-
 import SwiftUI
 
 @main
-struct DebridStreamApp: App {
+struct ElixorApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
