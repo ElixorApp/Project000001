@@ -70,7 +70,7 @@ struct ElixorDiscoveryView: View {
             HStack(spacing: 9) {
                 ForEach(["For You", "Movies", "Series"], id: \.self) { category in
                     Button {
-                        withAnimation(.snappy(duration: 0.22)) {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
                             selectedHomeFilter = category
                         }
                     } label: {
