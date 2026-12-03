@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - elixor-2.0-foundation
     paths-ignore:
       - ".github/workflows/build-mpvkit.yml"
   workflow_run:
