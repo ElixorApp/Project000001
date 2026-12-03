@@ -455,6 +455,12 @@ final class MPVVideoController: ObservableObject {
         paused = next
     }
 
+    func cycleVideoFitMode() {
+        videoFitMode.toggle()
+        setStringProperty("panscan", videoFitMode ? "1" : "0")
+        log("VIDEO FIT MODE: " + (videoFitMode ? "Fill" : "Fit"))
+    }
+
     func seek(to seconds: Double) {
         _ = command(["seek", String(max(0, seconds)), "absolute+exact"])
     }
