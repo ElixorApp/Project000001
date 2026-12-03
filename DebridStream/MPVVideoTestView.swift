@@ -410,7 +410,7 @@ final class MPVVideoController: ObservableObject {
     }
 }
 
-private final class MPVMetalSurfaceView: UIView {
+final class MPVMetalSurfaceView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
     var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
 
