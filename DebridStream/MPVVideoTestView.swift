@@ -270,7 +270,6 @@ final class MPVVideoController: ObservableObject {
 
         if let device = layer.device {
             log("METAL DEVICE: name=\(device.name)")
-            log("METAL DEVICE: lowPower=\(device.isLowPower) removable=\(device.isRemovable)")
         } else {
             log("METAL DEVICE: unavailable")
         }
