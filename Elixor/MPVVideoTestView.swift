@@ -85,40 +85,6 @@ struct ElixorSubtitlePreferences: Codable, Equatable {
     var allowForcedFallback = true
 }
 
-final class SubtitlePreferences: ObservableObject {
-    static let shared = SubtitlePreferences()
-    private let preferencesKey = "com.elixor.subtitle.language-preferences.v1"
-    private let styleKey = "com.elixor.subtitle.style.v1"
-
-    @Published var preferences: ElixorSubtitlePreferences {
-        didSet {
-            guard let data = try? JSONEncoder().encode(preferences) else { return }
-            UserDefaults.standard.set(data, forKey: preferencesKey)
-        }
-    }
-    @Published var style: ElixorSubtitleStyle {
-        didSet {
-            guard let data = try? JSONEncoder().encode(style) else { return }
-            UserDefaults.standard.set(data, forKey: styleKey)
-        }
-    }
-
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: preferencesKey),
-           let saved = try? JSONDecoder().decode(ElixorSubtitlePreferences.self, from: data) {
-            preferences = saved
-        } else {
-            preferences = ElixorSubtitlePreferences()
-        }
-        if let data = UserDefaults.standard.data(forKey: styleKey),
-           let saved = try? JSONDecoder().decode(ElixorSubtitleStyle.self, from: data) {
-            style = saved
-        } else {
-            style = ElixorSubtitleStyle()
-        }
-    }
-}
-
 final class MPVVideoController: ObservableObject {
     @Published var status = "Preparing MPV video engine..."
     @Published var error: String?
@@ -457,7 +423,7 @@ final class MPVVideoController: ObservableObject {
             String(subtitlePrefs.enabled), subtitlePrefs.primaryLanguage,
             subtitlePrefs.secondaryLanguage, String(subtitlePrefs.preferFull),
             String(subtitlePrefs.allowForcedFallback),
-            subtitleCandidates.map { "\\($0.id):\\($0.language):\\($0.title)" }.joined(separator: ";")
+            subtitleCandidates.map { "\($0.id):\($0.language):\($0.title)" }.joined(separator: ";")
         ].joined(separator: "|")
         if !subtitleCandidates.isEmpty && subtitleSignature != lastSubtitlePreferenceSignature {
             lastSubtitlePreferenceSignature = subtitleSignature
@@ -600,7 +566,7 @@ final class MPVVideoController: ObservableObject {
             let candidates = tracks.filter { $0.type == "sub" }
             selectPreferredSubtitleTrack(candidates, preferences: preferences, currentID: selectedSubtitleID)
         }
-        log("SUBTITLE PREFERENCES: enabled=\\(preferences.enabled), primary=\\(preferences.primaryLanguage), secondary=\\(preferences.secondaryLanguage), full=\\(preferences.preferFull), forcedFallback=\\(preferences.allowForcedFallback)")
+        log("SUBTITLE PREFERENCES: enabled=\(preferences.enabled), primary=\(preferences.primaryLanguage), secondary=\(preferences.secondaryLanguage), full=\(preferences.preferFull), forcedFallback=\(preferences.allowForcedFallback)")
     }
 
     private func selectPreferredSubtitleTrack(
@@ -637,13 +603,19 @@ final class MPVVideoController: ObservableObject {
             return ""
         }
 
-        let primary = preferences.primaryLanguage.lowercased()
-        let secondary = preferences.secondaryLanguage.lowercased()
-        let primaryTracks = candidates.filter {
-            languageCode($0.language + " " + $0.title) == primary
+        let primary = languageCode(preferences.primaryLanguage)
+        let secondary = languageCode(preferences.secondaryLanguage)
+        // Prefer an explicit language in the track title (for example "EN-full")
+        // over conflicting or unreliable container language metadata.
+        func matches(_ track: MPVVideoTrack, language: String) -> Bool {
+            let titleLanguage = languageCode(track.title)
+            let metadataLanguage = languageCode(track.language)
+            return titleLanguage == language ||
+                (titleLanguage.isEmpty && metadataLanguage == language)
         }
+        let primaryTracks = candidates.filter { matches($0, language: primary) }
         let secondaryTracks = candidates.filter {
-            secondary != "none" && languageCode($0.language + " " + $0.title) == secondary
+            secondary != "none" && matches($0, language: secondary)
         }
         let languageTracks = !primaryTracks.isEmpty ? primaryTracks : secondaryTracks
 
@@ -676,7 +648,7 @@ final class MPVVideoController: ObservableObject {
         let chosen = eligible.max { rank($0) < rank($1) } ?? eligible[0]
         if chosen.id != currentID {
             selectSubtitle(chosen.id)
-            log("AUTO SUBTITLE SELECTION: track=\\(chosen.id), language=\\(chosen.language), title=\\(chosen.title)")
+            log("AUTO SUBTITLE SELECTION: track=\(chosen.id), language=\(chosen.language), title=\(chosen.title)")
         }
     }
 
