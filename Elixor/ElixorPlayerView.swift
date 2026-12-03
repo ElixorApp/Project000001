@@ -21,7 +21,12 @@ struct ElixorPlayerView: View {
     @State private var showAudioPanel = false
     @State private var showSubtitles = false
     @State private var showSubtitleSettings = false
+    @State private var showSubtitleTracks = false
+    @State private var showPlayerSettings = false
     @State private var subtitleStyle = SubtitlePreferences.shared.style
+    @AppStorage("com.elixor.player.showTimeRemaining") private var showTimeRemaining = false
+    @AppStorage("com.elixor.player.hideProviderName") private var hideProviderName = false
+    @AppStorage("com.elixor.player.rewindAfterPause") private var rewindAfterPause = false
     @StateObject private var audioPreferences = AudioPreferences.shared
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
@@ -68,6 +73,14 @@ struct ElixorPlayerView: View {
                     subtitleSettingsPanel(in: geometry.size)
                         .zIndex(20)
                         .transition(.opacity.combined(with: .move(edge: .trailing)))
+                } else if showSubtitleTracks {
+                    subtitleTracksPanel(in: geometry.size)
+                        .zIndex(20)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                } else if showPlayerSettings {
+                    playerSettingsPanel(in: geometry.size)
+                        .zIndex(20)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
                 } else if showAudioPanel {
                     audioPanel(in: geometry.size)
                         .zIndex(20)
@@ -78,6 +91,8 @@ struct ElixorPlayerView: View {
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitles)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitleSettings)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showAudioPanel)
+        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitleTracks)
+        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showPlayerSettings)
         .confirmationDialog("Available Sources", isPresented: $showSources, titleVisibility: .visible) {
             ForEach(streams) { stream in
                 Button("\(stream.providerName): \(stream.streamName)") {
@@ -99,55 +114,51 @@ struct ElixorPlayerView: View {
     }
 
     private func subtitlePanel(in size: CGSize) -> some View {
-        floatingSettingsPanel(title: "Subtitles", subtitle: "Choose a subtitle track", size: size) {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(spacing: 0) {
-                    subtitleTrackRow(title: "Off", detail: "Disable subtitles", selected: !subtitleTracks.contains(where: { $0.selected })) {
-                        controller.selectSubtitle(nil)
-                    }
-                    ForEach(subtitleTracks) { track in
-                        Divider().overlay(.white.opacity(0.08))
-                        subtitleTrackRow(title: track.name, detail: track.detail, selected: track.selected) {
-                            controller.selectSubtitle(track.id)
-                        }
-                    }
-                    if subtitleTracks.isEmpty {
-                        Text("No subtitle tracks were found in this video.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                    }
-                }
-                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
-
-                Button {
-                    showSubtitles = false
-                    showSubtitleSettings = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: 38, height: 38)
-                            .background(.blue.opacity(0.18), in: RoundedRectangle(cornerRadius: 11))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Subtitle Settings").font(.system(size: 14, weight: .semibold))
-                            Text("Customize size, position, delay and more")
-                                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.58))
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.5))
-                    }
-                    .foregroundStyle(.white).padding(12)
-                    .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        floatingSettingsPanel(title: "Subtitles", subtitle: "Your subtitle experience", size: size) {
+            VStack(spacing: 12) {
+                Button { showSubtitles = false; showSubtitleTracks = true } label: {
+                    settingsDestination(icon: "captions.bubble", title: "Subtitle Tracks", detail: subtitleTracks.first(where: { $0.selected })?.name ?? "Off")
+                }.buttonStyle(.plain)
+                Button { showSubtitles = false; showSubtitleSettings = true } label: {
+                    settingsDestination(icon: "slider.horizontal.3", title: "Subtitle Options", detail: "Appearance, position, delay and sync")
+                }.buttonStyle(.plain)
             }
         }
     }
 
+    private func settingsDestination(icon: String, title: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 40, height: 40).background(.blue.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 4) { Text(title).font(.system(size: 14, weight: .semibold)); Text(detail).font(.system(size: 10)).foregroundStyle(.white.opacity(0.58)).lineLimit(1) }
+            Spacer()
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.5))
+        }.foregroundStyle(.white).padding(13).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14)).contentShape(Rectangle())
+    }
+
+    private func subtitleTracksPanel(in size: CGSize) -> some View {
+        floatingSettingsPanel(title: "Subtitle Tracks", subtitle: "Select a track for this stream", size: size) {
+            VStack(spacing: 0) {
+                subtitleTrackRow(title: "Off", detail: "Disable subtitles", selected: controller.selectedSubtitleID == nil) { controller.selectSubtitle(nil) }
+                ForEach(subtitleTracks) { track in
+                    Divider().overlay(.white.opacity(0.08))
+                    subtitleTrackRow(title: track.name, detail: track.detail, selected: track.selected) { controller.selectSubtitle(track.id) }
+                }
+                if subtitleTracks.isEmpty { Text("No subtitle tracks were found in this video.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+                Button { showSubtitleTracks = false; showSubtitles = true } label: { Label("Back to subtitles", systemImage: "chevron.left").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.78)).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 16) }.buttonStyle(.plain)
+            }.background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private func playerSettingsPanel(in size: CGSize) -> some View {
+        floatingSettingsPanel(title: "Player Settings", subtitle: "Playback and on-screen display", size: size) {
+            VStack(alignment: .leading, spacing: 18) {
+                Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
+                Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
+                Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
+                Text("These preferences are saved on this device.").font(.system(size: 10)).foregroundStyle(.white.opacity(0.52))
+            }
+        }
+    }
     private func subtitleSettingsPanel(in size: CGSize) -> some View {
         floatingSettingsPanel(title: "Subtitle Settings", subtitle: "Customize how subtitles appear", size: size) {
             VStack(alignment: .leading, spacing: 14) {
@@ -403,6 +414,8 @@ struct ElixorPlayerView: View {
         showSubtitles = false
         showSubtitleSettings = false
         showAudioPanel = false
+        showSubtitleTracks = false
+        showPlayerSettings = false
     }
 
     private var overlay: some View {
@@ -419,7 +432,7 @@ struct ElixorPlayerView: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.system(size: 14, weight: .bold)).lineLimit(1)
-                        Text(activeSourceLabel).font(.system(size: 10)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                        if !hideProviderName { Text(activeSourceLabel).font(.system(size: 10)).foregroundStyle(.white.opacity(0.65)).lineLimit(1) }
                     }
                     Spacer()
                     Text("MPV").font(.system(size: 9, weight: .bold))
@@ -444,7 +457,7 @@ struct ElixorPlayerView: View {
                     HStack {
                         Text(time(controller.position))
                         Spacer()
-                        Text(time(controller.duration))
+                        Text(showTimeRemaining ? "-" + time(max(0, controller.duration - controller.position)) : time(controller.duration))
                     }
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.9))
@@ -455,6 +468,10 @@ struct ElixorPlayerView: View {
                         option("waveform", "Audio", "(audioTracks.count) tracks") { showAudioPanel = true }
                         Spacer(minLength: 0)
                         option("captions.bubble", "Subtitles", subtitleTracks.first(where: { $0.selected })?.name ?? "Off") { showSubtitles = true }
+                        Spacer(minLength: 0)
+                        option("arrow.up.left.and.arrow.down.right", "Resize", "Fit / Fill") { controller.cycleVideoFitMode() }
+                        Spacer(minLength: 0)
+                        option("gearshape", "Settings", "Player") { showPlayerSettings = true }
                     }
                     .padding(.top, 3)
                 }
@@ -474,7 +491,12 @@ struct ElixorPlayerView: View {
                     Button { controller.seek(to: max(0, controller.position - 10)); revealControls() } label: {
                         Image(systemName: "gobackward.10").font(.system(size: 26, weight: .medium)).frame(width: 48, height: 48)
                     }
-                    Button { controller.togglePause(); revealControls() } label: {
+                    Button {
+                        let wasPaused = controller.paused
+                        controller.togglePause()
+                        if wasPaused && rewindAfterPause { controller.seek(to: max(0, controller.position - 5)) }
+                        revealControls()
+                    } label: {
                         Image(systemName: controller.paused ? "play.fill" : "pause.fill")
                             .font(.system(size: 24, weight: .bold)).frame(width: 58, height: 58)
                             .background(.white.opacity(0.2), in: Circle())
@@ -488,8 +510,8 @@ struct ElixorPlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
-        .opacity(controlsVisible && !showSubtitles && !showSubtitleSettings && !showAudioPanel ? 1 : 0)
-        .allowsHitTesting(controlsVisible && !showSubtitles && !showSubtitleSettings && !showAudioPanel)
+        .opacity(controlsVisible && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
+        .allowsHitTesting(controlsVisible && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
         .background {
             VStack {
                 LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom).frame(height: 118)
@@ -559,7 +581,7 @@ struct ElixorPlayerView: View {
         hideControlsTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_800_000_000)
             guard !Task.isCancelled, !controller.paused,
-                  !showSources, !showAudioPanel, !showSubtitles, !showSubtitleSettings else { return }
+                  !showSources, !showAudioPanel, !showSubtitles, !showSubtitleSettings, !showSubtitleTracks, !showPlayerSettings else { return }
             withAnimation(.easeInOut(duration: 0.28)) { controlsVisible = false }
         }
     }
