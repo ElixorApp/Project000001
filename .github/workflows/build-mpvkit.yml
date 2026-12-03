@@ -74,6 +74,39 @@ jobs:
           # requested features are present before starting the expensive build.
           ffmpeg = Path("Sources/BuildScripts/XCFrameworkBuild/main.swift")
           fs = ffmpeg.read_text()
+
+          # Tell libplacebo that the iOS EDR CAMetalLayer is an extended-linear
+          # sRGB output target. Without this, MoltenVK returns an unknown target
+          # colorspace for the iPhone's ExtendedLinearSRGB layer.
+          moltenvk_patch = Path("Sources/BuildScripts/patch/libmpv/0001-player-add-moltenvk-context.patch")
+          ms = moltenvk_patch.read_text()
+          old_csp = """+    if (!p->layer || edr_max <= 1.0 || !layer_color_space_is_hdr(p->layer))
++        return (pl_color_space_t){0};
++
++    struct pl_color_space csp = pl_color_space_hdr10;"""
+          new_csp = """+    if (!p->layer || edr_max <= 1.0)
++        return (pl_color_space_t){0};
++
++    CGColorSpaceRef output_color_space = layer_color_space(p->layer);
++    if (color_space_name_equals(output_color_space, kCGColorSpaceExtendedLinearSRGB)) {
++        struct pl_color_space csp = pl_color_space_srgb;
++        csp.transfer = PL_COLOR_TRC_SCRGB;
++        if (!p->logged_hdr_target) {
++            p->logged_hdr_target = true;
++            MP_INFO(ctx, "MoltenVK EDR target colorspace active primaries=bt.709 transfer=scrgb peak=%.2f\\n", edr_max);
++        }
++        return csp;
++    }
++
++    if (!layer_color_space_is_hdr(p->layer))
++        return (pl_color_space_t){0};
++
++    struct pl_color_space csp = pl_color_space_hdr10;"""
+          if old_csp not in ms:
+              raise SystemExit("Could not find the exact MoltenVK preferred-colorspace block; refusing an unverified patch.")
+          if "MoltenVK EDR target colorspace active" not in ms:
+              ms = ms.replace(old_csp, new_csp, 1)
+          moltenvk_patch.write_text(ms)
           protocol_flag = '        "--enable-protocols",'
           if protocol_flag not in fs:
               raise SystemExit("Could not locate FFmpeg --enable-protocols entry in main.swift.")
@@ -94,15 +127,9 @@ jobs:
           print("PASS: FFmpeg HTTPS, TLS, GnuTLS and TrueHD options explicitly enabled.")
           PY
 
-      # FFmpeg is built first. Discard only MPV's cached Meson configure/build
-      # directory so Meson must rediscover the freshly built iOS FFmpeg .pc files.
-      # Keep dist/FFmpeg and its downloaded/build intermediates cached.
-      - name: Reconfigure MPV against the freshly built iOS FFmpeg
-        working-directory: MPVKit
-        run: |
-          set -euo pipefail
-          rm -rf dist/libmpv/ios/scratch/arm64 dist/libmpv/ios/thin/arm64
-          echo "Removed only MPV iOS ARM64 Meson/build output; FFmpeg cache is preserved."
+      # Preserve the cached MPV Meson build directory. The build script above
+      # reconfigures it and compiles incrementally; FFmpeg remains at the same
+      # stable dist/FFmpeg path and is verified after linking.
 
       - name: Build MPVKit for iOS
         working-directory: MPVKit
