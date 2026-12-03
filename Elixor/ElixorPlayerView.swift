@@ -51,7 +51,13 @@ struct ElixorPlayerView: View {
                 .onTapGesture { revealControls() }
 
             overlay
+            if showSubtitles {
+                subtitlePanel
+                    .zIndex(20)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
         }
+        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitles)
         .confirmationDialog("Available Sources", isPresented: $showSources, titleVisibility: .visible) {
             ForEach(streams) { stream in
                 Button("\(stream.providerName): \(stream.streamName)") {
@@ -74,16 +80,59 @@ struct ElixorPlayerView: View {
             if audioTracks.isEmpty { Button("No audio tracks reported") {} }
             Button("Cancel", role: .cancel) {}
         }
-        .sheet(isPresented: $showSubtitles) {
-            NavigationStack {
+        .preferredColorScheme(.dark)
+        }
+        .preferredColorScheme(.dark)
+        .onAppear { revealControls() }
+        .onDisappear {
+            hideControlsTask?.cancel()
+            controller.stop()
+        }
+    }
+
+    private var subtitlePanel: some View {
+        ZStack {
+            Color.black.opacity(0.62)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { showSubtitles = false }
+
+            VStack(spacing: 0) {
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: 38, height: 5)
+                    .padding(.top, 12)
+                    .padding(.bottom, 15)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Subtitles")
+                            .font(.system(size: 22, weight: .bold))
+                        Text("Choose a track and customize how it looks")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.58))
+                    }
+                    Spacer()
+                    Button { showSubtitles = false } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 32, height: 32)
+                            .background(.white.opacity(0.1), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 22) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Subtitles")
-                                .font(.system(size: 23, weight: .bold))
-                            Text("Choose the subtitle track for this playback.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text("SUBTITLE TRACK")
+                                .font(.system(size: 10, weight: .bold))
+                                .tracking(1.2)
+                                .foregroundStyle(.white.opacity(0.5))
+
                             VStack(spacing: 0) {
                                 subtitleTrackRow(title: "Off", detail: "Disable subtitles", selected: !subtitleTracks.contains(where: { $0.selected })) {
                                     controller.selectSubtitle(nil)
@@ -97,47 +146,44 @@ struct ElixorPlayerView: View {
                                 if subtitleTracks.isEmpty {
                                     Text("No subtitle tracks were found in this video.")
                                         .font(.system(size: 12))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.white.opacity(0.55))
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(14)
                                 }
                             }
-                            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+                            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
                         }
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Subtitle options")
-                                .font(.system(size: 18, weight: .bold))
-                            Text("Changes apply immediately to the current movie or episode.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("SUBTITLE OPTIONS")
+                                .font(.system(size: 10, weight: .bold))
+                                .tracking(1.2)
+                                .foregroundStyle(.white.opacity(0.5))
                             SubtitleSettingsPanel(
                                 style: $subtitleStyle,
                                 onChange: { controller.applySubtitleSettings($0) }
                             )
                         }
                     }
-                    .padding(18)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 20)
                 }
-                .background(Color.black.ignoresSafeArea())
-                .navigationTitle("Subtitles")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { showSubtitles = false }
-                            .foregroundStyle(.blue)
-                    }
-                }
-                .toolbarBackground(.black, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
             }
-            .preferredColorScheme(.dark)
+            .frame(maxWidth: 520)
+            .frame(maxHeight: min(UIScreen.main.bounds.height * 0.78, 720))
+            .background {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color(red: 0.055, green: 0.065, blue: 0.085).opacity(0.98))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .stroke(.white.opacity(0.12), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(0.5), radius: 32, y: 16)
+            }
+            .padding(.horizontal, 18)
+            .onTapGesture {}
         }
         .preferredColorScheme(.dark)
-        .onAppear { revealControls() }
-        .onDisappear {
-            hideControlsTask?.cancel()
-            controller.stop()
-        }
     }
 
     private var overlay: some View {
