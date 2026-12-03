@@ -2,6 +2,12 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
+private struct ElixorLanguageOption: Identifiable {
+    let name: String
+    let code: String
+    var id: String { code }
+}
+
 struct ElixorPlayerView: View {
     let url: URL
     let title: String
@@ -138,11 +144,11 @@ struct ElixorPlayerView: View {
                         .foregroundStyle(.white.opacity(0.5))
                     audioLanguagePicker(title: "Primary language", selection: Binding(
                         get: { audioPreferences.preferences.primaryLanguage },
-                        set: { updateAudioPreferences { $0.primaryLanguage = $0 } }
+                        set: { newValue in updateAudioPreferences { $0.primaryLanguage = newValue } }
                     ))
                     audioLanguagePicker(title: "Secondary language", selection: Binding(
                         get: { audioPreferences.preferences.secondaryLanguage },
-                        set: { updateAudioPreferences { $0.secondaryLanguage = $0 } }
+                        set: { newValue in updateAudioPreferences { $0.secondaryLanguage = newValue } }
                     ), includeNone: true)
                     Text("Elixor will try your primary language first, then your secondary language when the preferred language is unavailable.")
                         .font(.system(size: 10))
@@ -157,7 +163,7 @@ struct ElixorPlayerView: View {
                         .foregroundStyle(.white.opacity(0.5))
                     Toggle(isOn: Binding(
                         get: { audioPreferences.preferences.preferSurround },
-                        set: { updateAudioPreferences { $0.preferSurround = $0 } }
+                        set: { newValue in updateAudioPreferences { $0.preferSurround = newValue } }
                     )) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Prefer surround sound").font(.system(size: 14, weight: .semibold))
@@ -168,7 +174,7 @@ struct ElixorPlayerView: View {
                     .tint(.blue)
                     Toggle(isOn: Binding(
                         get: { audioPreferences.preferences.preferLossless },
-                        set: { updateAudioPreferences { $0.preferLossless = $0 } }
+                        set: { newValue in updateAudioPreferences { $0.preferLossless = newValue } }
                     )) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Prefer lossless audio").font(.system(size: 14, weight: .semibold))
@@ -276,17 +282,19 @@ struct ElixorPlayerView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var availableAudioLanguages: [(name: String, code: String)] {
-        var options: [(name: String, code: String)] = [
-            ("English", "en"), ("Spanish", "es"), ("French", "fr"),
-            ("German", "de"), ("Japanese", "ja"), ("Italian", "it"),
-            ("Portuguese", "pt"), ("Korean", "ko"), ("Chinese", "zh"),
-            ("Russian", "ru"), ("Hindi", "hi"), ("Arabic", "ar")
+    private var availableAudioLanguages: [ElixorLanguageOption] {
+        var options: [ElixorLanguageOption] = [
+            .init(name: "English", code: "en"), .init(name: "Spanish", code: "es"),
+            .init(name: "French", code: "fr"), .init(name: "German", code: "de"),
+            .init(name: "Japanese", code: "ja"), .init(name: "Italian", code: "it"),
+            .init(name: "Portuguese", code: "pt"), .init(name: "Korean", code: "ko"),
+            .init(name: "Chinese", code: "zh"), .init(name: "Russian", code: "ru"),
+            .init(name: "Hindi", code: "hi"), .init(name: "Arabic", code: "ar")
         ]
         for track in audioTracks where !track.language.isEmpty {
             let code = track.language.lowercased().split(separator: "-").first.map(String.init) ?? track.language.lowercased()
             if !options.contains(where: { $0.code == code }) {
-                options.append((track.language.uppercased(), code))
+                options.append(.init(name: track.language.uppercased(), code: code))
             }
         }
         return options
@@ -303,7 +311,7 @@ struct ElixorPlayerView: View {
                 if includeNone {
                     Button("None") { selection.wrappedValue = "none" }
                 }
-                ForEach(availableAudioLanguages, id: \.code) { language in
+                ForEach(availableAudioLanguages) { language in
                     Button(language.name) { selection.wrappedValue = language.code }
                 }
             } label: {
