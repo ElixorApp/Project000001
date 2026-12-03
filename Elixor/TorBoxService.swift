@@ -5,22 +5,32 @@ import Security
 final class TorBoxService {
     static let shared = TorBoxService()
 
-    // Legacy Keychain namespace retained for existing installs; migrate before ever changing this value.
-    private let service = "com.debridstream.torbox"
+    // Existing installs used this namespace. It is read only during the
+    // one-time migration into the default profile and is never deleted.
+    private let legacyService = "com.debridstream.torbox"
     private let baseURL = "https://api.torbox.app/v1/api"
 
     private init() {}
 
-    // MARK: - Secure API Key Storage
+    // MARK: - Profile-scoped secure API key storage
+
+    private func keychainService(for profileID: UUID) -> String {
+        "com.elixor.profile.\(profileID.uuidString).torbox"
+    }
 
     func saveAPIKey(_ key: String) -> Bool {
+        saveAPIKey(key, for: ProfileManager.shared.activeProfileID)
+    }
+
+    @discardableResult
+    private func saveAPIKey(_ key: String, for profileID: UUID) -> Bool {
         let cleanedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedKey.isEmpty else { return false }
 
         let data = Data(cleanedKey.utf8)
         let identity: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: keychainService(for: profileID),
             kSecAttrAccount as String: "api-key"
         ]
         let attributes: [String: Any] = [
@@ -42,26 +52,61 @@ final class TorBoxService {
     }
 
     func getAPIKey() -> String? {
+        let profileID = ProfileManager.shared.activeProfileID
+        if let key = readAPIKey(for: profileID) {
+            return key
+        }
+
+        // Only the default profile may inherit the old install's key.
+        // Secondary profiles must remain isolated from one another.
+        let profiles = ProfileManager.shared
+        guard profileID == profiles.defaultProfileID,
+              let legacyKey = readLegacyAPIKey() else {
+            return nil
+        }
+
+        _ = saveAPIKey(legacyKey, for: profileID)
+        return legacyKey
+    }
+
+    private func readAPIKey(for profileID: UUID) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: keychainService(for: profileID),
             kSecAttrAccount as String: "api-key",
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
 
         var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
 
-        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-           let data = result as? Data {
-            return String(data: data, encoding: .utf8)
+    private func readLegacyAPIKey() -> String? {
+        let accountQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: legacyService,
+            kSecAttrAccount as String: "api-key",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+
+        var result: AnyObject?
+        if SecItemCopyMatching(accountQuery as CFDictionary, &result) == errSecSuccess,
+           let data = result as? Data,
+           let key = String(data: data, encoding: .utf8),
+           !key.isEmpty {
+            return key
         }
 
-        // Backward compatibility: earlier Elixor builds stored this item
-        // without an account attribute. Read it and write the new schema.
+        // Compatibility with the earliest service-only Keychain item.
         let legacyQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: legacyService,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -73,19 +118,24 @@ final class TorBoxService {
               !legacyKey.isEmpty else {
             return nil
         }
-
-        // Keep the legacy item intact; saveAPIKey creates/updates the
-        // account-scoped item without risking deletion of the migrated key.
-        _ = saveAPIKey(legacyKey)
         return legacyKey
+    }
+
+    /// Called once at launch. The original Keychain item is deliberately retained.
+    func migrateLegacyAPIKeyToDefaultProfileIfNeeded() {
+        let defaultID = ProfileManager.shared.defaultProfileID
+        guard readAPIKey(for: defaultID) == nil,
+              let legacyKey = readLegacyAPIKey() else {
+            return
+        }
+        _ = saveAPIKey(legacyKey, for: defaultID)
     }
 
     func deleteAPIKey() {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service
+            kSecAttrService as String: keychainService(for: ProfileManager.shared.activeProfileID)
         ]
-
         SecItemDelete(query as CFDictionary)
     }
 
