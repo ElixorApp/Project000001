@@ -5,6 +5,10 @@ struct ContentView: View {
     @State private var showingProfileChooser = false
     @State private var newProfileName = ""
     @State private var profileStatus = ""
+    @State private var selectedProfileForAction: UUID?
+    @State private var editingProfileName = ""
+    @State private var showingEditProfile = false
+    @State private var showingDeleteProfileConfirmation = false
     @ObservedObject private var profiles = ProfileManager.shared
 
     private let background = Color(red: 0.025, green: 0.03, blue: 0.045)
@@ -43,6 +47,28 @@ struct ContentView: View {
             profileChooser
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedTab)
+        .alert("Edit profile name", isPresented: $showingEditProfile) {
+            TextField("Profile name", text: $editingProfileName)
+            Button("Save") {
+                if let id = selectedProfileForAction,
+                   !profiles.renameProfile(id, to: editingProfileName) {
+                    profileStatus = "Choose a unique name with 1–24 characters."
+                }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Choose a name up to 24 characters. Names must be unique.")
+        }
+        .alert("Delete this profile?", isPresented: $showingDeleteProfileConfirmation) {
+            Button("Delete", role: .destructive) {
+                if let id = selectedProfileForAction {
+                    _ = profiles.deleteProfile(id)
+                }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This removes the profile and its saved TorBox key from this device. Your other profiles will stay untouched.")
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -168,35 +194,65 @@ struct ContentView: View {
 
                 VStack(alignment: .leading, spacing: 13) {
                     sectionHeading("YOUR PROFILES")
+                    Text("Use the ••• menu on any profile to edit its name or delete it.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(profiles.profiles) { profile in
-                            Button {
-                                profiles.selectProfile(profile.id)
-                                selectedTab = "Home"
-                            } label: {
-                                HStack(spacing: 10) {
-                                    profileAvatar(for: profile.name, size: 42)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(profile.name)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                        Text(profile.id == profiles.activeProfileID ? "Active" : "Profile")
-                                            .font(.system(size: 10))
-                                            .foregroundStyle(profile.id == profiles.activeProfileID ? accent : .secondary)
+                            HStack(spacing: 7) {
+                                Button {
+                                    profiles.selectProfile(profile.id)
+                                    selectedTab = "Home"
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        profileAvatar(for: profile.name, size: 42)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(profile.name)
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(.white)
+                                                .lineLimit(1)
+                                            Text(profile.id == profiles.activeProfileID ? "Active" : "Profile")
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(profile.id == profiles.activeProfileID ? accent : .secondary)
+                                        }
+                                        Spacer(minLength: 0)
                                     }
-                                    Spacer(minLength: 0)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(11)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(surface)
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 14)
-                                        .stroke(profile.id == profiles.activeProfileID ? accent.opacity(0.65) : .clear, lineWidth: 1)
+                                .buttonStyle(.plain)
+
+                                Menu {
+                                    Button {
+                                        selectedProfileForAction = profile.id
+                                        editingProfileName = profile.name
+                                        showingEditProfile = true
+                                    } label: {
+                                        Label("Edit name", systemImage: "pencil")
+                                    }
+                                    Button(role: .destructive) {
+                                        selectedProfileForAction = profile.id
+                                        showingDeleteProfileConfirmation = true
+                                    } label: {
+                                        Label("Delete profile", systemImage: "trash")
+                                    }
+                                    .disabled(profiles.profiles.count <= 1)
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(.white.opacity(0.75))
+                                        .frame(width: 30, height: 42)
+                                        .contentShape(Rectangle())
                                 }
+                                .accessibilityLabel("Manage \(profile.name)")
                             }
-                            .buttonStyle(.plain)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .stroke(profile.id == profiles.activeProfileID ? accent.opacity(0.65) : .clear, lineWidth: 1)
+                            }
                         }
                     }
                     Button {
