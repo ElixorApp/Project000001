@@ -23,7 +23,7 @@ struct ElixorDiscoveryView: View {
     @State private var holidayTitles: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
     @ObservedObject private var myListStore = MyListStore.shared
-    @State private var selectedTitle: TMDBTitle?
+    @State private var selectedTitle: TMDBTitle?\n    @State private var selectedCollection: DiscoveryCollection?
     @State private var isLoading = true
     @State private var errorMessage: String?
 
@@ -93,6 +93,9 @@ struct ElixorDiscoveryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(background)
+        .fullScreenCover(item: $selectedCollection) { collection in
+            DiscoveryCollectionView(title: collection.title, items: collection.items)
+        }
         .task {
             await loadDiscovery()
         }
@@ -370,9 +373,20 @@ struct ElixorDiscoveryView: View {
                                 .padding(.vertical, 13)
                                 .background(.white, in: Capsule())
                         }
-                        Button { toggleMyList(item) } label: {
-                            Label(isInMyList(item) ? "In My List" : "My List",
-                                  systemImage: isInMyList(item) ? "checkmark" : "plus")
+                        Menu {
+                            ForEach(myListStore.lists) { list in
+                                Button {
+                                    if myListStore.contains(item, in: list.id) {
+                                        myListStore.remove(item, from: list.id)
+                                    } else {
+                                        myListStore.add(item, to: list.id)
+                                    }
+                                } label: {
+                                    Label(list.name, systemImage: myListStore.contains(item, in: list.id) ? "checkmark.circle.fill" : "plus.circle")
+                                }
+                            }
+                        } label: {
+                            Label("Add to List", systemImage: "plus")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity)
@@ -433,22 +447,31 @@ struct ElixorDiscoveryView: View {
 
     private func posterRow(title: String, items: [TMDBTitle], ranked: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text(title)
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(.white)
-
                 Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.gray)
+                if !items.isEmpty {
+                    Button {
+                        selectedCollection = DiscoveryCollection(title: title, items: items)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("See All")
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(accent)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
-                    ForEach(Array(items.prefix(ranked ? 10 : items.count).enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(items.prefix(ranked ? 10 : min(items.count, 12)).enumerated()), id: \.element.id) { index, item in
                         posterCard(item, width: 125, rank: ranked ? index + 1 : nil)
                     }
                 }
@@ -839,13 +862,20 @@ struct ElixorTitleDetailView: View {
             .disabled(isPreparingPlayback)
 
             HStack(spacing: 10) {
-                Button {
-                    myListStore.toggle(currentTitle)
+                Menu {
+                    ForEach(myListStore.lists) { list in
+                        Button {
+                            if myListStore.contains(currentTitle, in: list.id) {
+                                myListStore.remove(currentTitle, from: list.id)
+                            } else {
+                                myListStore.add(currentTitle, to: list.id)
+                            }
+                        } label: {
+                            Label(list.name, systemImage: myListStore.contains(currentTitle, in: list.id) ? "checkmark.circle.fill" : "plus.circle")
+                        }
+                    }
                 } label: {
-                    Label(
-                        myListStore.contains(currentTitle) ? "In My List" : "My List",
-                        systemImage: myListStore.contains(currentTitle) ? "checkmark" : "plus"
-                    )
+                    Label("Add to List", systemImage: "plus")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .background(Color.white.opacity(0.10))
@@ -1109,5 +1139,81 @@ struct ElixorTitleDetailView: View {
         }
 
         isLoading = false
+    }
+}
+
+
+private struct DiscoveryCollection: Identifiable {
+    let id = UUID()
+    let title: String
+    let items: [TMDBTitle]
+}
+
+private struct DiscoveryCollectionView: View {
+    let title: String
+    let items: [TMDBTitle]
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedTitle: TMDBTitle?
+    private let columns = [GridItem(.flexible(), spacing: 13), GridItem(.flexible(), spacing: 13), GridItem(.flexible(), spacing: 13)]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                LazyVGrid(columns: columns, alignment: .center, spacing: 19) {
+                    ForEach(items) { item in
+                        Button {
+                            selectedTitle = item
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Group {
+                                    if let url = item.posterURL {
+                                        AsyncImage(url: url) { phase in
+                                            if let image = phase.image { image.resizable().scaledToFill() }
+                                            else { placeholder }
+                                        }
+                                    } else { placeholder }
+                                }
+                                .frame(height: 158)
+                                .frame(maxWidth: .infinity)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 9))
+                                Text(item.displayTitle)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text([item.rating, item.releaseYear].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.gray)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 15)
+                .padding(.bottom, 28)
+            }
+            .background(Color(red: 0.035, green: 0.04, blue: 0.055).ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Done") { dismiss() }
+                        .foregroundStyle(.white)
+                }
+            }
+            .navigationDestination(item: $selectedTitle) { item in
+                ElixorTitleDetailView(title: item)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var placeholder: some View {
+        RoundedRectangle(cornerRadius: 9)
+            .fill(LinearGradient(colors: [Color.white.opacity(0.1), .black],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(Image(systemName: "film").foregroundStyle(.gray))
     }
 }
