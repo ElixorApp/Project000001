@@ -8,6 +8,20 @@ struct ElixorSubtitleStyle: Codable, Equatable {
     var outlineSize: Double = 2
     var delay: Double = 0
     var autoSync: Bool = true
+
+    private enum CodingKeys: String, CodingKey {
+        case fontSize, verticalPosition, textColor, outlineSize, delay, autoSync
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        fontSize = try values.decodeIfPresent(Double.self, forKey: .fontSize) ?? 42
+        verticalPosition = try values.decodeIfPresent(Double.self, forKey: .verticalPosition) ?? 94
+        textColor = try values.decodeIfPresent(String.self, forKey: .textColor) ?? "#FFFFFF"
+        outlineSize = try values.decodeIfPresent(Double.self, forKey: .outlineSize) ?? 2
+        delay = try values.decodeIfPresent(Double.self, forKey: .delay) ?? 0
+        autoSync = try values.decodeIfPresent(Bool.self, forKey: .autoSync) ?? true
+    }
 }
 
 final class SubtitlePreferences: ObservableObject {
