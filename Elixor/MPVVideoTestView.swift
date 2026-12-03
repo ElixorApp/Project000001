@@ -422,12 +422,13 @@ final class MPVVideoController: ObservableObject {
             ("sub-color", style.textColor),
             ("sub-border-color", "#000000"),
             ("sub-border-size", String(format: "%.1f", style.outlineSize)),
-            ("sub-delay", String(format: "%.2f", style.delay))
+            ("sub-delay", String(format: "%.2f", style.delay)),
+            ("sub-fix-timing", style.autoSync ? "yes" : "no")
         ]
         for (name, value) in properties {
             setStringProperty(name, value)
         }
-        log("SUBTITLE SETTINGS APPLIED: size=\(style.fontSize), position=\(style.verticalPosition), color=\(style.textColor), outline=\(style.outlineSize), delay=\(style.delay)s")
+        log("SUBTITLE SETTINGS APPLIED: size=\(style.fontSize), position=\(style.verticalPosition), color=\(style.textColor), outline=\(style.outlineSize), delay=\(style.delay)s, autoSync=\(style.autoSync)")
     }
 
     func selectSubtitle(_ id: Int?) {
