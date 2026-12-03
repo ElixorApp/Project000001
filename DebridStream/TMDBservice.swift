@@ -118,28 +118,38 @@ final class TMDBService {
     // MARK: Secure Token Storage
 
     func saveAccessToken(_ token: String) -> Bool {
-        let cleanedToken = token.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-
+        let cleanedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedToken.isEmpty else { return false }
 
         let data = Data(cleanedToken.utf8)
-
-        let query: [String: Any] = [
+        let identity: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
-            kSecValueData as String: data
+            kSecAttrAccount as String: "read-access-token"
+        ]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
 
-        SecItemDelete(query as CFDictionary)
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        let updateStatus = SecItemUpdate(identity as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecSuccess { return true }
+        guard updateStatus == errSecItemNotFound else { return false }
+
+        var insert = identity
+        attributes.forEach { insert[$0.key] = $0.value }
+        return SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
+    }
+
+    var hasSavedAccessToken: Bool {
+        getAccessToken() != nil
     }
 
     func getAccessToken() -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: "read-access-token",
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
