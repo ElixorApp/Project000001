@@ -126,6 +126,19 @@ struct ElixorPlayerView: View {
                 title: title
             )
         }
+        .sheet(
+            isPresented: $showMPVVideoTest,
+            onDismiss: {
+                mediaPlayer.play()
+                isPlaying = true
+                revealControls()
+            }
+        ) {
+            MPVVideoTestView(
+                url: activeURL,
+                title: title
+            )
+        }
         .preferredColorScheme(.dark)
         .onAppear {
             startPlayback(url, label: activeSourceLabel)
@@ -415,12 +428,24 @@ struct ElixorPlayerView: View {
 
             bottomOption(
                 icon: "waveform.badge.magnifyingglass",
-                title: "MPV Test",
+                title: "MPV Audio",
                 detail: "TrueHD"
             ) {
                 mediaPlayer.pause()
                 isPlaying = false
                 showMPVAudioTest = true
+            }
+
+            Spacer(minLength: 4)
+
+            bottomOption(
+                icon: "play.rectangle",
+                title: "MPV Video",
+                detail: "New engine"
+            ) {
+                mediaPlayer.pause()
+                isPlaying = false
+                showMPVVideoTest = true
             }
         }
         .padding(.top, 4)
