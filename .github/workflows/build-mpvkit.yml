@@ -2,6 +2,10 @@ name: Build Custom MPVKit for iOS
 
 on:
   workflow_dispatch:
+  # Rebuild only when this build pipeline itself changes; ordinary app commits stay fast.
+  push:
+    paths:
+      - ".github/workflows/build-mpvkit.yml"
 
 permissions:
   contents: read
