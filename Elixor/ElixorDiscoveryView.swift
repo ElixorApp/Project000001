@@ -36,13 +36,21 @@ struct ElixorDiscoveryView: View {
                         }
 
                         if selectedHomeFilter == "For You" {
+                            posterRow(title: "TOP 10 MOVIES", items: movies, ranked: true)
+                            posterRow(title: "TOP 10 TV SHOWS", items: shows, ranked: true)
                             posterRow(title: "Trending This Week", items: trending)
                             posterRow(title: "Popular Movies", items: movies)
                             posterRow(title: "Popular Series", items: shows)
                         } else if selectedHomeFilter == "Movies" {
                             posterRow(title: "Popular Movies", items: movies)
+                            posterRow(title: "Top 10 Movies", items: movies, ranked: true)
+                        } else if selectedHomeFilter == "TV Shows" {
+                            posterRow(title: "Popular TV Shows", items: shows)
+                            posterRow(title: "Top 10 TV Shows", items: shows, ranked: true)
+                        } else if selectedHomeFilter == "Anime" {
+                            posterRow(title: "Anime", items: trending.filter { $0.displayTitle.localizedCaseInsensitiveContains("anime") })
                         } else {
-                            posterRow(title: "Popular Series", items: shows)
+                            posterRow(title: "Recently Added", items: trending)
                         }
 
                         if !isLoading, trending.isEmpty && movies.isEmpty && shows.isEmpty {
@@ -68,7 +76,7 @@ struct ElixorDiscoveryView: View {
     private var homeCategoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 9) {
-                ForEach(["For You", "Movies", "Series"], id: \.self) { category in
+                ForEach(["For You", "Movies", "TV Shows", "Anime", "Recently Added"], id: \.self) { category in
                     Button {
                         withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
                             selectedHomeFilter = category
@@ -272,7 +280,7 @@ struct ElixorDiscoveryView: View {
         )
     }
 
-    private func posterRow(title: String, items: [TMDBTitle]) -> some View {
+    private func posterRow(title: String, items: [TMDBTitle], ranked: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(title)
@@ -289,8 +297,8 @@ struct ElixorDiscoveryView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
-                    ForEach(items) { item in
-                        posterCard(item, width: 125)
+                    ForEach(Array(items.prefix(ranked ? 10 : items.count).enumerated()), id: \.element.id) { index, item in
+                        posterCard(item, width: 125, rank: ranked ? index + 1 : nil)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -298,7 +306,7 @@ struct ElixorDiscoveryView: View {
         }
     }
 
-    private func posterCard(_ item: TMDBTitle, width: CGFloat?) -> some View {
+    private func posterCard(_ item: TMDBTitle, width: CGFloat?, rank: Int? = nil) -> some View {
         Button {
             selectedTitle = item
         } label: {
@@ -324,6 +332,20 @@ struct ElixorDiscoveryView: View {
                 )
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(alignment: .bottomLeading) {
+                    if let rank {
+                        Text("\(rank)")
+                            .font(.system(size: 42, weight: .black, design: .rounded))
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.9), radius: 5, x: 1, y: 2)
+                            .padding(.leading, 7)
+                            .padding(.bottom, 1)
+                    }
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(.white.opacity(0.10), lineWidth: 1)
+                }
 
                 Text(item.displayTitle)
                     .font(.system(size: 12, weight: .semibold))
