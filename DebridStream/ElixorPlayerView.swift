@@ -27,6 +27,7 @@ struct ElixorPlayerView: View {
     @State private var showAudioPicker = false
     @State private var showSubtitlePicker = false
     @State private var showMPVAudioTest = false
+    @State private var showMPVVideoTest = false
 
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
