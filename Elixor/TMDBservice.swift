@@ -246,6 +246,58 @@ final class TMDBService {
         return response.results.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }.prefix(10).map { $0 }
     }
 
+    func fetchNowPlayingMovies() async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(path: "/movie/now_playing")
+        return response.results
+    }
+
+    func fetchUpcomingMovies() async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(path: "/movie/upcoming")
+        return response.results
+    }
+
+    func fetchTopRatedMovies() async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(path: "/movie/top_rated")
+        return response.results
+    }
+
+    func fetchAiringTodayTV() async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(path: "/tv/airing_today")
+        return response.results
+    }
+
+    func fetchOnTheAirTV() async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(path: "/tv/on_the_air")
+        return response.results
+    }
+
+    func fetchTopRatedTV() async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(path: "/tv/top_rated")
+        return response.results
+    }
+
+    func fetchHolidayTitles() async throws -> [TMDBTitle] {
+        let searches = ["Christmas", "holiday", "Santa Claus", "winter holiday"]
+        var collected: [TMDBTitle] = []
+        for query in searches {
+            let response: TMDBResponse = try await request(
+                path: "/search/multi",
+                queryItems: [
+                    URLQueryItem(name: "query", value: query),
+                    URLQueryItem(name: "include_adult", value: "false")
+                ]
+            )
+            collected.append(contentsOf: response.results.filter {
+                $0.media_type == "movie" || $0.media_type == "tv"
+            })
+        }
+
+        var seen = Set<String>()
+        return collected
+            .filter { seen.insert("\($0.mediaType)-\($0.id)").inserted }
+            .sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }
+    }
+
     func fetchByGenre(_ genreID: Int, mediaType: String) async throws -> [TMDBTitle] {
         let response: TMDBResponse = try await request(
             path: "/discover/\(mediaType)",

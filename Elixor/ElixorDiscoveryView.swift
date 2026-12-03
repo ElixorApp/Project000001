@@ -14,6 +14,13 @@ struct ElixorDiscoveryView: View {
     @State private var selectedGenre: (name: String, movieID: Int, tvID: Int)?
     @State private var topMovies: [TMDBTitle] = []
     @State private var topShows: [TMDBTitle] = []
+    @State private var nowPlayingMovies: [TMDBTitle] = []
+    @State private var upcomingMovies: [TMDBTitle] = []
+    @State private var topRatedMovies: [TMDBTitle] = []
+    @State private var airingTodayShows: [TMDBTitle] = []
+    @State private var onTheAirShows: [TMDBTitle] = []
+    @State private var topRatedShows: [TMDBTitle] = []
+    @State private var holidayTitles: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
     @State private var myList: [TMDBTitle] = UserDefaults.standard.data(forKey: "com.elixor.my-list.v1").flatMap { try? JSONDecoder().decode([TMDBTitle].self, from: $0) } ?? []
     @State private var selectedTitle: TMDBTitle?
@@ -43,18 +50,28 @@ struct ElixorDiscoveryView: View {
 
                         if selectedHomeFilter == "For You" {
                             posterRow(title: "TOP 10 MOVIES · TMDB POPULARITY", items: topMovies, ranked: true)
-                            posterRow(title: "TOP 10 TV SHOWS · TMDB POPULARITY", items: topShows, ranked: true)
+                            posterRow(title: "TOP 10 SHOWS · TMDB POPULARITY", items: topShows, ranked: true)
                             posterRow(title: "Trending This Week", items: trending)
                             posterRow(title: "Popular Movies", items: movies)
-                            posterRow(title: "Popular Series", items: shows)
+                            posterRow(title: "Popular Shows", items: shows)
+                            posterRow(title: "Now Playing", items: nowPlayingMovies)
+                            posterRow(title: "Airing Today", items: airingTodayShows)
                         } else if selectedHomeFilter == "Movies" {
+                            posterRow(title: "Top 10 Movies · TMDB Popularity", items: topMovies, ranked: true)
                             posterRow(title: "Popular Movies", items: movies)
-                            posterRow(title: "Top 10 Movies", items: movies, ranked: true)
+                            posterRow(title: "Now Playing in Theaters", items: nowPlayingMovies)
+                            posterRow(title: "Coming Soon", items: upcomingMovies)
+                            posterRow(title: "Top Rated Movies", items: topRatedMovies)
+                            posterRow(title: "Trending This Week", items: trending.filter { !$0.isTV })
                         } else if selectedHomeFilter == "Shows" {
-                            posterRow(title: "Top 10 TV Shows · TMDB Popularity", items: topShows, ranked: true)
-                            posterRow(title: "Popular TV Shows", items: shows)
+                            posterRow(title: "Top 10 Shows · TMDB Popularity", items: topShows, ranked: true)
+                            posterRow(title: "Popular Shows", items: shows)
+                            posterRow(title: "Trending Shows", items: trending.filter { $0.isTV })
+                            posterRow(title: "Airing Today", items: airingTodayShows)
+                            posterRow(title: "Currently On Air", items: onTheAirShows)
+                            posterRow(title: "Top Rated Shows", items: topRatedShows)
                         } else if let selectedGenre {
-                            posterRow(title: selectedGenre.name, items: genreResults)
+                            posterRow(title: selectedGenre.name, items: selectedGenre.name == "Holiday" ? holidayTitles : genreResults)
                         }
 
                         if !isLoading, trending.isEmpty && movies.isEmpty && shows.isEmpty {
@@ -79,7 +96,7 @@ struct ElixorDiscoveryView: View {
 
     private var homeCategoryBar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 0) {
+            HStack(spacing: 17) {
                 ForEach(["For You", "Movies", "Shows"], id: \.self) { category in
                     Button {
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
@@ -88,15 +105,15 @@ struct ElixorDiscoveryView: View {
                             isCategoryMenuPresented = false
                         }
                     } label: {
-                        VStack(spacing: 8) {
+                        VStack(spacing: 7) {
                             Text(category)
-                                .font(.system(size: 14, weight: selectedHomeFilter == category ? .bold : .semibold))
+                                .font(.system(size: 13, weight: selectedHomeFilter == category ? .bold : .semibold))
+                                .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(selectedHomeFilter == category ? .white : .white.opacity(0.62))
                             Capsule()
                                 .fill(selectedHomeFilter == category ? accent : .clear)
                                 .frame(height: 3)
                         }
-                        .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.plain)
                 }
@@ -107,13 +124,13 @@ struct ElixorDiscoveryView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Text("Categories")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
+                            .fixedSize(horizontal: true, vertical: false)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .bold))
                             .rotationEffect(.degrees(isCategoryMenuPresented ? 180 : 0))
                     }
                     .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? .white : .white.opacity(0.68))
-                    .padding(.leading, 8)
                     .padding(.bottom, 10)
                 }
                 .buttonStyle(.plain)
@@ -148,11 +165,40 @@ struct ElixorDiscoveryView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(14)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.09), lineWidth: 1))
+                .padding(15)
+                .background {
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(.ultraThinMaterial)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 20)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.10), Color.white.opacity(0.025)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                        }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 20)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.22), Color.white.opacity(0.045)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 1
+                                )
+                        }
+                        .shadow(color: .black.opacity(0.42), radius: 22, x: 0, y: 12)
+                }
                 .padding(.horizontal, 20)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(
+                    .asymmetric(
+                        insertion: .scale(scale: 0.94, anchor: .top).combined(with: .opacity),
+                        removal: .scale(scale: 0.98, anchor: .top).combined(with: .opacity)
+                    )
+                )
             }
         }
     }
@@ -165,7 +211,8 @@ struct ElixorDiscoveryView: View {
             ("Drama", 18, 18), ("Family", 10751, 10751),
             ("Fantasy", 14, 10765), ("Horror", 27, 0),
             ("Mystery", 9648, 9648), ("Romance", 10749, 0),
-            ("Science Fiction", 878, 10765), ("Thriller", 53, 0)
+            ("Science Fiction", 878, 10765), ("Thriller", 53, 0),
+            ("Holiday", -1, -1)
         ]
     }
 
@@ -351,6 +398,11 @@ struct ElixorDiscoveryView: View {
     @MainActor
     private func loadGenre(_ genre: (name: String, movieID: Int, tvID: Int)) async {
         do {
+            if genre.name == "Holiday" {
+                holidayTitles = try await TMDBService.shared.fetchHolidayTitles()
+                return
+            }
+
             let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
             let genreID = mediaType == "tv" ? genre.tvID : genre.movieID
             guard genreID > 0 else {
@@ -490,9 +542,19 @@ struct ElixorDiscoveryView: View {
             async let showsTask = TMDBService.shared.fetchPopularTV()
             async let topMoviesTask = TMDBService.shared.fetchTopMovies()
             async let topShowsTask = TMDBService.shared.fetchTopTV()
+            async let nowPlayingTask = TMDBService.shared.fetchNowPlayingMovies()
+            async let upcomingTask = TMDBService.shared.fetchUpcomingMovies()
+            async let topRatedMoviesTask = TMDBService.shared.fetchTopRatedMovies()
+            async let airingTodayTask = TMDBService.shared.fetchAiringTodayTV()
+            async let onTheAirTask = TMDBService.shared.fetchOnTheAirTV()
+            async let topRatedShowsTask = TMDBService.shared.fetchTopRatedTV()
 
-            let (newTrending, newMovies, newShows, newTopMovies, newTopShows) = try await (
-                trendingTask, moviesTask, showsTask, topMoviesTask, topShowsTask
+            let (newTrending, newMovies, newShows, newTopMovies, newTopShows,
+                 newNowPlaying, newUpcoming, newTopRatedMovies, newAiringToday,
+                 newOnTheAir, newTopRatedShows) = try await (
+                trendingTask, moviesTask, showsTask, topMoviesTask, topShowsTask,
+                nowPlayingTask, upcomingTask, topRatedMoviesTask, airingTodayTask,
+                onTheAirTask, topRatedShowsTask
             )
 
             trending = newTrending
@@ -500,6 +562,12 @@ struct ElixorDiscoveryView: View {
             shows = newShows
             topMovies = newTopMovies
             topShows = newTopShows
+            nowPlayingMovies = newNowPlaying
+            upcomingMovies = newUpcoming
+            topRatedMovies = newTopRatedMovies
+            airingTodayShows = newAiringToday
+            onTheAirShows = newOnTheAir
+            topRatedShows = newTopRatedShows
         } catch {
             errorMessage = error.localizedDescription
         }
