@@ -6,6 +6,21 @@ import UIKit
 import Libmpv
 import Darwin
 
+// Direct FFmpeg C entry points. These calls both probe and explicitly reference
+// the FFmpeg libraries shipped in the custom MPVKit package.
+@_silgen_name("avcodec_version")
+private func elixorAVCodecVersion() -> UInt32
+
+@_silgen_name("avformat_version")
+private func elixorAVFormatVersion() -> UInt32
+
+@_silgen_name("avcodec_find_decoder_by_name")
+private func elixorAVCodecFindDecoderByName(_ name: UnsafePointer<CChar>) -> UnsafeRawPointer?
+
+@_silgen_name("avio_find_protocol_name")
+private func elixorAVIOFindProtocolName(_ url: UnsafePointer<CChar>) -> UnsafePointer<CChar>?
+
+
 private struct MPVAudioTrack: Identifiable, Equatable {
     let id: Int
     let title: String
@@ -119,6 +134,7 @@ private final class MPVAudioTestController: ObservableObject {
         }
 
         log("MPV initialization successful.")
+        logLinkedFFmpegCapabilities()
         logBuildCapabilities(context)
         observeProperties(context)
 
@@ -152,6 +168,23 @@ private final class MPVAudioTestController: ObservableObject {
         isReady = true
         status = "MPV accepted the stream. Waiting for file-loaded event..."
         log("Load command accepted: \(errorDescription(loadResult))")
+    }
+
+    private func logLinkedFFmpegCapabilities() {
+        let codecVersion = elixorAVCodecVersion()
+        let formatVersion = elixorAVFormatVersion()
+        let trueHDAvailable = "truehd".withCString {
+            elixorAVCodecFindDecoderByName($0) != nil
+        }
+        let httpsProtocol = "https://example.com/".withCString {
+            elixorAVIOFindProtocolName($0)
+        }.map { String(cString: $0) } ?? "unavailable"
+
+        log(
+            "LINKED FFMPEG RUNTIME: libavcodec=\(codecVersion >> 16).\((codecVersion >> 8) & 0xff).\(codecVersion & 0xff) | " +
+            "libavformat=\(formatVersion >> 16).\((formatVersion >> 8) & 0xff).\(formatVersion & 0xff)"
+        )
+        log("LINKED FFMPEG FEATURE CHECK: HTTPS=\(httpsProtocol) | TrueHD decoder=\(trueHDAvailable)")
     }
 
     private func logBuildCapabilities(_ context: OpaquePointer) {
