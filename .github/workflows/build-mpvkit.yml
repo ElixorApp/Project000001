@@ -49,8 +49,19 @@ jobs:
           old = '["compile", "--clean"]'
           if old not in s:
               raise SystemExit("Could not find upstream Meson clean-build command; refusing an unverified build.")
-          p.write_text(s.replace(old, '["compile"]'))
-          print("MPV incremental compilation enabled.")
+          s = s.replace(old, '["compile"]')
+
+          setup_old = '["setup", buildURL.path, "--cross-file=\\(crossFile.path)"]'
+          setup_new = """
+          (FileManager.default.fileExists(atPath: (buildURL + "build.ninja").path)
+              ? ["setup", "--reconfigure", buildURL.path, "--cross-file=\\(crossFile.path)"]
+              : ["setup", buildURL.path, "--cross-file=\\(crossFile.path)"])
+          """
+          if setup_old not in s:
+              raise SystemExit("Could not locate Meson setup command for safe cached reconfiguration.")
+          s = s.replace(setup_old, setup_new.strip())
+          p.write_text(s)
+          print("MPV incremental compilation and cached Meson reconfiguration enabled.")
           PY
 
       - name: Build MPVKit for iOS
@@ -127,6 +138,21 @@ jobs:
           fi
           echo "PASS: TrueHD configuration found in $TRUEHD_CONFIG"
           echo "PASS: HTTPS configuration found in $HTTPS_CONFIG"
+
+          echo "===== Verify final FFmpeg archive symbols ====="
+          AVFORMAT_LIB="dist/FFmpeg/ios/Libavformat.framework/Libavformat"
+          AVCODEC_LIB="dist/FFmpeg/ios/Libavcodec.framework/Libavcodec"
+          test -f "$AVFORMAT_LIB"
+          test -f "$AVCODEC_LIB"
+          nm -gU "$AVFORMAT_LIB" | grep -q 'ff_https_protocol' || {
+            echo "ERROR: HTTPS protocol symbol is missing from the final iOS Libavformat archive."
+            exit 1
+          }
+          nm -gU "$AVCODEC_LIB" | grep -q 'ff_truehd_decoder' || {
+            echo "ERROR: TrueHD decoder symbol is missing from the final iOS Libavcodec archive."
+            exit 1
+          }
+          echo "PASS: HTTPS and TrueHD symbols are present in the final iOS FFmpeg archives."
 
           echo "===== Locate every generated XCFramework ====="
           find dist -type d -name "*.xcframework" -print
