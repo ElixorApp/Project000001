@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - ".github/workflows/build-mpvkit.yml"
   workflow_run:
     workflows:
       - Build Custom MPVKit for iOS
