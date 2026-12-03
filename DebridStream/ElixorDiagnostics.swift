@@ -11,9 +11,13 @@ final class ElixorDiagnostics: ObservableObject {
     private let maximumEntries = 700
 
     private init() {
-        entries = UserDefaults.standard.stringArray(
+        let storedEntries = UserDefaults.standard.stringArray(
             forKey: storageKey
         ) ?? []
+        entries = storedEntries.map(Self.redactSecrets)
+        if entries != storedEntries {
+            UserDefaults.standard.set(entries, forKey: storageKey)
+        }
     }
 
     var exportText: String {
@@ -28,7 +32,7 @@ final class ElixorDiagnostics: ObservableObject {
 
     func log(_ message: String) {
         let timestamp = ISO8601DateFormatter().string(from: Date())
-        let entry = "[\(timestamp)] \(message)"
+        let entry = "[\(timestamp)] \(Self.redactSecrets(message))"
 
         DispatchQueue.main.async {
             self.entries.append(entry)
@@ -42,6 +46,21 @@ final class ElixorDiagnostics: ObservableObject {
             UserDefaults.standard.set(
                 self.entries,
                 forKey: self.storageKey
+            )
+        }
+    }
+
+    private static func redactSecrets(_ message: String) -> String {
+        let patterns = [
+            #"(?i)([?&](?:token|api[_-]?key|apikey|access[_-]?token)=)[^&#\\s]+"#,
+            #"(?i)(authorization:\\s*bearer\\s+)[A-Za-z0-9._~+/-]+=*"#
+        ]
+
+        return patterns.reduce(message) { value, pattern in
+            value.replacingOccurrences(
+                of: pattern,
+                with: "$1[REDACTED]",
+                options: .regularExpression
             )
         }
     }
