@@ -134,6 +134,19 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Verify final app links the custom FFmpeg runtime APIs
+        run: |
+          set -euo pipefail
+          APP_BINARY="build/Build/Products/Release-iphoneos/DebridStream.app/DebridStream"
+          test -f "$APP_BINARY"
+          nm -gU "$APP_BINARY" > /tmp/elixor-final-app-symbols.txt
+          for symbol in avcodec_version avformat_version avcodec_find_decoder_by_name avio_find_protocol_name; do
+            if ! grep -q "$symbol" /tmp/elixor-final-app-symbols.txt; then
+              echo "ERROR: Final app executable is missing linked FFmpeg API: $symbol"
+              exit 1
+            fi
+            echo "PASS: Final app contains $symbol"
+          done
       - name: Package unsigned IPA
         run: |
           mkdir Payload
