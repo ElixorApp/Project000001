@@ -18,6 +18,7 @@ struct TorBoxSettingsView: View {
     @State private var isAddingAddon = false
 
     @ObservedObject private var profiles = ProfileManager.shared
+    @ObservedObject private var subtitlePreferences = SubtitlePreferences.shared
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
 
     @State private var selectedSettingsSection: String?
@@ -74,6 +75,13 @@ struct TorBoxSettingsView: View {
                 ) { selectedSettingsSection = "Stream Sources" }
 
                 settingsCategory(
+                    "Subtitles",
+                    subtitle: "Appearance, position, and synchronization",
+                    detail: "Default delay: \(String(format: "%+.1f", subtitlePreferences.style.delay))s",
+                    icon: "captions.bubble"
+                ) { selectedSettingsSection = "Subtitles" }
+
+                settingsCategory(
                     "Playback & diagnostics",
                     subtitle: "Player information and troubleshooting tools",
                     detail: "MPV playback",
@@ -115,6 +123,8 @@ struct TorBoxSettingsView: View {
                     tmdbSection
                 } else if section == "Stream Sources" {
                     streamSourcesSection
+                } else if section == "Subtitles" {
+                    SubtitleSettingsPanel(style: $subtitlePreferences.style)
                 } else if section == "Playback" {
                     PlaybackDiagnosticsView()
                 } else {
