@@ -114,6 +114,7 @@ struct ElixorPlayerView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 16, weight: .bold)).lineLimit(1)
                     Text(activeSourceLabel).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                    Text(controller.status).font(.system(size: 9)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                 }
                 Spacer()
                 Text("MPV").font(.system(size: 10, weight: .bold))
