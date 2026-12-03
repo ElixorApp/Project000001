@@ -20,44 +20,15 @@ struct TorBoxSettingsView: View {
     @ObservedObject private var profiles = ProfileManager.shared
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
 
+    @State private var selectedSettingsSection: String?
+
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 30) {
-
-                // MARK: - Connections
-
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("Connections")
-                        .font(.system(size: 28, weight: .bold))
-
-                    Text("Manage your streaming and discovery services.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-
-                    torBoxSection
-
-                    Divider().overlay(.white.opacity(0.12))
-
-                    tmdbSection
-                }
-
-                Divider().overlay(.white.opacity(0.12))
-
-                // MARK: - Stream Sources
-
-                streamSourcesSection
-
-                Divider().overlay(.white.opacity(0.12))
-
-                // MARK: - Playback Diagnostics
-
-                PlaybackDiagnosticsView()
-
-                Divider().overlay(.white.opacity(0.12))
-
-                aboutSection
+        Group {
+            if let section = selectedSettingsSection {
+                settingsDetail(for: section)
+            } else {
+                settingsHome
             }
-            .padding(22)
         }
         .onAppear {
             addons = StreamProviderService.shared.getAddons()
@@ -74,6 +45,126 @@ struct TorBoxSettingsView: View {
                 : "No TorBox key saved for this profile"
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var settingsHome: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Settings")
+                        .font(.system(size: 29, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("Control how Elixor connects, plays, and feels.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+
+                settingsCategory(
+                    "Connections",
+                    subtitle: "TorBox and movie discovery services",
+                    detail: hasSavedAPIKey ? "TorBox key saved" : "Connect a provider",
+                    icon: "link"
+                ) { selectedSettingsSection = "Connections" }
+
+                settingsCategory(
+                    "Stream sources",
+                    subtitle: "Add and manage external JSON sources",
+                    detail: "\(addons.filter { $0.isEnabled }.count) enabled",
+                    icon: "play.rectangle.on.rectangle"
+                ) { selectedSettingsSection = "Stream Sources" }
+
+                settingsCategory(
+                    "Playback & diagnostics",
+                    subtitle: "Player information and troubleshooting tools",
+                    detail: "MPV playback",
+                    icon: "waveform"
+                ) { selectedSettingsSection = "Playback" }
+
+                settingsCategory(
+                    "About Elixor",
+                    subtitle: "App information and acknowledgements",
+                    detail: "Version and credits",
+                    icon: "sparkles"
+                ) { selectedSettingsSection = "About" }
+            }
+            .padding(22)
+        }
+    }
+
+    private func settingsDetail(for section: String) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 22) {
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        selectedSettingsSection = nil
+                    }
+                } label: {
+                    Label("All settings", systemImage: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+
+                Text(section == "Playback" ? "Playback & diagnostics" : section)
+                    .font(.system(size: 25, weight: .bold))
+                    .foregroundStyle(.white)
+
+                if section == "Connections" {
+                    torBoxSection
+                    Divider().overlay(.white.opacity(0.12))
+                    tmdbSection
+                } else if section == "Stream Sources" {
+                    streamSourcesSection
+                } else if section == "Playback" {
+                    PlaybackDiagnosticsView()
+                } else {
+                    aboutSection
+                }
+            }
+            .padding(22)
+        }
+    }
+
+    private func settingsCategory(
+        _ title: String,
+        subtitle: String,
+        detail: String,
+        icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 44, height: 44)
+                    .background(accent.opacity(0.13))
+                    .clipShape(RoundedRectangle(cornerRadius: 13))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Text(detail)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(accent)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.045))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - TorBox
