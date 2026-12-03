@@ -73,14 +73,19 @@ jobs:
               raise SystemExit("Could not locate FFmpeg --enable-protocols entry in main.swift.")
           if '"--enable-protocol=https",' not in fs:
               fs = fs.replace(protocol_flag, protocol_flag + '\n        "--enable-protocol=https",', 1)
+          if '"--enable-protocol=tls",' not in fs:
+              fs = fs.replace(protocol_flag, protocol_flag + '\n        "--enable-protocol=tls",', 1)
+          if '"--enable-gnutls",' not in fs:
+              fs = fs.replace(protocol_flag, protocol_flag + '\n        "--enable-gnutls",', 1)
           if '"--enable-decoder=truehd"' not in fs:
               raise SystemExit("TrueHD decoder is not explicitly enabled in FFmpeg configuration.")
-          if '"--enable-protocol=https",' not in fs:
-              raise SystemExit("HTTPS protocol was not successfully enabled.")
+          for required_flag in ['"--enable-protocol=https",', '"--enable-protocol=tls",', '"--enable-gnutls",']:
+              if required_flag not in fs:
+                  raise SystemExit("Missing required FFmpeg TLS flag: " + required_flag)
           ffmpeg.write_text(fs)
 
           print("PASS: incremental Meson compilation patch applied.")
-          print("PASS: FFmpeg HTTPS protocol and TrueHD decoder explicitly enabled.")
+          print("PASS: FFmpeg HTTPS, TLS, GnuTLS and TrueHD options explicitly enabled.")
           PY
 
       - name: Build MPVKit for iOS
@@ -151,12 +156,25 @@ jobs:
             echo "ERROR: TrueHD decoder is not present in generated ARM64 FFmpeg configuration."
             exit 1
           fi
+          TLS_CONFIG=$(grep -R -l -E 'CONFIG_TLS_PROTOCOL(=yes| 1)' dist/FFmpeg/ios/thin/arm64 dist/FFmpeg/ios/scratch/arm64 2>/dev/null | head -1 || true)
+          GNUTLS_CONFIG=$(grep -R -l -E 'CONFIG_GNUTLS(=yes| 1)' dist/FFmpeg/ios/thin/arm64 dist/FFmpeg/ios/scratch/arm64 2>/dev/null | head -1 || true)
+
           if [ -z "$HTTPS_CONFIG" ]; then
             echo "ERROR: HTTPS protocol is not present in generated ARM64 FFmpeg configuration."
             exit 1
           fi
+          if [ -z "$TLS_CONFIG" ]; then
+            echo "ERROR: TLS protocol is not present in generated ARM64 FFmpeg configuration."
+            exit 1
+          fi
+          if [ -z "$GNUTLS_CONFIG" ]; then
+            echo "ERROR: GnuTLS backend is not present in generated ARM64 FFmpeg configuration."
+            exit 1
+          fi
           echo "PASS: TrueHD configuration found in $TRUEHD_CONFIG"
           echo "PASS: HTTPS configuration found in $HTTPS_CONFIG"
+          echo "PASS: TLS configuration found in $TLS_CONFIG"
+          echo "PASS: GnuTLS backend configuration found in $GNUTLS_CONFIG"
 
           echo "===== Verify final FFmpeg archive symbols ====="
           AVFORMAT_LIB="dist/FFmpeg/ios/Libavformat.framework/Libavformat"
@@ -167,11 +185,15 @@ jobs:
             echo "ERROR: HTTPS protocol symbol is missing from the final iOS Libavformat archive."
             exit 1
           }
+          nm -gU "$AVFORMAT_LIB" | grep -q 'ff_tls_protocol' || {
+            echo "ERROR: TLS protocol symbol is missing from the final iOS Libavformat archive."
+            exit 1
+          }
           nm -gU "$AVCODEC_LIB" | grep -q 'ff_truehd_decoder' || {
             echo "ERROR: TrueHD decoder symbol is missing from the final iOS Libavcodec archive."
             exit 1
           }
-          echo "PASS: HTTPS and TrueHD symbols are present in the final iOS FFmpeg archives."
+          echo "PASS: HTTPS/TLS and TrueHD symbols are present in the final iOS FFmpeg archives."
 
           echo "===== Locate every generated XCFramework ====="
           find dist -type d -name "*.xcframework" -print
