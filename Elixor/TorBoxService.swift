@@ -132,9 +132,14 @@ final class TorBoxService {
     }
 
     func deleteAPIKey() {
+        deleteAPIKey(for: ProfileManager.shared.activeProfileID)
+    }
+
+    /// Removes only the credential belonging to the deleted profile.
+    func deleteAPIKey(for profileID: UUID) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService(for: ProfileManager.shared.activeProfileID)
+            kSecAttrService as String: keychainService(for: profileID)
         ]
         SecItemDelete(query as CFDictionary)
     }
