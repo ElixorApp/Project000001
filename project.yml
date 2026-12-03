@@ -25,9 +25,11 @@ targets:
     sources:
       - path: DebridStream
     dependencies:
-      - package: VLCKit
+      # Link MPVKit and its custom FFmpeg archives before VLCKit so VLC's
+      # bundled FFmpeg symbols cannot satisfy MPV's FFmpeg references first.
       - package: MPVKit
         product: MPVKit
+      - package: VLCKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.debridstream.ios
