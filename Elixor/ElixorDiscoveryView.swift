@@ -23,7 +23,8 @@ struct ElixorDiscoveryView: View {
     @State private var holidayTitles: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
     @ObservedObject private var myListStore = MyListStore.shared
-    @State private var selectedTitle: TMDBTitle?\n    @State private var selectedCollection: DiscoveryCollection?
+    @State private var selectedTitle: TMDBTitle?
+    @State private var selectedCollection: DiscoveryCollection?
     @State private var isLoading = true
     @State private var errorMessage: String?
 
