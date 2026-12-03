@@ -14,7 +14,6 @@ struct ElixorPlayerView: View {
     @State private var showSources = false
     @State private var showAudio = false
     @State private var showSubtitles = false
-    @State private var showSubtitleSettings = false
     @State private var subtitleStyle = SubtitlePreferences.shared.style
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
@@ -75,39 +74,56 @@ struct ElixorPlayerView: View {
             if audioTracks.isEmpty { Button("No audio tracks reported") {} }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog("Subtitles", isPresented: $showSubtitles, titleVisibility: .visible) {
-            Button("Off") {
-                controller.selectSubtitle(nil)
-                revealControls()
-            }
-            ForEach(subtitleTracks) { track in
-                Button("\(track.name)\(track.selected ? " ✓" : "")") {
-                    controller.selectSubtitle(track.id)
-                    revealControls()
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .sheet(isPresented: $showSubtitleSettings) {
+        .sheet(isPresented: $showSubtitles) {
             NavigationStack {
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        Text("Adjust subtitles for this movie or episode. These changes won't overwrite your global defaults.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        SubtitleSettingsPanel(
-                            style: $subtitleStyle,
-                            onChange: { controller.applySubtitleSettings($0) }
-                        )
+                    VStack(alignment: .leading, spacing: 22) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Subtitles")
+                                .font(.system(size: 23, weight: .bold))
+                            Text("Choose the subtitle track for this playback.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                            VStack(spacing: 0) {
+                                subtitleTrackRow(title: "Off", detail: "Disable subtitles", selected: !subtitleTracks.contains(where: { $0.selected })) {
+                                    controller.selectSubtitle(nil)
+                                }
+                                ForEach(subtitleTracks) { track in
+                                    Divider().overlay(.white.opacity(0.08))
+                                    subtitleTrackRow(title: track.name, detail: track.detail, selected: track.selected) {
+                                        controller.selectSubtitle(track.id)
+                                    }
+                                }
+                                if subtitleTracks.isEmpty {
+                                    Text("No subtitle tracks were found in this video.")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(14)
+                                }
+                            }
+                            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Subtitle options")
+                                .font(.system(size: 18, weight: .bold))
+                            Text("Changes apply immediately to the current movie or episode.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                            SubtitleSettingsPanel(
+                                style: $subtitleStyle,
+                                onChange: { controller.applySubtitleSettings($0) }
+                            )
+                        }
                     }
                     .padding(18)
                 }
                 .background(Color.black.ignoresSafeArea())
-                .navigationTitle("Subtitle Settings")
+                .navigationTitle("Subtitles")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { showSubtitleSettings = false }
+                        Button("Done") { showSubtitles = false }
                             .foregroundStyle(.blue)
                     }
                 }
@@ -224,13 +240,8 @@ struct ElixorPlayerView: View {
                         showAudio = true
                     }
                     Spacer(minLength: 2)
-                    option("captions.bubble", "Subtitles", "\(subtitleTracks.count) tracks") {
+                    option("captions.bubble", "Subtitles", subtitleTracks.first(where: { $0.selected })?.name ?? "Off") {
                         showSubtitles = true
-                    }
-                    Spacer(minLength: 2)
-                    option("textformat", "Subtitle Style", "Adjust") {
-                        subtitleStyle = SubtitlePreferences.shared.style
-                        showSubtitleSettings = true
                     }
                 }
             }
@@ -252,6 +263,31 @@ struct ElixorPlayerView: View {
             .opacity(controlsVisible ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.22), value: controlsVisible)
+    }
+
+    private func subtitleTrackRow(title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            revealControls()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    if !detail.isEmpty {
+                        Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.blue)
+                }
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func option(_ icon: String, _ label: String, _ detail: String, action: @escaping () -> Void) -> some View {
