@@ -16,6 +16,8 @@ struct TorBoxSettingsView: View {
     @State private var addons: [StreamAddon] = []
     @State private var addonStatus = ""
     @State private var isAddingAddon = false
+
+    @ObservedObject private var profiles = ProfileManager.shared
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
 
     var body: some View {
@@ -63,6 +65,13 @@ struct TorBoxSettingsView: View {
             hasSavedTMDBToken = TMDBService.shared.hasSavedAccessToken
             if hasSavedAPIKey { connectionStatus = "Key saved securely on this device" }
             if hasSavedTMDBToken { tmdbStatus = "Token saved securely on this device" }
+        }
+        .onChange(of: profiles.activeProfileID) { _ in
+            apiKey = ""
+            hasSavedAPIKey = TorBoxService.shared.hasSavedAPIKey
+            connectionStatus = hasSavedAPIKey
+                ? "Key saved securely for this profile"
+                : "No TorBox key saved for this profile"
         }
         .preferredColorScheme(.dark)
     }
