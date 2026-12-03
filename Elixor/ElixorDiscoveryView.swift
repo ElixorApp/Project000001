@@ -22,7 +22,7 @@ struct ElixorDiscoveryView: View {
     @State private var topRatedShows: [TMDBTitle] = []
     @State private var holidayTitles: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
-    @State private var myList: [TMDBTitle] = UserDefaults.standard.data(forKey: "com.elixor.my-list.v1").flatMap { try? JSONDecoder().decode([TMDBTitle].self, from: $0) } ?? []
+    @ObservedObject private var myListStore = MyListStore.shared
     @State private var selectedTitle: TMDBTitle?
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -393,18 +393,11 @@ struct ElixorDiscoveryView: View {
     }
 
     private func isInMyList(_ item: TMDBTitle) -> Bool {
-        myList.contains { $0.id == item.id && $0.mediaType == item.mediaType }
+        myListStore.contains(item)
     }
 
     private func toggleMyList(_ item: TMDBTitle) {
-        if isInMyList(item) {
-            myList.removeAll { $0.id == item.id && $0.mediaType == item.mediaType }
-        } else {
-            myList.append(item)
-        }
-        if let data = try? JSONEncoder().encode(myList) {
-            UserDefaults.standard.set(data, forKey: "com.elixor.my-list.v1")
-        }
+        myListStore.toggle(item)
     }
 
     @MainActor
@@ -608,6 +601,7 @@ struct ElixorTitleDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var currentTitle: TMDBTitle
+    @ObservedObject private var myListStore = MyListStore.shared
     @State private var details: TMDBTitleDetails?
     @State private var cast: [TMDBCastMember] = []
     @State private var recommendations: [TMDBTitle] = []
@@ -846,9 +840,12 @@ struct ElixorTitleDetailView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    // My List functionality will be connected next.
+                    myListStore.toggle(currentTitle)
                 } label: {
-                    Label("My List", systemImage: "plus")
+                    Label(
+                        myListStore.contains(currentTitle) ? "In My List" : "My List",
+                        systemImage: myListStore.contains(currentTitle) ? "checkmark" : "plus"
+                    )
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .background(Color.white.opacity(0.10))

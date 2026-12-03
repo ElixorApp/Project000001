@@ -27,7 +27,7 @@ struct ContentView: View {
                     case "Settings":
                         settingsScreen
                     case "Library":
-                        TorBoxLibraryView()
+                        MyListView()
                     case "Profile":
                         profileHub
                     case "Search":
