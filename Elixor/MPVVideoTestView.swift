@@ -93,6 +93,7 @@ final class MPVVideoController: ObservableObject {
     private let eventQueue = DispatchQueue(label: "com.elixor.mpv.video.events", qos: .userInitiated)
     private var isStopping = false
     private var lastAudioPreferenceSignature = ""
+    private var videoFitMode = false
 
     func start(url: URL, layer: CAMetalLayer) {
         guard mpv == nil else { return }
