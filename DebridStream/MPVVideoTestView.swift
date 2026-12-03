@@ -228,7 +228,7 @@ private final class MPVVideoController: ObservableObject {
         guard let mpv else { return }
         let next = !paused
         let value: Int32 = next ? 1 : 0
-        _ = mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, UnsafeMutableRawPointer(mutating: [value]))
+        _ = mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &value)
         paused = next
     }
 
