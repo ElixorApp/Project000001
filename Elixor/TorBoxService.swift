@@ -5,6 +5,7 @@ import Security
 final class TorBoxService {
     static let shared = TorBoxService()
 
+    // Legacy Keychain namespace retained for existing installs; migrate before ever changing this value.
     private let service = "com.debridstream.torbox"
     private let baseURL = "https://api.torbox.app/v1/api"
 
