@@ -58,12 +58,23 @@ jobs:
           echo "PASS: TrueHD configuration found in $TRUEHD_CONFIG"
           echo "PASS: HTTPS configuration found in $HTTPS_CONFIG"
 
+          echo "===== Locate every generated XCFramework ====="
+          find dist -type d -name "*.xcframework" -print
+
+          for framework in Libmpv Libavcodec Libavdevice Libavformat Libavfilter Libavutil Libswresample Libswscale; do
+            if ! find dist -type d -name "${framework}.xcframework" -print -quit | grep -q .; then
+              echo "ERROR: Expected custom framework ${framework}.xcframework was not generated."
+              exit 1
+            fi
+          done
+          echo "PASS: All eight custom MPVKit/FFmpeg XCFrameworks were generated."
+
       - name: Upload custom MPVKit frameworks and logs
         uses: actions/upload-artifact@v4
         with:
           name: Elixor-Custom-MPVKit-iOS
           path: |
-            MPVKit/dist/release/xcframework/**
+            MPVKit/dist/**/release/xcframework/**
             MPVKit/dist/FFmpeg/ios/thin/arm64/include/**
             mpvkit-build.log
           if-no-files-found: error
