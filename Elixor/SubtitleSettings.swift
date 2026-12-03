@@ -9,6 +9,22 @@ struct ElixorSubtitleStyle: Codable, Equatable {
     var delay: Double = 0
     var autoSync: Bool = true
 
+    init(
+        fontSize: Double = 42,
+        verticalPosition: Double = 94,
+        textColor: String = "#FFFFFF",
+        outlineSize: Double = 2,
+        delay: Double = 0,
+        autoSync: Bool = true
+    ) {
+        self.fontSize = fontSize
+        self.verticalPosition = verticalPosition
+        self.textColor = textColor
+        self.outlineSize = outlineSize
+        self.delay = delay
+        self.autoSync = autoSync
+    }
+
     private enum CodingKeys: String, CodingKey {
         case fontSize, verticalPosition, textColor, outlineSize, delay, autoSync
     }
