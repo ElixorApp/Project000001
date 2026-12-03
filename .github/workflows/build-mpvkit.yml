@@ -61,15 +61,26 @@ jobs:
           if setup_old not in s:
               raise SystemExit("Could not locate Meson setup command for safe cached reconfiguration.")
           s = s.replace(setup_old, setup_new.strip())
-          # Request HTTPS explicitly in FFmpeg as well as enabling the
-          # protocol set. Fail rather than silently ship without TLS support.
-          protocol_flag = '"--enable-protocols",'
-          if protocol_flag not in s:
-              raise SystemExit("Could not locate FFmpeg protocol configuration.")
-          s = s.replace(protocol_flag, protocol_flag + '\n        "--enable-protocol=https",', 1)
-
           p.write_text(s)
-          print("MPV incremental compilation, cached Meson reconfiguration, and explicit HTTPS enabled.")
+
+          # FFmpeg's configure arguments live in main.swift, not base.swift.
+          # Patch the actual BuildFFMPEG configuration array and verify both
+          # requested features are present before starting the expensive build.
+          ffmpeg = Path("Sources/BuildScripts/XCFrameworkBuild/main.swift")
+          fs = ffmpeg.read_text()
+          protocol_flag = '        "--enable-protocols",'
+          if protocol_flag not in fs:
+              raise SystemExit("Could not locate FFmpeg --enable-protocols entry in main.swift.")
+          if '"--enable-protocol=https",' not in fs:
+              fs = fs.replace(protocol_flag, protocol_flag + '\n        "--enable-protocol=https",', 1)
+          if '"--enable-decoder=truehd"' not in fs:
+              raise SystemExit("TrueHD decoder is not explicitly enabled in FFmpeg configuration.")
+          if '"--enable-protocol=https",' not in fs:
+              raise SystemExit("HTTPS protocol was not successfully enabled.")
+          ffmpeg.write_text(fs)
+
+          print("PASS: incremental Meson compilation patch applied.")
+          print("PASS: FFmpeg HTTPS protocol and TrueHD decoder explicitly enabled.")
           PY
 
       - name: Build MPVKit for iOS
