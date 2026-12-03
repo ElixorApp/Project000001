@@ -75,6 +75,7 @@ jobs:
           ffmpeg = Path("Sources/BuildScripts/XCFrameworkBuild/main.swift")
           fs = ffmpeg.read_text()
 
+          # EDR output target correction for iOS.
           # Tell libplacebo that the iOS EDR CAMetalLayer is an extended-linear
           # sRGB output target. Without this, MoltenVK returns an unknown target
           # colorspace for the iPhone's ExtendedLinearSRGB layer.
