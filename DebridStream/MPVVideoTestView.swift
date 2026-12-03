@@ -22,7 +22,7 @@ private func elixorAVCodecFindDecoderByName(_ name: UnsafePointer<CChar>) -> Uns
 private func elixorAVIOFindProtocolName(_ url: UnsafePointer<CChar>) -> UnsafePointer<CChar>?
 
 
-private struct MPVVideoTrack: Identifiable, Equatable {
+struct MPVVideoTrack: Identifiable, Equatable {
     let id: Int
     let type: String
     let title: String
@@ -41,7 +41,7 @@ private struct MPVVideoTrack: Identifiable, Equatable {
     }
 }
 
-private final class MPVVideoController: ObservableObject {
+final class MPVVideoController: ObservableObject {
     @Published var status = "Preparing MPV video engine..."
     @Published var error: String?
     @Published var position: Double = 0
@@ -285,6 +285,19 @@ private final class MPVVideoController: ObservableObject {
         }
     }
 
+    func load(url: URL) {
+        guard mpv != nil else { return }
+        error = nil
+        status = "Loading selected source..."
+        log("Loading replacement source: \(url.host ?? "stream").")
+        let result = command(["loadfile", url.absoluteString, "replace"])
+        if result < 0 {
+            let message = errorDescription(result)
+            DispatchQueue.main.async { self.error = message; self.status = "Playback error." }
+            log("Source load failed: \(message)")
+        }
+    }
+
     func togglePause() {
         guard let mpv else { return }
         let next = !paused
@@ -416,7 +429,7 @@ private final class MPVMetalSurfaceView: UIView {
     }
 }
 
-private struct MPVMetalSurface: UIViewRepresentable {
+struct MPVMetalSurface: UIViewRepresentable {
     let url: URL
     let controller: MPVVideoController
 
