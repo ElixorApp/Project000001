@@ -298,6 +298,13 @@ final class MPVVideoController: ObservableObject {
         }
     }
 
+    func pause() {
+        guard let mpv else { return }
+        var value: Int32 = 1
+        _ = mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &value)
+        paused = true
+    }
+
     func togglePause() {
         guard let mpv else { return }
         let next = !paused
