@@ -61,8 +61,15 @@ jobs:
           if setup_old not in s:
               raise SystemExit("Could not locate Meson setup command for safe cached reconfiguration.")
           s = s.replace(setup_old, setup_new.strip())
+          # Request HTTPS explicitly in FFmpeg as well as enabling the
+          # protocol set. Fail rather than silently ship without TLS support.
+          protocol_flag = '"--enable-protocols",'
+          if protocol_flag not in s:
+              raise SystemExit("Could not locate FFmpeg protocol configuration.")
+          s = s.replace(protocol_flag, protocol_flag + '\\n        "--enable-protocol=https",', 1)
+
           p.write_text(s)
-          print("MPV incremental compilation and cached Meson reconfiguration enabled.")
+          print("MPV incremental compilation, cached Meson reconfiguration, and explicit HTTPS enabled.")
           PY
 
       - name: Build MPVKit for iOS
