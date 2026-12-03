@@ -107,15 +107,12 @@ struct ContentView: View {
     }
 
     private var settingsScreen: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 8) {
-                pageHeading("Settings", subtitle: "Make Elixor yours.")
-                TorBoxSettingsView()
-                    .padding(.horizontal, -20)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 10)
-            .padding(.bottom, 30)
+        VStack(alignment: .leading, spacing: 8) {
+            pageHeading("Settings", subtitle: "Make Elixor yours.")
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+            TorBoxSettingsView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
