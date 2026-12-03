@@ -42,7 +42,7 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $showingProfileChooser) {
             profileChooser
         }
-        .animation(.snappy(duration: 0.24), value: selectedTab)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedTab)
         .preferredColorScheme(.dark)
     }
 
@@ -71,7 +71,7 @@ struct ContentView: View {
             Spacer()
 
             Button {
-                withAnimation(.snappy(duration: 0.25)) { selectedTab = "Profile" }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { selectedTab = "Profile" }
             } label: {
                 HStack(spacing: 7) {
                     profileAvatar(for: profiles.activeProfile.name, size: 30)
@@ -88,7 +88,7 @@ struct ContentView: View {
             .accessibilityLabel("Open profile hub")
 
             Button {
-                withAnimation(.snappy(duration: 0.25)) { selectedTab = "Settings" }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { selectedTab = "Settings" }
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 18, weight: .medium))
@@ -202,7 +202,7 @@ struct ContentView: View {
                     Button {
                         showingProfileChooser = true
                     } label: {
-                        Label("Add or manage profiles", systemImage: "plus.circle")
+                        Label("Add another profile", systemImage: "plus.circle")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(accent)
                             .padding(.top, 3)
@@ -349,10 +349,10 @@ struct ContentView: View {
 
     private func navigationItem(_ title: String, icon: String) -> some View {
         Button {
-            withAnimation(.snappy(duration: 0.24)) { selectedTab = title }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { selectedTab = title }
         } label: {
             VStack(spacing: 5) {
-                Image(systemName: selectedTab == title ? icon + ".fill" : icon)
+                Image(systemName: icon)
                     .font(.system(size: 18, weight: .medium))
                 Text(title)
                     .font(.system(size: 10, weight: selectedTab == title ? .bold : .medium))
