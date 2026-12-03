@@ -24,6 +24,7 @@ struct ElixorPlayerView: View {
     @State private var showSubtitleTracks = false
     @State private var showPlayerSettings = false
     @State private var subtitleStyle = SubtitlePreferences.shared.style
+    @StateObject private var subtitlePreferences = SubtitlePreferences.shared
     @AppStorage("com.elixor.player.showTimeRemaining") private var showTimeRemaining = false
     @AppStorage("com.elixor.player.hideProviderName") private var hideProviderName = false
     @AppStorage("com.elixor.player.rewindAfterPause") private var rewindAfterPause = false
@@ -171,7 +172,60 @@ struct ElixorPlayerView: View {
                         .foregroundStyle(.white.opacity(0.78)).padding(.vertical, 5)
                 }
                 .buttonStyle(.plain)
-                SubtitleSettingsPanel(style: $subtitleStyle, onChange: { controller.applySubtitleSettings($0) })
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("LANGUAGE & BEHAVIOR")
+                        .font(.system(size: 10, weight: .bold)).tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.52))
+                    Toggle("Keep subtitles enabled", isOn: Binding(
+                        get: { subtitlePreferences.preferences.enabled },
+                        set: { value in
+                            updateSubtitlePreferences { $0.enabled = value }
+                            controller.applySubtitlePreferences(subtitlePreferences.preferences)
+                        }
+                    )).tint(.blue)
+                    Text("When enabled, Elixor remembers these choices and applies them automatically to every stream.")
+                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.52))
+                    subtitleLanguagePicker(
+                        title: "Preferred language",
+                        selection: Binding(
+                            get: { subtitlePreferences.preferences.primaryLanguage },
+                            set: { value in
+                                updateSubtitlePreferences { $0.primaryLanguage = value }
+                                controller.applySubtitlePreferences(subtitlePreferences.preferences)
+                            }
+                        )
+                    )
+                    subtitleLanguagePicker(
+                        title: "Fallback language",
+                        selection: Binding(
+                            get: { subtitlePreferences.preferences.secondaryLanguage },
+                            set: { value in
+                                updateSubtitlePreferences { $0.secondaryLanguage = value }
+                                controller.applySubtitlePreferences(subtitlePreferences.preferences)
+                            }
+                        ),
+                        includeNone: true
+                    )
+                    Toggle("Prefer full subtitles over forced", isOn: Binding(
+                        get: { subtitlePreferences.preferences.preferFull },
+                        set: { value in
+                            updateSubtitlePreferences { $0.preferFull = value }
+                            controller.applySubtitlePreferences(subtitlePreferences.preferences)
+                        }
+                    )).tint(.blue)
+                    Toggle("Allow forced-only fallback", isOn: Binding(
+                        get: { subtitlePreferences.preferences.allowForcedFallback },
+                        set: { value in
+                            updateSubtitlePreferences { $0.allowForcedFallback = value }
+                            controller.applySubtitlePreferences(subtitlePreferences.preferences)
+                        }
+                    )).tint(.blue)
+                    Divider().overlay(.white.opacity(0.1))
+                    Text("APPEARANCE & SYNC")
+                        .font(.system(size: 10, weight: .bold)).tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.52))
+                    SubtitleSettingsPanel(style: $subtitleStyle, onChange: { controller.applySubtitleSettings($0) })
+                }
             }
         }
     }
@@ -371,6 +425,38 @@ struct ElixorPlayerView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    private func subtitleLanguagePicker(
+        title: String,
+        selection: Binding<String>,
+        includeNone: Bool = false
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 12, weight: .semibold))
+            Menu {
+                if includeNone { Button("None") { selection.wrappedValue = "none" } }
+                ForEach(availableAudioLanguages) { language in
+                    Button(language.name) { selection.wrappedValue = language.code }
+                }
+            } label: {
+                HStack {
+                    Text(selection.wrappedValue == "none" ? "None" : languageName(for: selection.wrappedValue))
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.55))
+                }
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 12).padding(.vertical, 11)
+                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private func updateSubtitlePreferences(_ update: (inout ElixorSubtitlePreferences) -> Void) {
+        var value = subtitlePreferences.preferences
+        update(&value)
+        subtitlePreferences.preferences = value
     }
 
     private func languageName(for code: String) -> String {

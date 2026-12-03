@@ -77,6 +77,48 @@ final class AudioPreferences: ObservableObject {
     }
 }
 
+struct ElixorSubtitlePreferences: Codable, Equatable {
+    var enabled = true
+    var primaryLanguage = "en"
+    var secondaryLanguage = "none"
+    var preferFull = true
+    var allowForcedFallback = true
+}
+
+final class SubtitlePreferences: ObservableObject {
+    static let shared = SubtitlePreferences()
+    private let preferencesKey = "com.elixor.subtitle.language-preferences.v1"
+    private let styleKey = "com.elixor.subtitle.style.v1"
+
+    @Published var preferences: ElixorSubtitlePreferences {
+        didSet {
+            guard let data = try? JSONEncoder().encode(preferences) else { return }
+            UserDefaults.standard.set(data, forKey: preferencesKey)
+        }
+    }
+    @Published var style: ElixorSubtitleStyle {
+        didSet {
+            guard let data = try? JSONEncoder().encode(style) else { return }
+            UserDefaults.standard.set(data, forKey: styleKey)
+        }
+    }
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: preferencesKey),
+           let saved = try? JSONDecoder().decode(ElixorSubtitlePreferences.self, from: data) {
+            preferences = saved
+        } else {
+            preferences = ElixorSubtitlePreferences()
+        }
+        if let data = UserDefaults.standard.data(forKey: styleKey),
+           let saved = try? JSONDecoder().decode(ElixorSubtitleStyle.self, from: data) {
+            style = saved
+        } else {
+            style = ElixorSubtitleStyle()
+        }
+    }
+}
+
 final class MPVVideoController: ObservableObject {
     @Published var status = "Preparing MPV video engine..."
     @Published var error: String?
@@ -93,6 +135,7 @@ final class MPVVideoController: ObservableObject {
     private let eventQueue = DispatchQueue(label: "com.elixor.mpv.video.events", qos: .userInitiated)
     private var isStopping = false
     private var lastAudioPreferenceSignature = ""
+    private var lastSubtitlePreferenceSignature = ""
     private var videoFitMode = false
 
     func start(url: URL, layer: CAMetalLayer) {
@@ -408,6 +451,20 @@ final class MPVVideoController: ObservableObject {
         }
         let audio = found.first(where: { $0.type == "audio" && $0.selected })?.id
         let subtitle = found.first(where: { $0.type == "sub" && $0.selected })?.id
+        let subtitleCandidates = found.filter { $0.type == "sub" }
+        let subtitlePrefs = SubtitlePreferences.shared.preferences
+        let subtitleSignature = [
+            String(subtitlePrefs.enabled), subtitlePrefs.primaryLanguage,
+            subtitlePrefs.secondaryLanguage, String(subtitlePrefs.preferFull),
+            String(subtitlePrefs.allowForcedFallback),
+            subtitleCandidates.map { "\\($0.id):\\($0.language):\\($0.title)" }.joined(separator: ";")
+        ].joined(separator: "|")
+        if !subtitleCandidates.isEmpty && subtitleSignature != lastSubtitlePreferenceSignature {
+            lastSubtitlePreferenceSignature = subtitleSignature
+            selectPreferredSubtitleTrack(subtitleCandidates, preferences: subtitlePrefs, currentID: subtitle)
+        } else if !subtitlePrefs.enabled && subtitle != nil {
+            selectSubtitle(nil)
+        }
         let audioCandidates = found.filter { $0.type == "audio" }
         let preferences = AudioPreferences.shared.preferences
         let signature = preferences.mpvLanguageList + "|" +
@@ -430,6 +487,7 @@ final class MPVVideoController: ObservableObject {
     func load(url: URL) {
         guard mpv != nil else { return }
         lastAudioPreferenceSignature = ""
+        lastSubtitlePreferenceSignature = ""
         error = nil
         status = "Loading selected source..."
         log("Loading replacement source: \(url.host ?? "stream").")
@@ -531,6 +589,95 @@ final class MPVVideoController: ObservableObject {
             score += 50
         }
         return score
+    }
+
+    func applySubtitlePreferences(_ preferences: ElixorSubtitlePreferences) {
+        lastSubtitlePreferenceSignature = ""
+        guard mpv != nil else { return }
+        if !preferences.enabled {
+            selectSubtitle(nil)
+        } else {
+            let candidates = tracks.filter { $0.type == "sub" }
+            selectPreferredSubtitleTrack(candidates, preferences: preferences, currentID: selectedSubtitleID)
+        }
+        log("SUBTITLE PREFERENCES: enabled=\\(preferences.enabled), primary=\\(preferences.primaryLanguage), secondary=\\(preferences.secondaryLanguage), full=\\(preferences.preferFull), forcedFallback=\\(preferences.allowForcedFallback)")
+    }
+
+    private func selectPreferredSubtitleTrack(
+        _ candidates: [MPVVideoTrack],
+        preferences: ElixorSubtitlePreferences,
+        currentID: Int?
+    ) {
+        guard preferences.enabled else {
+            if currentID != nil { selectSubtitle(nil) }
+            return
+        }
+        guard !candidates.isEmpty else { return }
+
+        func languageCode(_ value: String) -> String {
+            let text = value.lowercased()
+            let aliases = [
+                "english": "en", "eng": "en", "en": "en",
+                "spanish": "es", "spa": "es", "es": "es",
+                "french": "fr", "fra": "fr", "fre": "fr", "fr": "fr",
+                "german": "de", "deu": "de", "ger": "de", "de": "de",
+                "japanese": "ja", "jpn": "ja", "ja": "ja",
+                "italian": "it", "ita": "it", "it": "it",
+                "portuguese": "pt", "por": "pt", "pt": "pt",
+                "korean": "ko", "kor": "ko", "ko": "ko",
+                "chinese": "zh", "zho": "zh", "chi": "zh", "zh": "zh",
+                "russian": "ru", "rus": "ru", "ru": "ru",
+                "hindi": "hi", "hin": "hi", "hi": "hi",
+                "arabic": "ar", "ara": "ar", "ar": "ar"
+            ]
+            let tokens = text.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            for token in tokens {
+                if let code = aliases[token] { return code }
+            }
+            return ""
+        }
+
+        let primary = preferences.primaryLanguage.lowercased()
+        let secondary = preferences.secondaryLanguage.lowercased()
+        let primaryTracks = candidates.filter {
+            languageCode($0.language + " " + $0.title) == primary
+        }
+        let secondaryTracks = candidates.filter {
+            secondary != "none" && languageCode($0.language + " " + $0.title) == secondary
+        }
+        let languageTracks = !primaryTracks.isEmpty ? primaryTracks : secondaryTracks
+
+        guard !languageTracks.isEmpty else {
+            if currentID != nil { selectSubtitle(nil) }
+            return
+        }
+
+        func rank(_ track: MPVVideoTrack) -> Int {
+            let label = (track.title + " " + track.language).lowercased()
+            let forced = label.contains("forced") || label.contains("signs") || label.contains("songs")
+            let full = label.contains("full") || label.contains("complete")
+            var score = 0
+            if preferences.preferFull && full { score += 100 }
+            if forced { score -= 50 }
+            if !preferences.allowForcedFallback && forced { score -= 1000 }
+            return score
+        }
+
+        let eligible = preferences.allowForcedFallback
+            ? languageTracks
+            : languageTracks.filter {
+                let label = ($0.title + " " + $0.language).lowercased()
+                return !(label.contains("forced") || label.contains("signs") || label.contains("songs"))
+            }
+        guard !eligible.isEmpty else {
+            if currentID != nil { selectSubtitle(nil) }
+            return
+        }
+        let chosen = eligible.max { rank($0) < rank($1) } ?? eligible[0]
+        if chosen.id != currentID {
+            selectSubtitle(chosen.id)
+            log("AUTO SUBTITLE SELECTION: track=\\(chosen.id), language=\\(chosen.language), title=\\(chosen.title)")
+        }
     }
 
     func applySubtitleSettings(_ style: ElixorSubtitleStyle) {
