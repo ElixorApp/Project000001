@@ -253,35 +253,35 @@ final class MPVVideoController: ObservableObject {
     // Read-only diagnostics for the actual Core Animation / Metal presentation
     // surface. Do not change the layer's color configuration during diagnosis.
     private func logMetalOutputSnapshot(_ context: String) {
-        log("========== METAL / DISPLAY OUTPUT [\\(context)] ==========")
+        log("========== METAL / DISPLAY OUTPUT [\(context)] ==========")
         guard let layer = outputLayer else {
             log("METAL OUTPUT: layer unavailable")
             log("========== END METAL / DISPLAY OUTPUT ==========")
             return
         }
 
-        log("METAL LAYER: pixelFormat=\\(layer.pixelFormat.rawValue) (\\(layer.pixelFormat))")
-        log("METAL LAYER: colorspace=\\(String(describing: layer.colorspace?.name))")
-        log("METAL LAYER: wantsExtendedDynamicRangeContent=\\(layer.wantsExtendedDynamicRangeContent)")
-        log("METAL LAYER: framebufferOnly=\\(layer.framebufferOnly)")
-        log("METAL LAYER: contentsScale=\\(layer.contentsScale)")
-        log("METAL LAYER: drawableSize=\\(Int(layer.drawableSize.width))x\\(Int(layer.drawableSize.height))")
-        log("METAL LAYER: opaque=\\(layer.isOpaque)")
+        log("METAL LAYER: pixelFormat=\(layer.pixelFormat.rawValue) (\(layer.pixelFormat))")
+        log("METAL LAYER: colorspace=\(String(describing: layer.colorspace?.name))")
+        log("METAL LAYER: wantsExtendedDynamicRangeContent=\(layer.wantsExtendedDynamicRangeContent)")
+        log("METAL LAYER: framebufferOnly=\(layer.framebufferOnly)")
+        log("METAL LAYER: contentsScale=\(layer.contentsScale)")
+        log("METAL LAYER: drawableSize=\(Int(layer.drawableSize.width))x\(Int(layer.drawableSize.height))")
+        log("METAL LAYER: opaque=\(layer.isOpaque)")
 
         if let device = layer.device {
-            log("METAL DEVICE: name=\\(device.name)")
-            log("METAL DEVICE: lowPower=\\(device.isLowPower) removable=\\(device.isRemovable)")
+            log("METAL DEVICE: name=\(device.name)")
+            log("METAL DEVICE: lowPower=\(device.isLowPower) removable=\(device.isRemovable)")
         } else {
             log("METAL DEVICE: unavailable")
         }
 
         let screen = (layer.delegate as? UIView)?.window?.screen ?? UIScreen.main
-        log("DISPLAY: gamut=\\(screen.traitCollection.displayGamut.rawValue)")
-        log("DISPLAY: nativeBounds=\\(Int(screen.nativeBounds.width))x\\(Int(screen.nativeBounds.height))")
-        log("DISPLAY: scale=\\(screen.scale) maxFPS=\\(screen.maximumFramesPerSecond)")
+        log("DISPLAY: gamut=\(screen.traitCollection.displayGamut.rawValue)")
+        log("DISPLAY: nativeBounds=\(Int(screen.nativeBounds.width))x\(Int(screen.nativeBounds.height))")
+        log("DISPLAY: scale=\(screen.scale) maxFPS=\(screen.maximumFramesPerSecond)")
         if #available(iOS 16.0, *) {
-            log("DISPLAY EDR: currentHeadroom=\\(screen.currentEDRHeadroom)")
-            log("DISPLAY EDR: potentialHeadroom=\\(screen.potentialEDRHeadroom)")
+            log("DISPLAY EDR: currentHeadroom=\(screen.currentEDRHeadroom)")
+            log("DISPLAY EDR: potentialHeadroom=\(screen.potentialEDRHeadroom)")
         } else {
             log("DISPLAY EDR: unavailable (requires iOS 16+)")
         }
