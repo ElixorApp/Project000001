@@ -13,22 +13,38 @@ final class TorBoxService {
     // MARK: - Secure API Key Storage
 
     func saveAPIKey(_ key: String) -> Bool {
-        let data = Data(key.utf8)
+        let cleanedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedKey.isEmpty else { return false }
 
-        let query: [String: Any] = [
+        let data = Data(cleanedKey.utf8)
+        let identity: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecValueData as String: data
+            kSecAttrAccount as String: "api-key"
+        ]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
 
-        SecItemDelete(query as CFDictionary)
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        let updateStatus = SecItemUpdate(identity as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecSuccess { return true }
+        guard updateStatus == errSecItemNotFound else { return false }
+
+        var insert = identity
+        attributes.forEach { insert[$0.key] = $0.value }
+        return SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
+    }
+
+    var hasSavedAPIKey: Bool {
+        getAPIKey() != nil
     }
 
     func getAPIKey() -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
+            kSecAttrAccount as String: "api-key",
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
