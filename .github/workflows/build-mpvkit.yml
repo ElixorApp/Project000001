@@ -91,10 +91,10 @@ jobs:
           +    CGColorSpaceRef output_color_space = layer_color_space(p->layer);
           +    if (color_space_name_equals(output_color_space, kCGColorSpaceExtendedLinearSRGB)) {
           +        struct pl_color_space csp = pl_color_space_srgb;
-          +        csp.transfer = PL_COLOR_TRC_SCRGB;
+          +        csp.transfer = PL_COLOR_TRC_LINEAR;
           +        if (!p->logged_hdr_target) {
           +            p->logged_hdr_target = true;
-          +            MP_INFO(ctx, "MoltenVK EDR target colorspace active primaries=bt.709 transfer=scrgb peak=%.2f\\n", edr_max);
+          +            MP_INFO(ctx, "MoltenVK EDR target colorspace active primaries=bt.709 transfer=linear-scRGB peak=%.2f\\n", edr_max);
           +        }
           +        return csp;
           +    }
@@ -107,6 +107,23 @@ jobs:
               raise SystemExit("Could not find the exact MoltenVK preferred-colorspace block; refusing an unverified patch.")
           if "MoltenVK EDR target colorspace active" not in ms:
               ms = ms.replace(old_csp, new_csp, 1)
+              # The preferred-colorspace code is inside a new-file unified-diff
+              # hunk. Keep its declared line count synchronized with the longer
+              # replacement or patch will silently truncate the end of the file.
+              old_count = len(old_csp.splitlines())
+              new_count = len(new_csp.splitlines())
+              hunk_lines = [
+                  line for line in ms.splitlines()
+                  if line.startswith("@@ -0,0 +1,") and line.endswith(" @@")
+              ]
+              if len(hunk_lines) != 1:
+                  raise SystemExit("Could not uniquely locate MoltenVK new-file diff hunk.")
+              hunk = hunk_lines[0]
+              declared_count = int(hunk.split("+1,", 1)[1].split(" ", 1)[0])
+              corrected_hunk = f"@@ -0,0 +1,{declared_count + new_count - old_count} @@"
+              ms = ms.replace(hunk, corrected_hunk, 1)
+          if "PL_COLOR_TRC_SCRGB" in ms:
+              raise SystemExit("Unsupported libplacebo transfer enum remains in MoltenVK patch.")
           moltenvk_patch.write_text(ms)
           protocol_flag = '        "--enable-protocols",'
           if protocol_flag not in fs:
