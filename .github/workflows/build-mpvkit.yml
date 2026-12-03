@@ -126,11 +126,14 @@ jobs:
             echo "ERROR: libmpv archive does not contain the FFmpeg stream_lavf object."
             exit 1
           }
-          nm -u "$MPV_ARCHIVE" | grep -q 'avio_enum_protocols' || {
+          # Do not pipe nm directly into grep -q under pipefail: grep exits
+          # early and nm can receive SIGPIPE, falsely failing this validation.
+          nm -u "$MPV_ARCHIVE" > /tmp/elixor-mpv-undefined-symbols.txt
+          grep -q 'avio_enum_protocols' /tmp/elixor-mpv-undefined-symbols.txt || {
             echo "ERROR: libmpv does not reference FFmpeg protocol enumeration."
             exit 1
           }
-          nm -u "$MPV_ARCHIVE" | grep -q 'avformat_open_input' || {
+          grep -q 'avformat_open_input' /tmp/elixor-mpv-undefined-symbols.txt || {
             echo "ERROR: libmpv does not reference FFmpeg demux input."
             exit 1
           }
@@ -223,15 +226,17 @@ jobs:
           AVCODEC_LIB="dist/FFmpeg/ios/Libavcodec.framework/Libavcodec"
           test -f "$AVFORMAT_LIB"
           test -f "$AVCODEC_LIB"
-          nm -gU "$AVFORMAT_LIB" | grep -q 'ff_https_protocol' || {
+          nm -gU "$AVFORMAT_LIB" > /tmp/elixor-avformat-symbols.txt
+          nm -gU "$AVCODEC_LIB" > /tmp/elixor-avcodec-symbols.txt
+          grep -q 'ff_https_protocol' /tmp/elixor-avformat-symbols.txt || {
             echo "ERROR: HTTPS protocol symbol is missing from the final iOS Libavformat archive."
             exit 1
           }
-          nm -gU "$AVFORMAT_LIB" | grep -q 'ff_tls_protocol' || {
+          grep -q 'ff_tls_protocol' /tmp/elixor-avformat-symbols.txt || {
             echo "ERROR: TLS protocol symbol is missing from the final iOS Libavformat archive."
             exit 1
           }
-          nm -gU "$AVCODEC_LIB" | grep -q 'ff_truehd_decoder' || {
+          grep -q 'ff_truehd_decoder' /tmp/elixor-avcodec-symbols.txt || {
             echo "ERROR: TrueHD decoder symbol is missing from the final iOS Libavcodec archive."
             exit 1
           }
