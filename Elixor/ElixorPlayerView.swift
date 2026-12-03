@@ -14,6 +14,8 @@ struct ElixorPlayerView: View {
     @State private var showSources = false
     @State private var showAudio = false
     @State private var showSubtitles = false
+    @State private var showSubtitleSettings = false
+    @State private var subtitleStyle = SubtitlePreferences.shared.style
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
     @State private var controlsVisible = true
@@ -85,6 +87,34 @@ struct ElixorPlayerView: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: $showSubtitleSettings) {
+            NavigationStack {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("Adjust subtitles for this movie or episode. These changes won't overwrite your global defaults.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        SubtitleSettingsPanel(
+                            style: $subtitleStyle,
+                            onChange: { controller.applySubtitleSettings($0) }
+                        )
+                    }
+                    .padding(18)
+                }
+                .background(Color.black.ignoresSafeArea())
+                .navigationTitle("Subtitle Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { showSubtitleSettings = false }
+                            .foregroundStyle(.blue)
+                    }
+                }
+                .toolbarBackground(.black, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+            }
+            .preferredColorScheme(.dark)
         }
         .preferredColorScheme(.dark)
         .onAppear { revealControls() }
@@ -198,6 +228,10 @@ struct ElixorPlayerView: View {
                         showSubtitles = true
                     }
                     Spacer(minLength: 2)
+                    option("textformat", "Subtitle Style", "Adjust") {
+                        subtitleStyle = SubtitlePreferences.shared.style
+                        showSubtitleSettings = true
+                    }
                 }
             }
             .padding(.horizontal, 20)
