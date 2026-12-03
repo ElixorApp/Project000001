@@ -1,0 +1,478 @@
+import SwiftUI
+import Combine
+import AVFoundation
+import UIKit
+import Metal
+import QuartzCore
+import Libmpv
+import Darwin
+
+private struct MPVVideoTrack: Identifiable, Equatable {
+    let id: Int
+    let type: String
+    let title: String
+    let language: String
+    let codec: String
+    let channels: String
+    let selected: Bool
+
+    var name: String {
+        let parts = [language.uppercased(), title].filter { !$0.isEmpty }
+        return parts.isEmpty ? "\(type.capitalized) Track \(id)" : parts.joined(separator: " — ")
+    }
+
+    var detail: String {
+        [codec, channels].filter { !$0.isEmpty }.joined(separator: " • ")
+    }
+}
+
+private final class MPVVideoController: ObservableObject {
+    @Published var status = "Preparing MPV video engine..."
+    @Published var error: String?
+    @Published var position: Double = 0
+    @Published var duration: Double = 0
+    @Published var paused = false
+    @Published var tracks: [MPVVideoTrack] = []
+    @Published var selectedAudioID: Int?
+    @Published var selectedSubtitleID: Int?
+    @Published var logLines: [String] = []
+
+    private var mpv: OpaquePointer?
+    private let eventQueue = DispatchQueue(label: "com.elixor.mpv.video.events", qos: .userInitiated)
+    private var isStopping = false
+
+    func start(url: URL, layer: CAMetalLayer) {
+        guard mpv == nil else { return }
+        isStopping = false
+        status = "Creating MPV engine..."
+        error = nil
+        log("Starting MPV video playback for \(url.host ?? "stream").")
+
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .moviePlayback, options: [])
+            try session.setActive(true)
+            log("AVAudioSession activated.")
+        } catch {
+            log("Audio session warning: \(error.localizedDescription)")
+        }
+
+        guard let context = mpv_create() else {
+            fail("mpv_create returned nil.")
+            return
+        }
+        mpv = context
+        _ = mpv_request_log_messages(context, "info")
+
+        let options: [(String, String)] = [
+            ("config", "no"),
+            ("terminal", "no"),
+            ("vo", "gpu-next"),
+            ("gpu-api", "vulkan"),
+            ("gpu-context", "moltenvk"),
+            ("ao", "audiounit"),
+            ("audio-channels", "auto"),
+            ("hwdec", "auto-safe"),
+            ("force-window", "yes"),
+            ("keep-open", "yes"),
+            ("idle", "yes"),
+            ("osd-level", "0"),
+            ("sub-auto", "fuzzy"),
+            ("embeddedfonts", "yes")
+        ]
+
+        for (name, value) in options {
+            let result = mpv_set_option_string(context, name, value)
+            guard result >= 0 else {
+                fail("MPV option \(name)=\(value) failed: \(errorDescription(result))")
+                return
+            }
+        }
+
+        // Nuvio's iOS MoltenVK context receives the CAMetalLayer through mpv's wid option.
+        var windowID = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+        let windowResult = mpv_set_option(context, "wid", MPV_FORMAT_INT64, &windowID)
+        guard windowResult >= 0 else {
+            fail("Could not attach the Metal video surface: \(errorDescription(windowResult))")
+            return
+        }
+
+        let initialized = mpv_initialize(context)
+        guard initialized >= 0 else {
+            fail("MPV initialization failed: \(errorDescription(initialized))")
+            return
+        }
+
+        observe(context)
+        mpv_set_wakeup_callback(
+            context,
+            { opaque in
+                guard let opaque else { return }
+                Unmanaged<MPVVideoController>.fromOpaque(opaque)
+                    .takeUnretainedValue().scheduleDrain()
+            },
+            UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
+        )
+
+        status = "MPV initialized. Loading video..."
+        log("MPV initialized with gpu-next / Vulkan / MoltenVK.")
+        log("Metal drawable size: \(Int(layer.drawableSize.width)) × \(Int(layer.drawableSize.height)).")
+
+        let result = command(["loadfile", url.absoluteString, "replace"])
+        guard result >= 0 else {
+            fail("MPV loadfile failed: \(errorDescription(result))")
+            return
+        }
+        log("MPV accepted the stream.")
+    }
+
+    private func observe(_ context: OpaquePointer) {
+        let properties: [(String, mpv_format)] = [
+            ("time-pos", MPV_FORMAT_DOUBLE),
+            ("duration", MPV_FORMAT_DOUBLE),
+            ("pause", MPV_FORMAT_FLAG),
+            ("track-list", MPV_FORMAT_NODE),
+            ("video-codec", MPV_FORMAT_STRING),
+            ("audio-codec-name", MPV_FORMAT_STRING),
+            ("current-ao", MPV_FORMAT_STRING),
+            ("current-vo", MPV_FORMAT_STRING)
+        ]
+        for (name, format) in properties {
+            let result = mpv_observe_property(context, 0, name, format)
+            if result < 0 { log("Observe \(name) failed: \(errorDescription(result))") }
+        }
+    }
+
+    private func scheduleDrain() {
+        eventQueue.async { [weak self] in self?.drainEvents() }
+    }
+
+    private func drainEvents() {
+        guard !isStopping, let context = mpv else { return }
+        while !isStopping {
+            guard let event = mpv_wait_event(context, 0) else { break }
+            let id = event.pointee.event_id
+            if id == MPV_EVENT_NONE { break }
+
+            switch id {
+            case MPV_EVENT_FILE_LOADED:
+                log("EVENT: FILE_LOADED")
+                refresh(context)
+                DispatchQueue.main.async { self.status = "Video loaded." }
+            case MPV_EVENT_PLAYBACK_RESTART:
+                log("EVENT: PLAYBACK_RESTART")
+                refresh(context)
+                DispatchQueue.main.async { self.status = "Playing with MPV." }
+            case MPV_EVENT_PROPERTY_CHANGE:
+                refresh(context)
+            case MPV_EVENT_LOG_MESSAGE:
+                if let data = event.pointee.data {
+                    let message = UnsafePointer<mpv_event_log_message>(OpaquePointer(data)).pointee
+                    if let prefix = message.prefix, let level = message.level, let text = message.text {
+                        let line = "MPV [\(String(cString: prefix))] \(String(cString: level)): \(String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))"
+                        log(line)
+                    }
+                }
+            case MPV_EVENT_END_FILE:
+                if let data = event.pointee.data {
+                    let end = UnsafePointer<mpv_event_end_file>(OpaquePointer(data)).pointee
+                    if end.reason == MPV_END_FILE_REASON_ERROR {
+                        let message = errorDescription(end.error)
+                        DispatchQueue.main.async { self.error = message; self.status = "Playback error." }
+                        log("END_FILE ERROR: \(message)")
+                    }
+                }
+            case MPV_EVENT_SHUTDOWN:
+                return
+            default:
+                break
+            }
+        }
+    }
+
+    private func refresh(_ context: OpaquePointer) {
+        let time = getDouble(context, "time-pos")
+        let length = getDouble(context, "duration")
+        let isPaused = getFlag(context, "pause")
+        let count = max(0, min(getInt(context, "track-list/count"), 100))
+        var found: [MPVVideoTrack] = []
+        if count > 0 {
+            for index in 0..<count {
+                let prefix = "track-list/\(index)"
+                guard let type = getString(context, "\(prefix)/type") else { continue }
+                guard type == "audio" || type == "sub" else { continue }
+                found.append(MPVVideoTrack(
+                    id: getInt(context, "\(prefix)/id"),
+                    type: type,
+                    title: getString(context, "\(prefix)/title") ?? "",
+                    language: getString(context, "\(prefix)/lang") ?? "",
+                    codec: getString(context, "\(prefix)/codec") ?? "",
+                    channels: getString(context, "\(prefix)/demux-channels") ?? "",
+                    selected: getFlag(context, "\(prefix)/selected")
+                ))
+            }
+        }
+        let audio = found.first(where: { $0.type == "audio" && $0.selected })?.id
+        let subtitle = found.first(where: { $0.type == "sub" && $0.selected })?.id
+        DispatchQueue.main.async {
+            self.position = time.isFinite ? max(0, time) : 0
+            self.duration = length.isFinite ? max(0, length) : 0
+            self.paused = isPaused
+            self.tracks = found
+            self.selectedAudioID = audio
+            self.selectedSubtitleID = subtitle
+        }
+    }
+
+    func togglePause() {
+        guard let mpv else { return }
+        let next = !paused
+        let value: Int32 = next ? 1 : 0
+        _ = mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, UnsafeMutableRawPointer(mutating: [value]))
+        paused = next
+    }
+
+    func seek(to seconds: Double) {
+        _ = command(["seek", String(max(0, seconds)), "absolute+exact"])
+    }
+
+    func selectAudio(_ id: Int) {
+        setStringProperty("aid", String(id))
+        log("Requested audio track ID \(id).")
+    }
+
+    func selectSubtitle(_ id: Int?) {
+        setStringProperty("sid", id.map(String.init) ?? "no")
+        log(id.map { "Requested subtitle track ID \($0)." } ?? "Subtitles disabled.")
+    }
+
+    private func setStringProperty(_ name: String, _ value: String) {
+        guard let mpv else { return }
+        let result = mpv_set_property_string(mpv, name, value)
+        if result < 0 { log("\(name) update failed: \(errorDescription(result))") }
+    }
+
+    private func command(_ arguments: [String]) -> CInt {
+        guard let mpv else { return -1 }
+        var pointers: [UnsafePointer<CChar>?] = arguments.map { UnsafePointer(strdup($0)) }
+        pointers.append(nil)
+        defer {
+            for pointer in pointers {
+                if let pointer { free(UnsafeMutablePointer(mutating: pointer)) }
+            }
+        }
+        return pointers.withUnsafeMutableBufferPointer { mpv_command(mpv, $0.baseAddress) }
+    }
+
+    func stop() {
+        guard mpv != nil else { return }
+        isStopping = true
+        if let context = mpv {
+            mpv_set_wakeup_callback(context, nil, nil)
+            eventQueue.sync {}
+            mpv = nil
+            mpv_terminate_destroy(context)
+        }
+        DispatchQueue.main.async { self.status = "MPV stopped." }
+        log("MPV engine stopped.")
+    }
+
+    private func getString(_ context: OpaquePointer, _ name: String) -> String? {
+        guard let pointer = mpv_get_property_string(context, name) else { return nil }
+        let value = String(cString: pointer)
+        mpv_free(pointer)
+        return value
+    }
+
+    private func getInt(_ context: OpaquePointer, _ name: String) -> Int {
+        var value: Int64 = 0
+        _ = mpv_get_property(context, name, MPV_FORMAT_INT64, &value)
+        return Int(value)
+    }
+
+    private func getDouble(_ context: OpaquePointer, _ name: String) -> Double {
+        var value = 0.0
+        _ = mpv_get_property(context, name, MPV_FORMAT_DOUBLE, &value)
+        return value
+    }
+
+    private func getFlag(_ context: OpaquePointer, _ name: String) -> Bool {
+        var value: Int32 = 0
+        _ = mpv_get_property(context, name, MPV_FORMAT_FLAG, &value)
+        return value != 0
+    }
+
+    private func errorDescription(_ code: CInt) -> String {
+        String(cString: mpv_error_string(code))
+    }
+
+    private func fail(_ message: String) {
+        DispatchQueue.main.async { self.error = message; self.status = "MPV failed." }
+        log("FATAL: \(message)")
+        stop()
+    }
+
+    private func log(_ message: String) {
+        let entry = "[\(Date().formatted(date: .omitted, time: .standard))] \(message)"
+        DispatchQueue.main.async {
+            self.logLines.append(entry)
+            if self.logLines.count > 120 { self.logLines.removeFirst(self.logLines.count - 120) }
+            ElixorDiagnostics.shared.log("MPV VIDEO TEST: \(message)")
+        }
+    }
+}
+
+private final class MPVMetalSurfaceView: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+    var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        configureLayer()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        configureLayer()
+    }
+
+    private func configureLayer() {
+        metalLayer.device = metalLayer.device ?? MTLCreateSystemDefaultDevice()
+        metalLayer.pixelFormat = .bgra8Unorm
+        metalLayer.framebufferOnly = true
+        metalLayer.contentsScale = UIScreen.main.scale
+        metalLayer.drawableSize = CGSize(
+            width: bounds.width * metalLayer.contentsScale,
+            height: bounds.height * metalLayer.contentsScale
+        )
+    }
+}
+
+private struct MPVMetalSurface: UIViewRepresentable {
+    let url: URL
+    let controller: MPVVideoController
+
+    func makeUIView(context: Context) -> MPVMetalSurfaceView {
+        let view = MPVMetalSurfaceView()
+        view.backgroundColor = .black
+        DispatchQueue.main.async {
+            controller.start(url: url, layer: view.metalLayer)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: MPVMetalSurfaceView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: MPVMetalSurfaceView, coordinator: ()) {
+        // The owning screen stops the engine when it disappears.
+    }
+}
+
+struct MPVVideoTestView: View {
+    let url: URL
+    let title: String
+
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var controller = MPVVideoController()
+    @State private var showAudio = false
+    @State private var showSubtitles = false
+    @State private var scrubValue: Double = 0
+    @State private var isScrubbing = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 0) {
+                MPVMetalSurface(url: url, controller: controller)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topLeading) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.headline).lineLimit(1)
+                            Text(controller.status).font(.caption).foregroundStyle(.white.opacity(0.7))
+                            if let error = controller.error {
+                                Text(error).font(.caption2).foregroundStyle(.red).textSelection(.enabled)
+                            }
+                        }
+                        .padding(12)
+                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(12)
+                    }
+                controls
+            }
+        }
+        .preferredColorScheme(.dark)
+        .confirmationDialog("Audio Tracks", isPresented: $showAudio, titleVisibility: .visible) {
+            ForEach(controller.tracks.filter { $0.type == "audio" }) { track in
+                Button("\(track.name)\(track.detail.isEmpty ? "" : " — " + track.detail)\(track.id == controller.selectedAudioID ? " ✓" : "")") {
+                    controller.selectAudio(track.id)
+                }
+            }
+        }
+        .confirmationDialog("Subtitles", isPresented: $showSubtitles, titleVisibility: .visible) {
+            Button("Off") { controller.selectSubtitle(nil) }
+            ForEach(controller.tracks.filter { $0.type == "sub" }) { track in
+                Button("\(track.name)\(track.id == controller.selectedSubtitleID ? " ✓" : "")") {
+                    controller.selectSubtitle(track.id)
+                }
+            }
+        }
+        .onDisappear { controller.stop() }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Button("Close") { dismiss() }
+                Spacer()
+                Button("Audio") { showAudio = true }
+                Button("Subtitles") { showSubtitles = true }
+            }
+            Slider(
+                value: Binding(
+                    get: { isScrubbing ? scrubValue : controller.position },
+                    set: { scrubValue = $0 }
+                ),
+                in: 0...max(controller.duration, 1),
+                onEditingChanged: { editing in
+                    isScrubbing = editing
+                    if !editing { controller.seek(to: scrubValue) }
+                }
+            )
+            HStack {
+                Text(time(controller.position))
+                Spacer()
+                Text(time(controller.duration))
+            }
+            HStack(spacing: 32) {
+                Button { controller.seek(to: max(0, controller.position - 10)) } label: {
+                    Image(systemName: "gobackward.10").font(.title2)
+                }
+                Button { controller.togglePause() } label: {
+                    Image(systemName: controller.paused ? "play.fill" : "pause.fill").font(.title)
+                        .frame(width: 54, height: 54)
+                        .background(.white.opacity(0.18), in: Circle())
+                }
+                Button { controller.seek(to: controller.position + 10) } label: {
+                    Image(systemName: "goforward.10").font(.title2)
+                }
+            }
+            if !controller.logLines.isEmpty {
+                Text(controller.logLines.suffix(3).joined(separator: "\n"))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(3)
+                    .textSelection(.enabled)
+            }
+        }
+        .buttonStyle(.bordered)
+        .padding(16)
+        .background(Color.black)
+    }
+
+    private func time(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let total = Int(seconds)
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
