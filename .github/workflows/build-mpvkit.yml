@@ -40,7 +40,9 @@ jobs:
             MPVKit/dist
             MPVKit/.build
             ~/Library/Caches/Homebrew
-          key: mpvkit-ios-${{ runner.os }}-${{ steps.mpvkit-source.outputs.revision }}-${{ hashFiles('.github/workflows/build-mpvkit.yml') }}
+          # A unique key lets every run save a fresh snapshot. The prefix restores
+          # the newest cache from the same upstream MPVKit revision.
+          key: mpvkit-ios-${{ runner.os }}-${{ steps.mpvkit-source.outputs.revision }}-${{ github.run_id }}
           restore-keys: |
             mpvkit-ios-${{ runner.os }}-${{ steps.mpvkit-source.outputs.revision }}-
 
@@ -92,6 +94,16 @@ jobs:
           print("PASS: FFmpeg HTTPS, TLS, GnuTLS and TrueHD options explicitly enabled.")
           PY
 
+      # FFmpeg is built first. Discard only MPV's cached Meson configure/build
+      # directory so Meson must rediscover the freshly built iOS FFmpeg .pc files.
+      # Keep dist/FFmpeg and its downloaded/build intermediates cached.
+      - name: Reconfigure MPV against the freshly built iOS FFmpeg
+        working-directory: MPVKit
+        run: |
+          set -euo pipefail
+          rm -rf dist/libmpv/ios/scratch/arm64 dist/libmpv/ios/thin/arm64
+          echo "Removed only MPV iOS ARM64 Meson/build output; FFmpeg cache is preserved."
+
       - name: Build MPVKit for iOS
         working-directory: MPVKit
         run: |
@@ -107,17 +119,26 @@ jobs:
           test -f "$MESON_INFO" || { echo "ERROR: MPV Meson dependency report is missing."; exit 1; }
           test -f "$MPV_ARCHIVE" || { echo "ERROR: iOS ARM64 Libmpv archive is missing."; exit 1; }
 
-          python3 - "$MESON_INFO" <<'PY'
+          python3 - "$MESON_INFO" "$PWD" <<'PY'
           import json
           import sys
           from pathlib import Path
           dependencies = json.loads(Path(sys.argv[1]).read_text())
-          names = {item.get("name", "").lower() for item in dependencies}
+          root = Path(sys.argv[2]).resolve()
           required = {"libavcodec", "libavfilter", "libavformat", "libavutil", "libswresample", "libswscale"}
-          missing = sorted(required - names)
+          found = {item.get("name", "").lower(): item for item in dependencies}
+          missing = sorted(required - set(found))
           if missing:
-              raise SystemExit("ERROR: MPV Meson did not resolve custom FFmpeg dependencies: " + ", ".join(missing))
-          print("PASS: MPV Meson resolved all required FFmpeg libraries:", ", ".join(sorted(required)))
+              raise SystemExit("ERROR: MPV Meson did not resolve FFmpeg dependencies: " + ", ".join(missing))
+          expected = str((root / "dist/FFmpeg/ios/thin/arm64").resolve())
+          for name in sorted(required):
+              item = found[name]
+              args = item.get("compile_args", []) + item.get("link_args", [])
+              paths = [arg for arg in args if "dist/FFmpeg" in arg or "FFmpeg/ios" in arg]
+              print(f"{name}: version={item.get('version')} paths={paths}")
+              if not any(expected in arg for arg in args):
+                  raise SystemExit(f"ERROR: {name} did not resolve against the custom iOS ARM64 FFmpeg path {expected}. Actual args: {args}")
+          print("PASS: all six MPV dependencies resolve against this build's custom iOS ARM64 FFmpeg.")
           PY
 
           echo "===== Verify libmpv contains FFmpeg stream handler ====="
@@ -141,13 +162,14 @@ jobs:
 
       - name: Save MPVKit intermediate build cache
         if: always()
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |
             MPVKit/dist
             MPVKit/.build
             ~/Library/Caches/Homebrew
-          key: mpvkit-ios-${{ runner.os }}-${{ steps.mpvkit-source.outputs.revision }}-${{ hashFiles('.github/workflows/build-mpvkit.yml') }}
+          key: mpvkit-ios-${{ runner.os }}-${{ steps.mpvkit-source.outputs.revision }}-${{ github.run_id }}
 
       # BuildFFMPEG creates these platform frameworks first. BuildMPV later
       # clears every *.xcframework in dist/release/xcframework before
