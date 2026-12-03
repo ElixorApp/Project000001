@@ -2,10 +2,12 @@ import SwiftUI
 
 struct TorBoxSettingsView: View {
     @State private var apiKey = ""
+    @State private var hasSavedAPIKey = false
     @State private var connectionStatus = "Not connected"
     @State private var isTesting = false
 
     @State private var tmdbToken = ""
+    @State private var hasSavedTMDBToken = false
     @State private var tmdbStatus = "Not connected"
     @State private var isTestingTMDB = false
 
@@ -58,6 +60,10 @@ struct TorBoxSettingsView: View {
         }
         .onAppear {
             addons = StreamProviderService.shared.getAddons()
+            hasSavedAPIKey = TorBoxService.shared.hasSavedAPIKey
+            hasSavedTMDBToken = TMDBService.shared.hasSavedAccessToken
+            if hasSavedAPIKey { connectionStatus = "Key saved securely on this device" }
+            if hasSavedTMDBToken { tmdbStatus = "Token saved securely on this device" }
         }
         .preferredColorScheme(.dark)
     }
@@ -76,7 +82,10 @@ struct TorBoxSettingsView: View {
                     .font(.system(size: 11, weight: .bold))
                     .tracking(1.5)
 
-                SecureField("Enter your TorBox API key", text: $apiKey)
+                SecureField(
+                    hasSavedAPIKey ? "Saved key — enter a new key to replace" : "Enter your TorBox API key",
+                    text: $apiKey
+                )
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(15)
@@ -85,17 +94,16 @@ struct TorBoxSettingsView: View {
             }
 
             Button {
-                let saved = TorBoxService.shared.saveAPIKey(
-                    apiKey.trimmingCharacters(
-                        in: .whitespacesAndNewlines
-                    )
-                )
-
+                let saved = TorBoxService.shared.saveAPIKey(apiKey)
+                if saved {
+                    apiKey = ""
+                    hasSavedAPIKey = true
+                }
                 connectionStatus = saved
-                    ? "API key saved securely"
-                    : "Could not save API key"
+                    ? "API key saved securely on this device"
+                    : "Enter a non-empty API key to save"
             } label: {
-                settingsButton("Save TorBox API Key")
+                settingsButton(hasSavedAPIKey ? "Update TorBox API Key" : "Save TorBox API Key")
             }
 
             Button {
@@ -152,7 +160,7 @@ struct TorBoxSettingsView: View {
                     .tracking(1.5)
 
                 SecureField(
-                    "Paste your TMDB Read Access Token",
+                    hasSavedTMDBToken ? "Saved token — enter a new token to replace" : "Paste your TMDB Read Access Token",
                     text: $tmdbToken
                 )
                 .textInputAutocapitalization(.never)
@@ -164,12 +172,15 @@ struct TorBoxSettingsView: View {
 
             Button {
                 let saved = TMDBService.shared.saveAccessToken(tmdbToken)
-
+                if saved {
+                    tmdbToken = ""
+                    hasSavedTMDBToken = true
+                }
                 tmdbStatus = saved
-                    ? "TMDB token saved securely"
-                    : "Could not save TMDB token"
+                    ? "TMDB token saved securely on this device"
+                    : "Enter a non-empty token to save"
             } label: {
-                settingsButton("Save TMDB Token")
+                settingsButton(hasSavedTMDBToken ? "Update TMDB Token" : "Save TMDB Token")
             }
 
             Button {
