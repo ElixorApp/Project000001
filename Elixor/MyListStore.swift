@@ -14,7 +14,7 @@ struct ElixorSavedList: Codable, Identifiable {
 }
 
 /// Shared, device-persistent named collections. The original My List is retained
-/// and legacy saved titles are migrated into it on first launch.
+/// and legacy saved titles are migrated into it on first launch.\n/// Each list owns its own title collection, so deleting one never affects another.
 final class MyListStore: ObservableObject {
     static let shared = MyListStore()
     private let storageKey = "com.elixor.my-list.collections.v2"
