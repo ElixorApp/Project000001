@@ -52,8 +52,8 @@ final class ElixorDiagnostics: ObservableObject {
 
     private static func redactSecrets(_ message: String) -> String {
         let patterns = [
-            #"(?i)([?&](?:token|api[_-]?key|apikey|access[_-]?token)=)[^&#\\s]+"#,
-            #"(?i)(authorization:\\s*bearer\\s+)[A-Za-z0-9._~+/-]+=*"#
+            #"(?i)([?&](?:token|api[_-]?key|apikey|access[_-]?token)=)[^&#\s]+"#,
+            #"(?i)(authorization:\s*bearer\s+)[A-Za-z0-9._~+/-]+=*"#
         ]
 
         return patterns.reduce(message) { value, pattern in
