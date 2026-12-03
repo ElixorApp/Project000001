@@ -419,11 +419,16 @@ final class MPVVideoController: ObservableObject {
         let subtitle = found.first(where: { $0.type == "sub" && $0.selected })?.id
         let subtitleCandidates = found.filter { $0.type == "sub" }
         let subtitlePrefs = SubtitlePreferences.shared.preferences
+        let subtitleTrackSignature = subtitleCandidates
+            .map { String($0.id) + ":" + $0.language + ":" + $0.title }
+            .joined(separator: ";")
         let subtitleSignature = [
-            String(subtitlePrefs.enabled), subtitlePrefs.primaryLanguage,
-            subtitlePrefs.secondaryLanguage, String(subtitlePrefs.preferFull),
+            String(subtitlePrefs.enabled),
+            subtitlePrefs.primaryLanguage,
+            subtitlePrefs.secondaryLanguage,
+            String(subtitlePrefs.preferFull),
             String(subtitlePrefs.allowForcedFallback),
-            subtitleCandidates.map { "\($0.id):\($0.language):\($0.title)" }.joined(separator: ";")
+            subtitleTrackSignature
         ].joined(separator: "|")
         if !subtitleCandidates.isEmpty && subtitleSignature != lastSubtitlePreferenceSignature {
             lastSubtitlePreferenceSignature = subtitleSignature

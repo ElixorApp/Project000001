@@ -43,27 +43,12 @@ struct ElixorSubtitleStyle: Codable, Equatable {
 final class SubtitlePreferences: ObservableObject {
     static let shared = SubtitlePreferences()
     private let storageKey = "com.elixor.subtitle.preferences.v1"
-    private let languagePreferencesKey = "com.elixor.subtitle.language-preferences.v1"
-
-    @Published var preferences: ElixorSubtitlePreferences {
-        didSet {
-            guard let data = try? JSONEncoder().encode(preferences) else { return }
-            UserDefaults.standard.set(data, forKey: languagePreferencesKey)
-        }
-    }
 
     @Published var style: ElixorSubtitleStyle {
-        didSet { saveStyle() }
+        didSet { save() }
     }
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: languagePreferencesKey),
-           let saved = try? JSONDecoder().decode(ElixorSubtitlePreferences.self, from: data) {
-            preferences = saved
-        } else {
-            preferences = ElixorSubtitlePreferences()
-        }
-
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let saved = try? JSONDecoder().decode(ElixorSubtitleStyle.self, from: data) {
             style = saved
@@ -72,7 +57,7 @@ final class SubtitlePreferences: ObservableObject {
         }
     }
 
-    private func saveStyle() {
+    private func save() {
         guard let data = try? JSONEncoder().encode(style) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
     }

@@ -224,7 +224,10 @@ struct ElixorPlayerView: View {
                     Text("APPEARANCE & SYNC")
                         .font(.system(size: 10, weight: .bold)).tracking(1.2)
                         .foregroundStyle(.white.opacity(0.52))
-                    SubtitleSettingsPanel(style: $subtitleStyle, onChange: { controller.applySubtitleSettings($0) })
+                    SubtitleSettingsPanel(style: $subtitleStyle, onChange: { value in
+                        SubtitlePreferences.shared.style = value
+                        controller.applySubtitleSettings(value)
+                    })
                 }
             }
         }
