@@ -23,11 +23,51 @@ jobs:
           cd MPVKit
           git rev-parse HEAD
 
+      - name: Record upstream MPVKit revision
+        id: mpvkit-source
+        working-directory: MPVKit
+        run: echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore MPVKit intermediate build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            MPVKit/dist
+            MPVKit/.build
+            ~/Library/Caches/Homebrew
+          key: mpvkit-ios-${{ runner.os }}-${{ steps.mpvkit-source.outputs.revision }}-${{ hashFiles('.github/workflows/build-mpvkit.yml') }}
+          restore-keys: |
+            mpvkit-ios-${{ runner.os }}-${{ steps.mpvkit-source.outputs.revision }}-
+
+      - name: Enable incremental MPV compilation
+        working-directory: MPVKit
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("Sources/BuildScripts/XCFrameworkBuild/base.swift")
+          s = p.read_text()
+          old = '["compile", "--clean"]'
+          if old not in s:
+              raise SystemExit("Could not find upstream Meson clean-build command; refusing an unverified build.")
+          p.write_text(s.replace(old, '["compile"]'))
+          print("MPV incremental compilation enabled.")
+          PY
+
       - name: Build MPVKit for iOS
         working-directory: MPVKit
         run: |
           set -o pipefail
           make build platform=ios 2>&1 | tee ../mpvkit-build.log
+
+      - name: Save MPVKit intermediate build cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            MPVKit/dist
+            MPVKit/.build
+            ~/Library/Caches/Homebrew
+          key: mpvkit-ios-${{ runner.os }}-${{ steps.mpvkit-source.outputs.revision }}-${{ hashFiles('.github/workflows/build-mpvkit.yml') }}
 
       # BuildFFMPEG creates these platform frameworks first. BuildMPV later
       # clears every *.xcframework in dist/release/xcframework before
