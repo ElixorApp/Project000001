@@ -204,6 +204,35 @@ final class MPVVideoController: ObservableObject {
         }
     }
 
+    private func logColorPipelineSnapshot(_ context: OpaquePointer) {
+        log("========== VIDEO COLOR PIPELINE ==========")
+        let properties = [
+            "video-params/primaries",
+            "video-params/gamma",
+            "video-params/sig-peak",
+            "video-params/colormatrix",
+            "video-params/colormatrix-input-range",
+            "video-params/colormatrix-output-range",
+            "video-out-params/primaries",
+            "video-out-params/gamma",
+            "video-out-params/colormatrix",
+            "video-out-params/colormatrix-input-range",
+            "video-out-params/colormatrix-output-range",
+            "video-out-params/pixelformat",
+            "video-out-params/hw-pixelformat",
+            "target-prim",
+            "target-trc",
+            "tone-mapping",
+            "target-colorspace-hint",
+            "hdr-compute-peak"
+        ]
+        for name in properties {
+            let value = getString(context, name) ?? "unavailable"
+            log("COLOR PROPERTY: \(name)=\(value)")
+        }
+        log("========== END VIDEO COLOR PIPELINE ==========")
+    }
+
     private func scheduleDrain() {
         eventQueue.async { [weak self] in self?.drainEvents() }
     }
@@ -219,6 +248,7 @@ final class MPVVideoController: ObservableObject {
             case MPV_EVENT_FILE_LOADED:
                 log("EVENT: FILE_LOADED")
                 refresh(context)
+                logColorPipelineSnapshot(context)
                 DispatchQueue.main.async { self.status = "Video loaded." }
             case MPV_EVENT_PLAYBACK_RESTART:
                 log("EVENT: PLAYBACK_RESTART")
@@ -323,8 +353,17 @@ final class MPVVideoController: ObservableObject {
     }
 
     func selectSubtitle(_ id: Int?) {
-        setStringProperty("sid", id.map(String.init) ?? "no")
-        log(id.map { "Requested subtitle track ID \($0)." } ?? "Subtitles disabled.")
+        guard let mpv else { return }
+        let value = id.map(String.init) ?? "no"
+        let started = CACurrentMediaTime()
+        log("SUBTITLE SELECT BEGIN: sid=\(value)")
+        let result = mpv_set_property_string(mpv, "sid", value)
+        let elapsed = (CACurrentMediaTime() - started) * 1000
+        if result < 0 {
+            log("SUBTITLE SELECT FAILED after \(String(format: "%.1f", elapsed)) ms: \(errorDescription(result))")
+        } else {
+            log("SUBTITLE SELECT RETURNED after \(String(format: "%.1f", elapsed)) ms; waiting for MPV track/render events.")
+        }
     }
 
     private func setStringProperty(_ name: String, _ value: String) {
