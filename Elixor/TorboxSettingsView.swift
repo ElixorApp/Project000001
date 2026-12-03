@@ -16,20 +16,11 @@ struct TorBoxSettingsView: View {
     @State private var addons: [StreamAddon] = []
     @State private var addonStatus = ""
     @State private var isAddingAddon = false
-    @State private var newProfileName = ""
-    @State private var profileStatus = ""
-
-    @ObservedObject private var profiles = ProfileManager.shared
-
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 30) {
-
-                profilesSection
-
-                Divider().overlay(.white.opacity(0.12))
 
                 // MARK: - Connections
 
@@ -73,94 +64,7 @@ struct TorBoxSettingsView: View {
             if hasSavedAPIKey { connectionStatus = "Key saved securely on this device" }
             if hasSavedTMDBToken { tmdbStatus = "Token saved securely on this device" }
         }
-        .onChange(of: profiles.activeProfileID) { _ in
-            apiKey = ""
-            hasSavedAPIKey = TorBoxService.shared.hasSavedAPIKey
-            connectionStatus = hasSavedAPIKey
-                ? "Key saved securely for this profile"
-                : "No TorBox key saved for this profile"
-        }
         .preferredColorScheme(.dark)
-    }
-
-    // MARK: - Profiles
-
-    private var profilesSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Profiles")
-                .font(.system(size: 24, weight: .bold))
-
-            Text("Keep debrid accounts separate for different profiles.")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("ACTIVE PROFILE")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(1.3)
-                    .foregroundStyle(.secondary)
-
-                Picker(
-                    "Active Profile",
-                    selection: Binding(
-                        get: { profiles.activeProfileID },
-                        set: { profiles.selectProfile($0) }
-                    )
-                ) {
-                    ForEach(profiles.profiles) { profile in
-                        Text(profile.name).tag(profile.id)
-                    }
-                }
-                .pickerStyle(.menu)
-                .tint(accent)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.07))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-
-            HStack(spacing: 10) {
-                TextField("New profile name", text: $newProfileName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .padding(13)
-                    .background(Color.white.opacity(0.07))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                Button {
-                    let created = profiles.createProfile(named: newProfileName)
-                    if created {
-                        newProfileName = ""
-                        profileStatus = "Profile created. Add its TorBox key below."
-                    } else {
-                        profileStatus = "Enter a unique profile name."
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 46, height: 46)
-                        .background(accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(.plain)
-            }
-
-            if !profileStatus.isEmpty {
-                Text(profileStatus)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 8) {
-                Image(systemName: "lock.shield")
-                    .foregroundStyle(.green)
-                Text("Each profile stores its TorBox key separately and securely.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-        }
     }
 
     // MARK: - TorBox

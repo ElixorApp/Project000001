@@ -41,12 +41,6 @@ struct ElixorDiscoveryView: View {
             .padding(.top, 8)
             .padding(.bottom, 30)
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            header
-                .padding(.top, 4)
-                .padding(.bottom, 12)
-                .background(background)
-        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(background)
         .task {
@@ -56,49 +50,6 @@ struct ElixorDiscoveryView: View {
             ElixorTitleDetailView(title: title)
         }
         .preferredColorScheme(.dark)
-    }
-
-    private var header: some View {
-        HStack(spacing: 11) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                accent,
-                                Color(red: 0.20, green: 0.30, blue: 0.75)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 43, height: 43)
-
-                Text("E")
-                    .font(.system(size: 27, weight: .black, design: .rounded))
-                    .foregroundStyle(.white)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("ELIXOR")
-                    .font(.system(size: 23, weight: .black, design: .rounded))
-                    .tracking(3)
-                    .foregroundStyle(.white)
-
-                Text(searchMode ? "SEARCH" : "ENTERTAINMENT")
-                    .font(.system(size: 8, weight: .bold))
-                    .tracking(2.5)
-                    .foregroundStyle(accent)
-            }
-
-            Spacer(minLength: 8)
-
-            Image(systemName: "person.crop.circle")
-                .font(.system(size: 27))
-                .foregroundStyle(.white.opacity(0.85))
-        }
-        .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity)
     }
 
     private var searchField: some View {
