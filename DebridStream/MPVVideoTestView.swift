@@ -103,6 +103,7 @@ private final class MPVVideoController: ObservableObject {
             return
         }
 
+        logBuildCapabilities(context)
         observe(context)
         mpv_set_wakeup_callback(
             context,
@@ -124,6 +125,33 @@ private final class MPVVideoController: ObservableObject {
             return
         }
         log("MPV accepted the stream.")
+    }
+
+    private func logBuildCapabilities(_ context: OpaquePointer) {
+        log("========== MPV BUILD CAPABILITIES ==========")
+
+        if let protocols = getOSDString(context, "protocol-list") {
+            let httpsAvailable = protocols.lowercased().contains("https")
+            log("MPV PROTOCOL LIST: \(protocols)")
+            log("MPV HTTPS PREFIX: \(httpsAvailable ? "PRESENT" : "MISSING")")
+        } else {
+            log("MPV PROTOCOL LIST: unavailable through libmpv.")
+        }
+
+        if let decoders = getOSDString(context, "decoder-list") {
+            let normalized = decoders.lowercased()
+            log("MPV DECODER LIST: \(decoders)")
+            log(
+                "MPV DECODER CHECK: TrueHD=\(normalized.contains("truehd")) | " +
+                "AC3=\(normalized.contains("ac3")) | " +
+                "EAC3=\(normalized.contains("eac3")) | " +
+                "DTS=\(normalized.contains("dca"))"
+            )
+        } else {
+            log("MPV DECODER LIST: unavailable through libmpv.")
+        }
+
+        log("========== END BUILD CAPABILITIES ==========")
     }
 
     private func observe(_ context: OpaquePointer) {
@@ -275,6 +303,13 @@ private final class MPVVideoController: ObservableObject {
         }
         DispatchQueue.main.async { self.status = "MPV stopped." }
         log("MPV engine stopped.")
+    }
+
+    private func getOSDString(_ context: OpaquePointer, _ name: String) -> String? {
+        guard let pointer = mpv_get_property_osd_string(context, name) else { return nil }
+        let value = String(cString: pointer)
+        mpv_free(pointer)
+        return value
     }
 
     private func getString(_ context: OpaquePointer, _ name: String) -> String? {
