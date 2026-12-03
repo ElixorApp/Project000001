@@ -53,12 +53,14 @@ final class MPVVideoController: ObservableObject {
     @Published var logLines: [String] = []
 
     private var mpv: OpaquePointer?
+    private weak var outputLayer: CAMetalLayer?
     private let eventQueue = DispatchQueue(label: "com.elixor.mpv.video.events", qos: .userInitiated)
     private var isStopping = false
 
     func start(url: URL, layer: CAMetalLayer) {
         guard mpv == nil else { return }
         isStopping = false
+        outputLayer = layer
         status = "Creating MPV engine..."
         error = nil
         log("Starting MPV video playback for \(url.host ?? "stream").")
@@ -211,17 +213,32 @@ final class MPVVideoController: ObservableObject {
             "video-params/gamma",
             "video-params/sig-peak",
             "video-params/colormatrix",
+            "video-params/format",
+            "video-params/levels",
+            "video-params/rotate",
             "video-params/colormatrix-input-range",
             "video-params/colormatrix-output-range",
             "video-out-params/primaries",
             "video-out-params/gamma",
             "video-out-params/colormatrix",
+            "video-out-params/levels",
+            "video-out-params/sig-peak",
             "video-out-params/colormatrix-input-range",
             "video-out-params/colormatrix-output-range",
             "video-out-params/pixelformat",
             "video-out-params/hw-pixelformat",
             "target-prim",
             "target-trc",
+            "target-peak",
+            "target-contrast",
+            "icc-profile-auto",
+            "icc-profile",
+            "gpu-api",
+            "gpu-context",
+            "current-gpu-context",
+            "current-vo",
+            "hwdec-current",
+            "display-fps",
             "tone-mapping",
             "target-colorspace-hint",
             "hdr-compute-peak"
@@ -231,6 +248,44 @@ final class MPVVideoController: ObservableObject {
             log("COLOR PROPERTY: \(name)=\(value)")
         }
         log("========== END VIDEO COLOR PIPELINE ==========")
+    }
+
+    // Read-only diagnostics for the actual Core Animation / Metal presentation
+    // surface. Do not change the layer's color configuration during diagnosis.
+    private func logMetalOutputSnapshot(_ context: String) {
+        log("========== METAL / DISPLAY OUTPUT [\\(context)] ==========")
+        guard let layer = outputLayer else {
+            log("METAL OUTPUT: layer unavailable")
+            log("========== END METAL / DISPLAY OUTPUT ==========")
+            return
+        }
+
+        log("METAL LAYER: pixelFormat=\\(layer.pixelFormat.rawValue) (\\(layer.pixelFormat))")
+        log("METAL LAYER: colorspace=\\(String(describing: layer.colorspace?.name))")
+        log("METAL LAYER: wantsExtendedDynamicRangeContent=\\(layer.wantsExtendedDynamicRangeContent)")
+        log("METAL LAYER: framebufferOnly=\\(layer.framebufferOnly)")
+        log("METAL LAYER: contentsScale=\\(layer.contentsScale)")
+        log("METAL LAYER: drawableSize=\\(Int(layer.drawableSize.width))x\\(Int(layer.drawableSize.height))")
+        log("METAL LAYER: opaque=\\(layer.isOpaque)")
+
+        if let device = layer.device {
+            log("METAL DEVICE: name=\\(device.name)")
+            log("METAL DEVICE: lowPower=\\(device.isLowPower) removable=\\(device.isRemovable)")
+        } else {
+            log("METAL DEVICE: unavailable")
+        }
+
+        let screen = (layer.delegate as? UIView)?.window?.screen ?? UIScreen.main
+        log("DISPLAY: gamut=\\(screen.traitCollection.displayGamut.rawValue)")
+        log("DISPLAY: nativeBounds=\\(Int(screen.nativeBounds.width))x\\(Int(screen.nativeBounds.height))")
+        log("DISPLAY: scale=\\(screen.scale) maxFPS=\\(screen.maximumFramesPerSecond)")
+        if #available(iOS 16.0, *) {
+            log("DISPLAY EDR: currentHeadroom=\\(screen.currentEDRHeadroom)")
+            log("DISPLAY EDR: potentialHeadroom=\\(screen.potentialEDRHeadroom)")
+        } else {
+            log("DISPLAY EDR: unavailable (requires iOS 16+)")
+        }
+        log("========== END METAL / DISPLAY OUTPUT ==========")
     }
 
     private func scheduleDrain() {
@@ -249,10 +304,13 @@ final class MPVVideoController: ObservableObject {
                 log("EVENT: FILE_LOADED")
                 refresh(context)
                 logColorPipelineSnapshot(context)
+                logMetalOutputSnapshot("FILE_LOADED")
                 DispatchQueue.main.async { self.status = "Video loaded." }
             case MPV_EVENT_PLAYBACK_RESTART:
                 log("EVENT: PLAYBACK_RESTART")
                 refresh(context)
+                logColorPipelineSnapshot(context)
+                logMetalOutputSnapshot("PLAYBACK_RESTART")
                 DispatchQueue.main.async { self.status = "Playing with MPV." }
             case MPV_EVENT_PROPERTY_CHANGE:
                 refresh(context)
