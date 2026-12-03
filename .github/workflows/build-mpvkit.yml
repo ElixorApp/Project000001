@@ -13,8 +13,9 @@ jobs:
 
     steps:
       - name: Install build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
-          brew update
           brew install pkg-config wget meson ninja nasm sdl2 cmake
 
       - name: Clone Nuvio MPVKit source
