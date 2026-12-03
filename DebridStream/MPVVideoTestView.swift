@@ -87,6 +87,9 @@ final class MPVVideoController: ObservableObject {
             ("vo", "gpu-next"),
             ("gpu-api", "vulkan"),
             ("gpu-context", "moltenvk"),
+            // MoltenVK is Vulkan, where mpv's "auto" mode does not enable
+            // swapchain colorspace hints. The EDR context supplies scRGB.
+            ("target-colorspace-hint", "yes"),
             ("ao", "audiounit"),
             ("audio-channels", "auto"),
             ("hwdec", "auto-safe"),
