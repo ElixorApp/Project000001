@@ -7,6 +7,7 @@ struct ElixorSubtitleStyle: Codable, Equatable {
     var textColor: String = "#FFFFFF"
     var outlineSize: Double = 2
     var delay: Double = 0
+    var autoSync: Bool = true
 }
 
 final class SubtitlePreferences: ObservableObject {
@@ -98,6 +99,22 @@ struct SubtitleSettingsPanel: View {
                     .tint(.blue)
             }
 
+            Toggle(isOn: Binding(
+                get: { style.autoSync },
+                set: { value in
+                    style.autoSync = value
+                    onChange(style)
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Auto-sync").font(.system(size: 14, weight: .semibold))
+                    Text("Correct common subtitle timing issues automatically.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tint(.blue)
+
             if showsDelay {
                 Divider().overlay(.white.opacity(0.12))
                 VStack(alignment: .leading, spacing: 9) {
@@ -112,16 +129,29 @@ struct SubtitleSettingsPanel: View {
                     Text("Negative values show subtitles earlier. Positive values show them later.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    Slider(value: binding(\.delay), in: -10...10, step: 0.1)
-                        .tint(.blue)
+                    HStack(spacing: 12) {
+                        Button {
+                            setDelay(max(-10, style.delay - 0.1))
+                        } label: {
+                            Image(systemName: "minus.circle.fill").font(.system(size: 25))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.blue)
+                        Slider(value: binding(\.delay), in: -10...10, step: 0.1)
+                            .tint(.blue)
+                        Button {
+                            setDelay(min(10, style.delay + 0.1))
+                        } label: {
+                            Image(systemName: "plus.circle.fill").font(.system(size: 25))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.blue)
+                    }
                     HStack {
                         Text("−10s")
                         Spacer()
-                        Button("Reset to 0") {
-                            style.delay = 0
-                            onChange(style)
-                        }
-                        .font(.system(size: 11, weight: .semibold))
+                        Button("Reset") { setDelay(0) }
+                            .font(.system(size: 11, weight: .semibold))
                         Spacer()
                         Text("+10s")
                     }
@@ -143,6 +173,11 @@ struct SubtitleSettingsPanel: View {
     private var delayLabel: String {
         let amount = style.delay
         return amount == 0 ? "0.0s" : String(format: "%+.1fs", amount)
+    }
+
+    private func setDelay(_ value: Double) {
+        style.delay = (value * 10).rounded() / 10
+        onChange(style)
     }
 
     private func binding(_ keyPath: WritableKeyPath<ElixorSubtitleStyle, Double>) -> Binding<Double> {
