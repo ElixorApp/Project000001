@@ -157,5 +157,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Elixor-unsigned-IPA
-          path: DebridStream-unsigned.ipa
+          path: Elixor-unsigned.ipa
           retention-days: 30
