@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-struct ElixorSavedList: Codable, Identifiable, Equatable {
+struct ElixorSavedList: Codable, Identifiable {
     var id: UUID
     var name: String
     var titles: [TMDBTitle]

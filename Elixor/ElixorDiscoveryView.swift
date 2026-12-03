@@ -1203,7 +1203,7 @@ private struct DiscoveryCollectionView: View {
                         .foregroundStyle(.white)
                 }
             }
-            .navigationDestination(item: $selectedTitle) { item in
+            .fullScreenCover(item: $selectedTitle) { item in
                 ElixorTitleDetailView(title: item)
             }
         }
