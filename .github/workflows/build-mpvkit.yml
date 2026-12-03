@@ -38,7 +38,7 @@ jobs:
         run: |
           set -e
           echo "===== Generated ARM64 FFmpeg configuration files ====="
-          find dist/FFmpeg/ios -type f \\( -name "config.h" -o -name "config_components.h" -o -name "config.mak" \\) -print
+          find dist/FFmpeg/ios -type f \( -name "config.h" -o -name "config_components.h" -o -name "config.mak" \) -print
           echo "===== Search generated ARM64 config ====="
           grep -R -n -E 'CONFIG_(TRUEHD_DECODER|MLP_DECODER|HTTPS_PROTOCOL|GNUTLS|TLS_PROTOCOL|HTTP_PROTOCOL)([ =]|$)' dist/FFmpeg/ios/thin/arm64 dist/FFmpeg/ios/scratch/arm64 2>/dev/null || true
           echo "===== Confirm requested configure flags ====="
