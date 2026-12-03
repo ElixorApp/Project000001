@@ -1,7 +1,7 @@
 name: Elixor
 
 options:
-  bundleIdPrefix: com.debridstream
+  bundleIdPrefix: com.elixor
   deploymentTarget:
     iOS: "16.0"
 
@@ -25,6 +25,7 @@ targets:
         product: MPVKit
     settings:
       base:
+        # Preserve the existing app identity so upgrades retain the current container and LiveContainer slot.
         PRODUCT_BUNDLE_IDENTIFIER: com.debridstream.ios
         PRODUCT_NAME: Elixor
         GENERATE_INFOPLIST_FILE: YES
