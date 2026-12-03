@@ -8,7 +8,7 @@ struct TMDBResponse: Decodable {
     let results: [TMDBTitle]
 }
 
-struct TMDBTitle: Decodable, Identifiable {
+struct TMDBTitle: Codable, Identifiable {
     let id: Int
     let title: String?
     let name: String?
@@ -18,6 +18,7 @@ struct TMDBTitle: Decodable, Identifiable {
     let release_date: String?
     let first_air_date: String?
     let vote_average: Double?
+    let popularity: Double?
     let media_type: String?
 
     var displayTitle: String {
@@ -221,6 +222,38 @@ final class TMDBService {
     func fetchPopularTV() async throws -> [TMDBTitle] {
         let response: TMDBResponse = try await request(
             path: "/tv/popular"
+        )
+        return response.results
+    }
+
+    func fetchTopMovies() async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/discover/movie",
+            queryItems: [
+                URLQueryItem(name: "sort_by", value: "popularity.desc"),
+                URLQueryItem(name: "include_adult", value: "false"),
+                URLQueryItem(name: "page", value: "1")
+            ]
+        )
+        return response.results.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }.prefix(10).map { $0 }
+    }
+
+    func fetchTopTV() async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/discover/tv",
+            queryItems: [URLQueryItem(name: "sort_by", value: "popularity.desc"), URLQueryItem(name: "page", value: "1")]
+        )
+        return response.results.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }.prefix(10).map { $0 }
+    }
+
+    func fetchByGenre(_ genreID: Int, mediaType: String) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/discover/\(mediaType)",
+            queryItems: [
+                URLQueryItem(name: "with_genres", value: String(genreID)),
+                URLQueryItem(name: "sort_by", value: "popularity.desc"),
+                URLQueryItem(name: "include_adult", value: "false")
+            ]
         )
         return response.results
     }

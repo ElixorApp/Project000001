@@ -10,6 +10,12 @@ struct ElixorDiscoveryView: View {
     @State private var searchResults: [TMDBTitle] = []
     @State private var searchText = ""
     @State private var selectedHomeFilter = "For You"
+    @State private var isCategoryMenuPresented = false
+    @State private var selectedGenre: (name: String, movieID: Int, tvID: Int)?
+    @State private var topMovies: [TMDBTitle] = []
+    @State private var topShows: [TMDBTitle] = []
+    @State private var genreResults: [TMDBTitle] = []
+    @State private var myList: [TMDBTitle] = UserDefaults.standard.data(forKey: "com.elixor.my-list.v1").flatMap { try? JSONDecoder().decode([TMDBTitle].self, from: $0) } ?? []
     @State private var selectedTitle: TMDBTitle?
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -36,21 +42,19 @@ struct ElixorDiscoveryView: View {
                         }
 
                         if selectedHomeFilter == "For You" {
-                            posterRow(title: "TOP 10 MOVIES", items: movies, ranked: true)
-                            posterRow(title: "TOP 10 TV SHOWS", items: shows, ranked: true)
+                            posterRow(title: "TOP 10 MOVIES · TMDB POPULARITY", items: topMovies, ranked: true)
+                            posterRow(title: "TOP 10 TV SHOWS · TMDB POPULARITY", items: topShows, ranked: true)
                             posterRow(title: "Trending This Week", items: trending)
                             posterRow(title: "Popular Movies", items: movies)
                             posterRow(title: "Popular Series", items: shows)
                         } else if selectedHomeFilter == "Movies" {
                             posterRow(title: "Popular Movies", items: movies)
                             posterRow(title: "Top 10 Movies", items: movies, ranked: true)
-                        } else if selectedHomeFilter == "TV Shows" {
+                        } else if selectedHomeFilter == "Shows" {
+                            posterRow(title: "Top 10 TV Shows · TMDB Popularity", items: topShows, ranked: true)
                             posterRow(title: "Popular TV Shows", items: shows)
-                            posterRow(title: "Top 10 TV Shows", items: shows, ranked: true)
-                        } else if selectedHomeFilter == "Anime" {
-                            posterRow(title: "Anime", items: trending.filter { $0.displayTitle.localizedCaseInsensitiveContains("anime") })
-                        } else {
-                            posterRow(title: "Recently Added", items: trending)
+                        } else if let selectedGenre {
+                            posterRow(title: selectedGenre.name, items: genreResults)
                         }
 
                         if !isLoading, trending.isEmpty && movies.isEmpty && shows.isEmpty {
@@ -74,27 +78,95 @@ struct ElixorDiscoveryView: View {
     }
 
     private var homeCategoryBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 9) {
-                ForEach(["For You", "Movies", "TV Shows", "Anime", "Recently Added"], id: \.self) { category in
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 0) {
+                ForEach(["For You", "Movies", "Shows"], id: \.self) { category in
                     Button {
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
                             selectedHomeFilter = category
+                            selectedGenre = nil
+                            isCategoryMenuPresented = false
                         }
                     } label: {
-                        Text(category)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(selectedHomeFilter == category ? .black : .white.opacity(0.82))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .background(selectedHomeFilter == category ? Color.white : Color.white.opacity(0.075))
-                            .clipShape(Capsule())
+                        VStack(spacing: 8) {
+                            Text(category)
+                                .font(.system(size: 14, weight: selectedHomeFilter == category ? .bold : .semibold))
+                                .foregroundStyle(selectedHomeFilter == category ? .white : .white.opacity(0.62))
+                            Capsule()
+                                .fill(selectedHomeFilter == category ? accent : .clear)
+                                .frame(height: 3)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.plain)
                 }
+                Button {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        isCategoryMenuPresented.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("Categories")
+                            .font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .rotationEffect(.degrees(isCategoryMenuPresented ? 180 : 0))
+                    }
+                    .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? .white : .white.opacity(0.68))
+                    .padding(.leading, 8)
+                    .padding(.bottom, 10)
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 20)
+
+            if isCategoryMenuPresented {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+                    ForEach(genreOptions, id: \.name) { genre in
+                        Button {
+                            Task {
+                                selectedGenre = genre
+                                selectedHomeFilter = "Categories"
+                                isCategoryMenuPresented = false
+                                await loadGenre(genre)
+                            }
+                        } label: {
+                            HStack {
+                                Text(genre.name)
+                                    .font(.system(size: 13, weight: .semibold))
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.45))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.075))
+                            .clipShape(RoundedRectangle(cornerRadius: 11))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(14)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.09), lineWidth: 1))
+                .padding(.horizontal, 20)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
+    }
+
+    private var genreOptions: [(name: String, movieID: Int, tvID: Int)] {
+        [
+            ("Action", 28, 10759), ("Adventure", 12, 10759),
+            ("Animation", 16, 16), ("Comedy", 35, 35),
+            ("Crime", 80, 80), ("Documentary", 99, 99),
+            ("Drama", 18, 18), ("Family", 10751, 10751),
+            ("Fantasy", 14, 10765), ("Horror", 27, 0),
+            ("Mystery", 9648, 9648), ("Romance", 10749, 0),
+            ("Science Fiction", 878, 10765), ("Thriller", 53, 0)
+        ]
     }
 
     private var searchField: some View {
@@ -196,77 +268,99 @@ struct ElixorDiscoveryView: View {
     }
 
     private func featuredCard(_ item: TMDBTitle) -> some View {
-        Button {
-            selectedTitle = item
-        } label: {
-            GeometryReader { geometry in
-                ZStack(alignment: .bottomLeading) {
-                    if let url = item.backdropURL {
-                        AsyncImage(url: url) { phase in
-                            if let image = phase.image {
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(
-                                        width: geometry.size.width,
-                                        height: geometry.size.height
-                                    )
-                                    .clipped()
-                            } else {
-                                featuredPlaceholder
+        VStack(alignment: .leading, spacing: 13) {
+            ZStack(alignment: .bottomLeading) {
+                GeometryReader { geometry in
+                    Group {
+                        if let url = item.posterURL {
+                            AsyncImage(url: url) { phase in
+                                if let image = phase.image {
+                                    image.resizable().scaledToFill()
+                                } else { featuredPlaceholder }
                             }
-                        }
-                    } else {
-                        featuredPlaceholder
+                        } else { featuredPlaceholder }
                     }
-
-                    LinearGradient(
-                        colors: [
-                            .clear,
-                            .black.opacity(0.35),
-                            .black.opacity(0.95)
-                        ],
-                        startPoint: .center,
-                        endPoint: .bottom
-                    )
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("TRENDING NOW")
-                            .font(.system(size: 10, weight: .bold))
-                            .tracking(2)
-                            .foregroundStyle(accent)
-
-                        Text(item.displayTitle)
-                            .font(.system(size: 27, weight: .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-
-                        HStack(spacing: 10) {
-                            Label(item.rating, systemImage: "star.fill")
-                            Text(item.releaseYear)
-                            Text(item.isTV ? "TV SERIES" : "MOVIE")
-                        }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-
-                        Label("View Details", systemImage: "play.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(accent)
-                            .clipShape(Capsule())
-                            .padding(.top, 4)
-                    }
-                    .padding(20)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
                 }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 20))
+
+                LinearGradient(colors: [.clear, .black.opacity(0.28), .black.opacity(0.96)], startPoint: .center, endPoint: .bottom)
+
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("ELIXOR FEATURED")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(2)
+                        .foregroundStyle(accent)
+                    Text(item.displayTitle)
+                        .font(.system(size: 29, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                    HStack(spacing: 10) {
+                        Label(item.rating, systemImage: "star.fill")
+                        if !item.releaseYear.isEmpty { Text(item.releaseYear) }
+                        Text(item.isTV ? "SERIES" : "MOVIE")
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.82))
+                    HStack(spacing: 10) {
+                        Button { selectedTitle = item } label: {
+                            Label("Play", systemImage: "play.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.black)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(.white, in: Capsule())
+                        }
+                        Button { toggleMyList(item) } label: {
+                            Label(isInMyList(item) ? "In My List" : "My List",
+                                  systemImage: isInMyList(item) ? "checkmark" : "plus")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(Color.white.opacity(0.18), in: Capsule())
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 3)
+                }
+                .padding(19)
             }
-            .frame(height: 265)
-            .padding(.horizontal, 20)
+            .frame(height: 475)
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.09), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+    }
+
+    private func isInMyList(_ item: TMDBTitle) -> Bool {
+        myList.contains { $0.id == item.id && $0.mediaType == item.mediaType }
+    }
+
+    private func toggleMyList(_ item: TMDBTitle) {
+        if isInMyList(item) {
+            myList.removeAll { $0.id == item.id && $0.mediaType == item.mediaType }
+        } else {
+            myList.append(item)
+        }
+        if let data = try? JSONEncoder().encode(myList) {
+            UserDefaults.standard.set(data, forKey: "com.elixor.my-list.v1")
+        }
+    }
+
+    @MainActor
+    private func loadGenre(_ genre: (name: String, movieID: Int, tvID: Int)) async {
+        do {
+            let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
+            let genreID = mediaType == "tv" ? genre.tvID : genre.movieID
+            guard genreID > 0 else {
+                genreResults = []
+                return
+            }
+            genreResults = try await TMDBService.shared.fetchByGenre(genreID, mediaType: mediaType)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private var featuredPlaceholder: some View {
@@ -394,16 +488,18 @@ struct ElixorDiscoveryView: View {
             async let trendingTask = TMDBService.shared.fetchTrending()
             async let moviesTask = TMDBService.shared.fetchPopularMovies()
             async let showsTask = TMDBService.shared.fetchPopularTV()
+            async let topMoviesTask = TMDBService.shared.fetchTopMovies()
+            async let topShowsTask = TMDBService.shared.fetchTopTV()
 
-            let (newTrending, newMovies, newShows) = try await (
-                trendingTask,
-                moviesTask,
-                showsTask
+            let (newTrending, newMovies, newShows, newTopMovies, newTopShows) = try await (
+                trendingTask, moviesTask, showsTask, topMoviesTask, topShowsTask
             )
 
             trending = newTrending
             movies = newMovies
             shows = newShows
+            topMovies = newTopMovies
+            topShows = newTopShows
         } catch {
             errorMessage = error.localizedDescription
         }
