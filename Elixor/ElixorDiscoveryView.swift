@@ -9,6 +9,7 @@ struct ElixorDiscoveryView: View {
     @State private var shows: [TMDBTitle] = []
     @State private var searchResults: [TMDBTitle] = []
     @State private var searchText = ""
+    @State private var selectedHomeFilter = "For You"
     @State private var selectedTitle: TMDBTitle?
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -23,18 +24,30 @@ struct ElixorDiscoveryView: View {
                     searchField
                     searchContent
                 } else {
-                    if let featured = trending.first {
-                        featuredCard(featured)
-                    }
+                    homeCategoryBar
 
-                    if isLoading {
+                    if isLoading && trending.isEmpty {
                         loadingView
-                    } else if let errorMessage {
+                    } else if let errorMessage, trending.isEmpty {
                         errorView(errorMessage)
                     } else {
-                        posterRow(title: "Trending This Week", items: trending)
-                        posterRow(title: "Popular Movies", items: movies)
-                        posterRow(title: "Popular TV Shows", items: shows)
+                        if selectedHomeFilter == "For You", let featured = trending.first {
+                            featuredCard(featured)
+                        }
+
+                        if selectedHomeFilter == "For You" {
+                            posterRow(title: "Trending This Week", items: trending)
+                            posterRow(title: "Popular Movies", items: movies)
+                            posterRow(title: "Popular Series", items: shows)
+                        } else if selectedHomeFilter == "Movies" {
+                            posterRow(title: "Popular Movies", items: movies)
+                        } else {
+                            posterRow(title: "Popular Series", items: shows)
+                        }
+
+                        if !isLoading, trending.isEmpty && movies.isEmpty && shows.isEmpty {
+                            errorView(errorMessage ?? "Your discovery feed is empty.")
+                        }
                     }
                 }
             }
@@ -50,6 +63,30 @@ struct ElixorDiscoveryView: View {
             ElixorTitleDetailView(title: title)
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var homeCategoryBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 9) {
+                ForEach(["For You", "Movies", "Series"], id: \.self) { category in
+                    Button {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            selectedHomeFilter = category
+                        }
+                    } label: {
+                        Text(category)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(selectedHomeFilter == category ? .black : .white.opacity(0.82))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .background(selectedHomeFilter == category ? Color.white : Color.white.opacity(0.075))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
     }
 
     private var searchField: some View {
