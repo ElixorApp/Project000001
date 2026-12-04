@@ -1007,6 +1007,19 @@ struct ElixorTitleDetailView: View {
                 Task {
                     if let effectiveResumeEpisode {
                         await playSavedEpisode(effectiveResumeEpisode)
+                    } else if currentTitle.isTV {
+                        if episodes.isEmpty,
+                           let firstSeason = seasons.first(where: { $0.season_number == 1 }) ?? seasons.first {
+                            await loadSeason(firstSeason.season_number)
+                        }
+                        if let firstEpisode = episodes
+                            .filter({ $0.episode_number > 0 })
+                            .sorted(by: { $0.episode_number < $1.episode_number })
+                            .first {
+                            await playEpisode(firstEpisode)
+                        } else {
+                            playbackError = "Elixor couldn't load the first episode. Try selecting Season 1 manually."
+                        }
                     } else {
                         await playCurrentTitle()
                     }
@@ -1430,10 +1443,14 @@ struct ElixorTitleDetailView: View {
         }
         playerDisplayTitle = "\(currentTitle.displayTitle) · \(episode.displayCode) · \(episode.name)"
         playbackError = nil
+        let playerAlreadyPresented = showPlayer
         availableStreams = []
-        streamURL = nil
+        if !playerAlreadyPresented {
+            streamURL = nil
+        }
         defer { loadingEpisodeID = nil }
 
+        var didSelectInitialStream = false
         let streams = await ElixorPlaybackService.shared.findStreams(
             for: currentTitle,
             seasonNumber: episode.season_number,
@@ -1442,7 +1459,8 @@ struct ElixorTitleDetailView: View {
             if !availableStreams.contains(where: { $0.id == stream.id }) {
                 availableStreams.append(stream)
             }
-            if streamURL == nil {
+            if !didSelectInitialStream {
+                didSelectInitialStream = true
                 streamURL = stream.url
                 showPlayer = true
             }
@@ -1488,9 +1506,7 @@ struct ElixorTitleDetailView: View {
     @MainActor
     private func playNextEpisodeFromPlayer() async {
         guard let nextEpisode = nextEpisodeForPlayback else { return }
-        showPlayer = false
-        streamURL = nil
-        try? await Task.sleep(nanoseconds: 400_000_000)
+        // Keep the full-screen player mounted while the next source is resolved.
         await playEpisode(nextEpisode)
     }
 
