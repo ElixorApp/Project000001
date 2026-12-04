@@ -443,10 +443,10 @@ final class MPVVideoController: ObservableObject {
             let activeTrack = found.first(where: { $0.type == "audio" && $0.id == audio })
             if let pending = pendingAudioSwitch, pending.trackID == audio {
                 let elapsed = max(0, (CACurrentMediaTime() - pending.startedAt) * 1000)
-                log("AUDIO TRACK SWITCH CONFIRMED: track=\(audio), reason=\(pending.reason), codec=\(activeTrack?.codec ?? \"unknown\"), channels=\(activeTrack?.channels ?? \"unknown\"), elapsed_ms=\(String(format: \"%.1f\", elapsed))")
+                log("AUDIO TRACK SWITCH CONFIRMED: track=\(audio), reason=\(pending.reason), codec=\(activeTrack?.codec ?? "unknown"), channels=\(activeTrack?.channels ?? "unknown"), elapsed_ms=\(String(format: "%.1f", elapsed))")
                 pendingAudioSwitch = nil
             } else {
-                log("AUDIO TRACK ACTIVE: track=\(audio), codec=\(activeTrack?.codec ?? \"unknown\"), channels=\(activeTrack?.channels ?? \"unknown\")")
+                log("AUDIO TRACK ACTIVE: track=\(audio), codec=\(activeTrack?.codec ?? "unknown"), channels=\(activeTrack?.channels ?? "unknown")")
             }
             lastObservedAudioTrackID = audio
         }
