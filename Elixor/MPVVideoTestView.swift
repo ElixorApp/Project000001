@@ -251,6 +251,10 @@ final class MPVVideoController: ObservableObject {
             ("time-pos", MPV_FORMAT_DOUBLE),
             ("duration", MPV_FORMAT_DOUBLE),
             ("pause", MPV_FORMAT_FLAG),
+            // With keep-open=yes, MPV holds the final frame instead of
+            // unloading the file, so END_FILE may not be emitted. Observe
+            // eof-reached to detect the completed playback state directly.
+            ("eof-reached", MPV_FORMAT_FLAG),
             ("track-list", MPV_FORMAT_NODE),
             ("video-codec", MPV_FORMAT_STRING),
             ("audio-codec-name", MPV_FORMAT_STRING),
@@ -411,6 +415,7 @@ final class MPVVideoController: ObservableObject {
         let time = getDouble(context, "time-pos")
         let length = getDouble(context, "duration")
         let isPaused = getFlag(context, "pause")
+        let eofReached = getFlag(context, "eof-reached")
         let count = max(0, min(getInt(context, "track-list/count"), 100))
         var found: [MPVVideoTrack] = []
         if count > 0 {
@@ -466,6 +471,11 @@ final class MPVVideoController: ObservableObject {
             self.tracks = found
             self.selectedAudioID = audio
             self.selectedSubtitleID = subtitle
+            if eofReached && !self.didReachEnd {
+                self.didReachEnd = true
+                self.status = "Episode finished."
+                self.log("PROPERTY: eof-reached=true; natural playback completion detected.")
+            }
         }
     }
 
