@@ -760,6 +760,7 @@ struct ElixorTitleDetailView: View {
     @State private var activeEpisodeSeasonNumber: Int?
     @State private var activeEpisodeNumber: Int?
     @State private var activeEpisodeName: String?
+    @State private var nextEpisodeForPlayback: TMDBEpisode?
     @State private var didAutoResumeEpisode = false
     @State private var isLoading = true
 
@@ -863,7 +864,11 @@ struct ElixorTitleDetailView: View {
                     resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
                     historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
                     historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
-                    historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName
+                    historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
+                    nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
+                    onPlayNextEpisode: playerDisplayTitle == nil ? nil : {
+                        Task { await playNextEpisodeFromPlayer() }
+                    }
                 )
             }
         }
@@ -1419,6 +1424,10 @@ struct ElixorTitleDetailView: View {
         activeEpisodeSeasonNumber = episode.season_number
         activeEpisodeNumber = episode.episode_number
         activeEpisodeName = episode.name
+        nextEpisodeForPlayback = nil
+        Task { @MainActor in
+            nextEpisodeForPlayback = await findNextEpisode(after: episode)
+        }
         playerDisplayTitle = "\(currentTitle.displayTitle) · \(episode.displayCode) · \(episode.name)"
         playbackError = nil
         availableStreams = []
@@ -1443,6 +1452,46 @@ struct ElixorTitleDetailView: View {
             playbackError = "No playable sources were found for \(episode.displayCode). Check your enabled providers."
             playerDisplayTitle = nil
         }
+    }
+
+    @MainActor
+    private func findNextEpisode(after episode: TMDBEpisode) async -> TMDBEpisode? {
+        if episode.season_number == selectedSeasonNumber,
+           let index = episodes.firstIndex(where: { $0.id == episode.id }),
+           episodes.indices.contains(index + 1) {
+            return episodes[index + 1]
+        }
+
+        let laterSeasons = seasons
+            .filter { $0.season_number > episode.season_number }
+            .sorted { $0.season_number < $1.season_number }
+
+        for season in laterSeasons {
+            do {
+                let details = try await TMDBService.shared.fetchTVSeason(
+                    showID: currentTitle.id,
+                    seasonNumber: season.season_number
+                )
+                if let firstEpisode = details.episodes
+                    .filter({ $0.episode_number > 0 })
+                    .sorted(by: { $0.episode_number < $1.episode_number })
+                    .first {
+                    return firstEpisode
+                }
+            } catch {
+                print("Elixor next episode lookup error: \(error.localizedDescription)")
+            }
+        }
+        return nil
+    }
+
+    @MainActor
+    private func playNextEpisodeFromPlayer() async {
+        guard let nextEpisode = nextEpisodeForPlayback else { return }
+        showPlayer = false
+        streamURL = nil
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        await playEpisode(nextEpisode)
     }
 
     @MainActor

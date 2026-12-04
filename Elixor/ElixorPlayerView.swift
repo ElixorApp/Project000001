@@ -45,6 +45,10 @@ struct ElixorPlayerView: View {
     @State private var scrubValue: Double = 0
     @State private var controlsVisible = true
     @State private var hideControlsTask: Task<Void, Never>?
+    @State private var nextEpisodeCountdown = 10
+    @State private var nextEpisodeTask: Task<Void, Never>?
+    let nextEpisode: TMDBEpisode?
+    let onPlayNextEpisode: (() -> Void)?
 
     init(
         url: URL,
@@ -54,7 +58,9 @@ struct ElixorPlayerView: View {
         resumePosition: Double = 0,
         historySeasonNumber: Int? = nil,
         historyEpisodeNumber: Int? = nil,
-        historyEpisodeName: String? = nil
+        historyEpisodeName: String? = nil,
+        nextEpisode: TMDBEpisode? = nil,
+        onPlayNextEpisode: (() -> Void)? = nil
     ) {
         self.url = url
         self.title = title
@@ -63,6 +69,8 @@ struct ElixorPlayerView: View {
         self.historySeasonNumber = historySeasonNumber
         self.historyEpisodeNumber = historyEpisodeNumber
         self.historyEpisodeName = historyEpisodeName
+        self.nextEpisode = nextEpisode
+        self.onPlayNextEpisode = onPlayNextEpisode
         self._streams = streams
         let initial = streams.wrappedValue.first { $0.url == url }
         _activeURL = State(initialValue: url)
@@ -138,6 +146,12 @@ struct ElixorPlayerView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { revealControls() }
+        .onChange(of: controller.didReachEnd) { reachedEnd in
+            if reachedEnd { beginNextEpisodeCountdownIfReady() }
+        }
+        .onChange(of: nextEpisode?.id) { _ in
+            if controller.didReachEnd { beginNextEpisodeCountdownIfReady() }
+        }
         .onChange(of: controller.error) { error in
             guard error != nil else { return }
             waitingForAutomaticFallback = true
@@ -177,6 +191,7 @@ struct ElixorPlayerView: View {
         .onDisappear {
             hideControlsTask?.cancel()
             fallbackNoticeTask?.cancel()
+            nextEpisodeTask?.cancel()
             if let historyTitle,
                resumePosition <= 15 || didApplyResumePosition {
                 watchHistory.recordProgress(
@@ -690,7 +705,11 @@ struct ElixorPlayerView: View {
                 .padding(.horizontal, 18).padding(.bottom, 12)
             }
 
-            if let error = controller.error {
+            if controller.didReachEnd, let nextEpisode {
+                nextEpisodeCard(nextEpisode)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(10)
+            } else if let error = controller.error {
                 VStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle").font(.title2)
                     Text("MPV couldn't play this source").font(.headline)
@@ -733,6 +752,77 @@ struct ElixorPlayerView: View {
             .ignoresSafeArea().opacity(controlsVisible ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
+    }
+
+    private func beginNextEpisodeCountdownIfReady() {
+        guard controller.didReachEnd, nextEpisode != nil, nextEpisodeTask == nil else { return }
+        hideControlsTask?.cancel()
+        controlsVisible = true
+        nextEpisodeCountdown = 10
+        nextEpisodeTask = Task { @MainActor in
+            while nextEpisodeCountdown > 0 && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                nextEpisodeCountdown -= 1
+            }
+            guard !Task.isCancelled else { return }
+            onPlayNextEpisode?()
+        }
+    }
+
+    private func nextEpisodeCard(_ episode: TMDBEpisode) -> some View {
+        VStack(spacing: 12) {
+            Text("UP NEXT")
+                .font(.system(size: 10, weight: .bold)).tracking(1.6)
+                .foregroundStyle(.white.opacity(0.7))
+            HStack(spacing: 13) {
+                if let url = episode.stillURL {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.1))
+                        }
+                    }
+                    .frame(width: 116, height: 66)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(episode.displayCode)
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.65))
+                    Text(episode.name)
+                        .font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(2)
+                    Text("Starting in \(nextEpisodeCountdown)s")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.65))
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 10) {
+                Button {
+                    nextEpisodeTask?.cancel()
+                    onPlayNextEpisode?()
+                } label: {
+                    Label("Play now", systemImage: "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(.white, in: Capsule()).foregroundStyle(.black)
+                }
+                Button {
+                    nextEpisodeTask?.cancel()
+                    nextEpisodeTask = nil
+                } label: {
+                    Text("Cancel")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(.white.opacity(0.13), in: Capsule()).foregroundStyle(.white)
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: 360)
+        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.12), lineWidth: 1))
+        .padding(.horizontal, 24)
     }
 
     private func subtitleTrackRow(title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {

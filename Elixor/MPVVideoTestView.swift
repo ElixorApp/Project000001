@@ -96,6 +96,7 @@ final class MPVVideoController: ObservableObject {
     @Published var selectedSubtitleID: Int?
     @Published var logLines: [String] = []
     @Published private(set) var loadedFileCount = 0
+    @Published private(set) var didReachEnd = false
 
     private var mpv: OpaquePointer?
     private weak var outputLayer: CAMetalLayer?
@@ -108,6 +109,7 @@ final class MPVVideoController: ObservableObject {
     func start(url: URL, layer: CAMetalLayer) {
         guard mpv == nil else { return }
         isStopping = false
+        didReachEnd = false
         outputLayer = layer
         status = "Creating MPV engine..."
         error = nil
@@ -387,6 +389,14 @@ final class MPVVideoController: ObservableObject {
                         let message = errorDescription(end.error)
                         DispatchQueue.main.async { self.error = message; self.status = "Playback error." }
                         log("END_FILE ERROR: \(message)")
+                    } else if end.reason == MPV_END_FILE_REASON_EOF {
+                        log("EVENT: END_FILE reached natural EOF.")
+                        DispatchQueue.main.async {
+                            self.didReachEnd = true
+                            self.status = "Episode finished."
+                        }
+                    } else {
+                        log("EVENT: END_FILE reason=\(end.reason) (not natural EOF).")
                     }
                 }
             case MPV_EVENT_SHUTDOWN:
@@ -461,6 +471,7 @@ final class MPVVideoController: ObservableObject {
 
     func load(url: URL) {
         guard mpv != nil else { return }
+        didReachEnd = false
         lastAudioPreferenceSignature = ""
         lastSubtitlePreferenceSignature = ""
         error = nil
