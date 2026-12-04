@@ -105,6 +105,7 @@ final class MPVVideoController: ObservableObject {
     private var lastAudioPreferenceSignature = ""
     private var lastSubtitlePreferenceSignature = ""
     private var lastObservedAudioTrackID: Int?
+    private var lastObservedSubtitleTrackID: Int?
     private var pendingAudioSwitch: (trackID: Int, startedAt: CFTimeInterval, reason: String)?
     private var videoFitMode = false
 
@@ -379,6 +380,7 @@ final class MPVVideoController: ObservableObject {
                 refresh(context)
                 logColorPipelineSnapshot(context)
                 logMetalOutputSnapshot("PLAYBACK_RESTART")
+                logSubtitleRenderSnapshot("PLAYBACK_RESTART")
                 DispatchQueue.main.async { self.status = "Playing with MPV." }
             case MPV_EVENT_PROPERTY_CHANGE:
                 refresh(context)
@@ -451,6 +453,15 @@ final class MPVVideoController: ObservableObject {
             lastObservedAudioTrackID = audio
         }
         let subtitle = found.first(where: { $0.type == "sub" && $0.selected })?.id
+        if subtitle != lastObservedSubtitleTrackID {
+            lastObservedSubtitleTrackID = subtitle
+            if let subtitle, let activeTrack = found.first(where: { $0.type == "sub" && $0.id == subtitle }) {
+                log("SUBTITLE TRACK ACTIVE: sid=\(subtitle), codec=\(activeTrack.codec), language=\(activeTrack.language), title=\(activeTrack.title.isEmpty ? "untitled" : activeTrack.title)")
+            } else {
+                log("SUBTITLE TRACK ACTIVE: none")
+            }
+            logSubtitleRenderSnapshot("TRACK_CHANGE")
+        }
         let subtitleCandidates = found.filter { $0.type == "sub" }
         let subtitlePrefs = SubtitlePreferences.shared.preferences
         let subtitleTrackSignature = subtitleCandidates
@@ -735,13 +746,35 @@ final class MPVVideoController: ObservableObject {
         let value = id.map(String.init) ?? "no"
         let started = CACurrentMediaTime()
         log("SUBTITLE SELECT BEGIN: sid=\(value)")
+        // Keep MPV's global subtitle visibility in sync with the explicit track choice.
+        let visibility = mpv_set_property_string(mpv, "sub-visibility", id == nil ? "no" : "yes")
+        if visibility < 0 {
+            log("SUBTITLE VISIBILITY UPDATE FAILED: \(errorDescription(visibility))")
+        } else {
+            log("SUBTITLE VISIBILITY REQUESTED: \(id == nil ? "no" : "yes")")
+        }
         let result = mpv_set_property_string(mpv, "sid", value)
         let elapsed = (CACurrentMediaTime() - started) * 1000
         if result < 0 {
             log("SUBTITLE SELECT FAILED after \(String(format: "%.1f", elapsed)) ms: \(errorDescription(result))")
         } else {
             log("SUBTITLE SELECT RETURNED after \(String(format: "%.1f", elapsed)) ms; waiting for MPV track/render events.")
+            logSubtitleRenderSnapshot("SELECT_RETURN")
         }
+    }
+
+    private func logSubtitleRenderSnapshot(_ context: String) {
+        guard let mpv else { return }
+        log("========== SUBTITLE RENDER STATE [\(context)] ==========")
+        for name in [
+            "sid", "sub-visibility", "sub-text", "sub-start", "sub-end",
+            "sub-delay", "sub-pos", "sub-scale", "sub-ass-override",
+            "sub-use-margins", "sub-forced-only", "current-vo"
+        ] {
+            let value = getString(mpv, name) ?? "unavailable"
+            log("SUBTITLE PROPERTY: \(name)=\(value)")
+        }
+        log("========== END SUBTITLE RENDER STATE ==========")
     }
 
     private func setStringProperty(_ name: String, _ value: String) {
