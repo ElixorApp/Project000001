@@ -69,6 +69,28 @@ struct TMDBExternalIDs: Decodable {
     let imdb_id: String?
 }
 
+struct IntroDBTimeSegment: Decodable {
+    let start_sec: Double?
+    let end_sec: Double?
+    let start_ms: Int?
+    let end_ms: Int?
+
+    var startSeconds: Double? {
+        start_sec ?? start_ms.map { Double($0) / 1000 }
+    }
+
+    var endSeconds: Double? {
+        end_sec ?? end_ms.map { Double($0) / 1000 }
+    }
+}
+
+struct IntroDBSegmentsResponse: Decodable {
+    let intro: IntroDBTimeSegment?
+    let recap: IntroDBTimeSegment?
+    let outro: IntroDBTimeSegment?
+    let post_credits: IntroDBTimeSegment?
+}
+
 // MARK: - Full Title Details
 
 struct TMDBTitleDetails: Decodable {
@@ -427,6 +449,28 @@ final class TMDBService {
         )
 
         return externalIDs.imdb_id
+    }
+
+    // MARK: Community Intro / Credits Timestamps
+
+    func fetchIntroDBSegments(
+        imdbID: String,
+        season: Int,
+        episode: Int
+    ) async throws -> IntroDBSegmentsResponse {
+        var components = URLComponents(string: "https://api.introdb.app/segments")
+        components?.queryItems = [
+            URLQueryItem(name: "imdb_id", value: imdbID),
+            URLQueryItem(name: "season", value: String(season)),
+            URLQueryItem(name: "episode", value: String(episode))
+        ]
+        guard let url = components?.url else { throw URLError(.badURL) }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(IntroDBSegmentsResponse.self, from: data)
     }
 
     // MARK: Cast

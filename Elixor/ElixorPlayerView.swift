@@ -49,6 +49,9 @@ struct ElixorPlayerView: View {
     @State private var nextEpisodeTask: Task<Void, Never>?
     @State private var shouldShowNextEpisodeCard = false
     @State private var nextEpisodeWasCancelled = false
+    @State private var introSegment: IntroDBTimeSegment?
+    @State private var isIntroSkipVisible = false
+    @State private var introLookupStarted = false
     let nextEpisode: TMDBEpisode?
     let onPlayNextEpisode: (() -> Void)?
 
@@ -102,6 +105,32 @@ struct ElixorPlayerView: View {
                 .onTapGesture { toggleControls() }
 
             overlay
+
+            if isIntroSkipVisible {
+                Button {
+                    if let end = introSegment?.endSeconds {
+                        controller.seek(to: end + 0.25)
+                    }
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isIntroSkipVisible = false
+                    }
+                    revealControls()
+                } label: {
+                    Label("Skip Intro", systemImage: "forward.end.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 17)
+                        .padding(.vertical, 11)
+                        .background(.black.opacity(0.82), in: Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+                }
+                .padding(.trailing, 22)
+                .padding(.bottom, 112)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .zIndex(15)
+            }
+
             GeometryReader { geometry in
                 if showSubtitles {
                     subtitlePanel(in: geometry.size)
@@ -147,7 +176,12 @@ struct ElixorPlayerView: View {
             Button("Cancel", role: .cancel) {}
         }
         .preferredColorScheme(.dark)
-        .onAppear { revealControls() }
+        .onAppear {
+            revealControls()
+            guard !introLookupStarted else { return }
+            introLookupStarted = true
+            Task { await loadIntroSegment() }
+        }
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled { beginNextEpisodeCountdownIfReady() }
         }
@@ -173,6 +207,7 @@ struct ElixorPlayerView: View {
             showFallbackNotice("Source switched automatically")
         }
         .onChange(of: controller.position) { position in
+            updateIntroSkipVisibility(for: position)
             guard resumePosition <= 15 || didApplyResumePosition else { return }
             if let historyTitle {
                 watchHistory.recordProgress(
@@ -764,6 +799,43 @@ struct ElixorPlayerView: View {
             .ignoresSafeArea().opacity(controlsVisible ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
+    }
+
+    private func loadIntroSegment() async {
+        guard let historyTitle,
+              historyTitle.isTV,
+              let season = historySeasonNumber,
+              let episode = historyEpisodeNumber else { return }
+
+        do {
+            guard let imdbID = try await TMDBService.shared.fetchIMDbID(for: historyTitle) else { return }
+            let segments = try await TMDBService.shared.fetchIntroDBSegments(
+                imdbID: imdbID,
+                season: season,
+                episode: episode
+            )
+            guard !Task.isCancelled else { return }
+            introSegment = segments.intro
+            updateIntroSkipVisibility(for: controller.position)
+        } catch {
+            // Intro timestamps are optional community data. Playback continues normally
+            // when a title or episode has not been indexed or the service is unavailable.
+        }
+    }
+
+    private func updateIntroSkipVisibility(for position: Double) {
+        guard let start = introSegment?.startSeconds,
+              let end = introSegment?.endSeconds,
+              end > start else {
+            isIntroSkipVisible = false
+            return
+        }
+        let shouldShow = position >= max(0, start - 1.5) && position < end
+        if shouldShow != isIntroSkipVisible {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isIntroSkipVisible = shouldShow
+            }
+        }
     }
 
     private func beginNextEpisodeCountdownIfReady() {
