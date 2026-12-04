@@ -929,7 +929,7 @@ final class StreamProviderService {
                     validationName.contains($0)
                 }) else {
                     ElixorDiagnostics.shared.log(
-                        "PROVIDER_PLACEHOLDER_IGNORED provider=\\(provider.name) stream=\\(validationName)"
+                        "PROVIDER_PLACEHOLDER_IGNORED provider=\(provider.name) stream=\(validationName)"
                     )
                     return nil
                 }
@@ -945,13 +945,34 @@ final class StreamProviderService {
                     value(in: item, path: "fileIdx") as? NSNumber
                 )?.intValue
 
+                let rawDirectURL = stringValue(value(in: item, path: "url"))
+                let rawExternalURL = stringValue(value(in: item, path: "externalUrl"))
+                let providerHost = endpoint.host?.lowercased()
+
+                // A scraper may return its own Stremio API endpoint as if it
+                // were a playable media URL. MPV then receives JSON/API output
+                // instead of video (for example, Meteor's own host). Never send
+                // a same-host resolver endpoint directly to the player. If the
+                // row also contains a valid torrent hash, TorBox can still use it.
+                let directURLs = [rawDirectURL, rawExternalURL].compactMap { raw in
+                    raw.flatMap(URL.init(string:))
+                }
+                let containsProviderEndpointURL = directURLs.contains { candidate in
+                    guard let providerHost else { return false }
+                    return candidate.host?.lowercased() == providerHost
+                }
+
+                if containsProviderEndpointURL {
+                    ElixorDiagnostics.shared.log(
+                        "PROVIDER_ENDPOINT_URL_IGNORED provider=\\(provider.name) host=\\(providerHost ?? "unknown")"
+                    )
+                }
+
                 let stream = StremioStream(
                     name: displayName,
                     title: displayName,
-                    url: stringValue(value(in: item, path: "url")),
-                    externalURL: stringValue(
-                        value(in: item, path: "externalUrl")
-                    ),
+                    url: containsProviderEndpointURL ? nil : rawDirectURL,
+                    externalURL: containsProviderEndpointURL ? nil : rawExternalURL,
                     infoHash: hashValue,
                     fileIndex: fileIndex
                 )
