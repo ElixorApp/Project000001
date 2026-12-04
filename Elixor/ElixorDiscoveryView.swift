@@ -830,7 +830,7 @@ struct ElixorTitleDetailView: View {
                     title: playerDisplayTitle ?? currentTitle.displayTitle,
                     streams: $availableStreams,
                     historyTitle: currentTitle,
-                    resumePosition: effectiveResumePosition
+                    resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : 0
                 )
             }
         }
@@ -1330,6 +1330,7 @@ struct ElixorTitleDetailView: View {
                 showID: currentTitle.id,
                 seasonNumber: seasonNumber
             )
+            guard selectedSeasonNumber == seasonNumber else { return }
             episodes = season.episodes.sorted { $0.episode_number < $1.episode_number }
         } catch {
             print("Elixor season load error: \(error.localizedDescription)")
