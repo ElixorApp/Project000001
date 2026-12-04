@@ -243,6 +243,25 @@ struct ElixorPlayerView: View {
                 controller.seek(to: target)
             }
         }
+        .onChange(of: url) { newURL in
+            // Episode handoff: keep the player mounted and replace its media in place.
+            activeURL = newURL
+            attemptedSourceURLs = [newURL.absoluteString]
+            waitingForAutomaticFallback = false
+            automaticFallbackPendingLoad = false
+            didApplyResumePosition = false
+            introLookupStarted = false
+            introSegment = nil
+            creditsSegment = nil
+            isIntroSkipVisible = false
+            isCreditsSkipVisible = false
+            nextEpisodeTask?.cancel()
+            nextEpisodeTask = nil
+            shouldShowNextEpisodeCard = false
+            nextEpisodeWasCancelled = false
+            controller.load(url: newURL)
+            startIntroLookupIfNeeded()
+        }
         .onDisappear {
             hideControlsTask?.cancel()
             fallbackNoticeTask?.cancel()
@@ -852,14 +871,16 @@ struct ElixorPlayerView: View {
     }
 
     private func updateSkipSegmentVisibility(for position: Double) {
-        func contains(_ segment: IntroDBTimeSegment?) -> Bool {
+        func contains(_ segment: IntroDBTimeSegment?, minimumDuration: Double = 0) -> Bool {
             guard let start = segment?.startSeconds,
                   let end = segment?.endSeconds,
-                  end > start else { return false }
+                  end > start,
+                  end - start >= minimumDuration else { return false }
             return position >= max(0, start - 1.5) && position < end
         }
 
-        let showIntro = contains(introSegment)
+        // Tiny community timestamp matches are usually false positives, not useful intros.
+        let showIntro = contains(introSegment, minimumDuration: 30)
         let showCredits = !showIntro && contains(creditsSegment)
         guard showIntro != isIntroSkipVisible || showCredits != isCreditsSkipVisible else { return }
         withAnimation(.easeInOut(duration: 0.18)) {
