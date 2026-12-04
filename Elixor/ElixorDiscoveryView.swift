@@ -643,7 +643,7 @@ struct ElixorDiscoveryView: View {
                 let results = try await TMDBService.shared.fetchRecommendations(for: seed)
                 var seenForSeed = Set<String>()
 
-                for item in results {
+                for (rank, item) in results.enumerated() {
                     let key = "\(item.mediaType)-\(item.id)"
                     guard !watchedKeys.contains(key),
                           !savedKeys.contains(key),
@@ -654,9 +654,7 @@ struct ElixorDiscoveryView: View {
                         firstSeenOrder.append(key)
                     }
                     matchCounts[key, default: 0] += 1
-                    rankTotals[key, default: 0] += results.firstIndex(where: {
-                        $0.id == item.id && $0.mediaType == item.mediaType
-                    }) ?? 0
+                    rankTotals[key, default: 0] += rank
                     popularityTotals[key, default: 0] += item.popularity ?? 0
                 }
             } catch {
