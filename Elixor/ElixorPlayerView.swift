@@ -115,9 +115,9 @@ struct ElixorPlayerView: View {
                 Button {
                     if isCreditsSkipVisible, nextEpisode != nil {
                         ElixorDiagnostics.shared.log("CREDITS_SKIP_AND_NEXT current=\(historySeasonNumber.map(String.init) ?? "?")x\(historyEpisodeNumber.map(String.init) ?? "?") next=\(nextEpisode?.displayCode ?? "none")")
-                        if let target = creditsSegment?.endSeconds {
-                            controller.seek(to: target + 0.25)
-                        }
+                        // This button means skip the credits AND hand off now.
+                        // Seeking to the outro endpoint first can leave the old
+                        // player sitting at its final seconds while stream lookup runs.
                         requestNextEpisode()
                     } else {
                         if let target = isIntroSkipVisible ? introSegment?.endSeconds : creditsSegment?.endSeconds {
