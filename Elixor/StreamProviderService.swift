@@ -964,7 +964,7 @@ final class StreamProviderService {
 
                 if containsProviderEndpointURL {
                     ElixorDiagnostics.shared.log(
-                        "PROVIDER_ENDPOINT_URL_IGNORED provider=\\(provider.name) host=\\(providerHost ?? "unknown")"
+                        "PROVIDER_ENDPOINT_URL_IGNORED provider=\(provider.name) host=\(providerHost ?? "unknown")"
                     )
                 }
 
