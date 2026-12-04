@@ -716,7 +716,10 @@ struct ElixorPlayerView: View {
 
             if shouldShowNextEpisodeCard, let nextEpisode {
                 nextEpisodeCard(nextEpisode)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 18)
+                    .padding(.bottom, 26)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
                     .zIndex(10)
             } else if let error = controller.error {
                 VStack(spacing: 10) {
@@ -786,59 +789,71 @@ struct ElixorPlayerView: View {
     }
 
     private func nextEpisodeCard(_ episode: TMDBEpisode) -> some View {
-        VStack(spacing: 12) {
-            Text("UP NEXT")
-                .font(.system(size: 10, weight: .bold)).tracking(1.6)
-                .foregroundStyle(.white.opacity(0.7))
-            HStack(spacing: 13) {
+        HStack(spacing: 10) {
+            Group {
                 if let url = episode.stillURL {
                     AsyncImage(url: url) { phase in
                         if let image = phase.image {
                             image.resizable().scaledToFill()
                         } else {
-                            RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.1))
+                            RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.1))
                         }
                     }
-                    .frame(width: 116, height: 66)
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                } else {
+                    RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.1))
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(episode.displayCode)
-                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.65))
-                    Text(episode.name)
-                        .font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(2)
-                    Text(nextEpisodeWasCancelled ? "Autoplay canceled" : "Starting in \(nextEpisodeCountdown)s")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.65))
-                }
-                Spacer(minLength: 0)
             }
-            HStack(spacing: 10) {
+            .frame(width: 82, height: 54)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("UP NEXT")
+                    .font(.system(size: 8, weight: .heavy)).tracking(1.2)
+                    .foregroundStyle(.white.opacity(0.62))
+                Text(episode.displayCode)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.68))
+                Text(episode.name)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                Text(nextEpisodeWasCancelled ? "Autoplay canceled" : "Starting in \(nextEpisodeCountdown)s")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: 6) {
                 Button {
                     nextEpisodeTask?.cancel()
                     onPlayNextEpisode?()
                 } label: {
-                    Label("Play now", systemImage: "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(.white, in: Capsule()).foregroundStyle(.black)
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 30, height: 27)
+                        .background(.white, in: Capsule())
                 }
+                .accessibilityLabel("Play next episode now")
+
                 Button {
                     nextEpisodeTask?.cancel()
                     nextEpisodeTask = nil
                     nextEpisodeWasCancelled = true
                 } label: {
                     Text("Cancel")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(.white.opacity(0.13), in: Capsule()).foregroundStyle(.white)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.78))
                 }
+                .accessibilityLabel("Cancel autoplay")
             }
         }
-        .padding(18)
-        .frame(maxWidth: 360)
-        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.12), lineWidth: 1))
-        .padding(.horizontal, 24)
+        .padding(10)
+        .frame(width: 292)
+        .background(.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 16, x: 0, y: 6)
     }
 
     private func subtitleTrackRow(title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
