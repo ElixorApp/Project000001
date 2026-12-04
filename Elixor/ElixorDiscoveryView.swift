@@ -801,17 +801,44 @@ struct ElixorDiscoveryView: View {
             return orderIndex[lhs, default: 0] < orderIndex[rhs, default: 0]
         }
 
-        // If the profile includes Animation, reserve room for a few Japanese
-        // animation discoveries so the superhero recommendation pool cannot bury them.
-        var selectedKeys = Array(orderedKeys.prefix(12))
-        if genreAffinityTotals[16] != nil {
-            let animeKeys = orderedKeys.filter { animeCandidateKeys.contains($0) }
-            for animeKey in animeKeys.prefix(3) where !selectedKeys.contains(animeKey) {
-                if let replaceIndex = selectedKeys.lastIndex(where: { !animeCandidateKeys.contains($0) }) {
-                    selectedKeys[replaceIndex] = animeKey
-                } else if selectedKeys.count < 12 {
-                    selectedKeys.append(animeKey)
-                }
+        // Keep the row genuinely mixed. Japanese animation is important when
+        // present in the profile, but it must not crowd out the other interests.
+        var selectedKeys: [String] = []
+        var selectedMediaCounts: [String: Int] = [:]
+        var selectedAnimationCount = 0
+        var selectedAnimeCount = 0
+
+        for key in orderedKeys {
+            guard selectedKeys.count < 12, let item = candidates[key] else { continue }
+            let isAnime = animeCandidateKeys.contains(key)
+            let isAnimation = item.genre_ids?.contains(16) ?? false
+            let mediaType = item.mediaType
+
+            // Cap anime-specific results and general animation separately.
+            if isAnime && selectedAnimeCount >= 4 { continue }
+            if isAnimation && selectedAnimationCount >= 6 { continue }
+
+            // Prevent either movies or TV from taking the whole row when both exist.
+            if selectedMediaCounts[mediaType, default: 0] >= 8 { continue }
+
+            selectedKeys.append(key)
+            selectedMediaCounts[mediaType, default: 0] += 1
+            if isAnimation { selectedAnimationCount += 1 }
+            if isAnime { selectedAnimeCount += 1 }
+        }
+
+        // Fill any remaining spaces without the media-type cap, while retaining
+        // the animation caps and the global watched/My List exclusions.
+        if selectedKeys.count < 12 {
+            for key in orderedKeys where !selectedKeys.contains(key) {
+                guard selectedKeys.count < 12, let item = candidates[key] else { continue }
+                let isAnime = animeCandidateKeys.contains(key)
+                let isAnimation = item.genre_ids?.contains(16) ?? false
+                if isAnime && selectedAnimeCount >= 4 { continue }
+                if isAnimation && selectedAnimationCount >= 6 { continue }
+                selectedKeys.append(key)
+                if isAnimation { selectedAnimationCount += 1 }
+                if isAnime { selectedAnimeCount += 1 }
             }
         }
         personalizedRecommendations = selectedKeys.compactMap { candidates[$0] }

@@ -26,7 +26,7 @@ final class ElixorPlaybackService {
 
     private init() {}
 
-    private let maximumCandidates = 5
+    private let maximumCandidates = 15
     private let readinessAttempts = 4
 
     // MARK: - Main Playback Search
@@ -104,8 +104,15 @@ final class ElixorPlaybackService {
 
             providerBatchCount += 1
 
+            let providerSummary = Dictionary(grouping: batch, by: { $0.0.name })
+                .map { "\($0.key):\($0.value.count)" }
+                .sorted()
+                .joined(separator: ", ")
             print(
-                "ELIXOR: Provider batch \(providerBatchCount) received (\(batch.count) results)"
+                "ELIXOR: Provider batch \(providerBatchCount) received (\(batch.count) results) [\(providerSummary)]"
+            )
+            ElixorDiagnostics.shared.log(
+                "PROVIDER_BATCH index=\(providerBatchCount) results=\(batch.count) providers=\(providerSummary)"
             )
 
             // MARK: Direct HTTP Streams

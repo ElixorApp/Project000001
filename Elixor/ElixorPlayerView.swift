@@ -91,6 +91,10 @@ struct ElixorPlayerView: View {
         _attemptedSourceURLs = State(initialValue: [url.absoluteString])
     }
 
+    private var playbackIdentity: String {
+        "\(historyTitle?.id ?? 0):\(historySeasonNumber ?? 0):\(historyEpisodeNumber ?? 0):\(title)"
+    }
+
     private var audioTracks: [MPVVideoTrack] {
         controller.tracks.filter { $0.type == "audio" }
     }
@@ -308,6 +312,26 @@ struct ElixorPlayerView: View {
             isEpisodeHandoffLoading = true
             controller.load(url: newURL)
             startIntroLookupIfNeeded()
+        }
+        .onChange(of: playbackIdentity) { _ in
+            // A newly selected episode can reuse this full-screen player even
+            // when its stream URL arrives later. Clear every prior episode's
+            // countdown/card state immediately so it cannot flash on the new one.
+            nextEpisodeTask?.cancel()
+            nextEpisodeTask = nil
+            shouldShowNextEpisodeCard = false
+            nextEpisodeCountdown = 60
+            nextEpisodeWasCancelled = false
+            didRequestNextEpisode = false
+            isIntroSkipVisible = false
+            isCreditsSkipVisible = false
+            didSkipCredits = false
+            introLookupTask?.cancel()
+            introLookupTask = nil
+            introLookupStarted = false
+            introSegment = nil
+            creditsSegment = nil
+            ElixorDiagnostics.shared.log("PLAYER_EPISODE_IDENTITY_CHANGED identity=\(playbackIdentity)")
         }
         .onDisappear {
             hideControlsTask?.cancel()
