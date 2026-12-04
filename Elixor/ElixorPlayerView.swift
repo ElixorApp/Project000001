@@ -215,6 +215,9 @@ struct ElixorPlayerView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             revealControls()
+            if let historyTitle, !historyTitle.isTV {
+                watchHistory.recordMoviePlaybackStarted(for: historyTitle)
+            }
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
             }
@@ -313,6 +316,13 @@ struct ElixorPlayerView: View {
             introLookupTask?.cancel()
             if let historyTitle,
                resumePosition <= 15 || didApplyResumePosition {
+                if controller.error == nil,
+                   !controller.didReachEnd,
+                   controller.duration > 0,
+                   controller.position >= 30,
+                   controller.position / controller.duration < 0.20 {
+                    watchHistory.recordEarlyExit(for: historyTitle)
+                }
                 watchHistory.recordProgress(
                     for: historyTitle,
                     position: controller.position,
@@ -854,7 +864,11 @@ struct ElixorPlayerView: View {
                             .font(.system(size: 24, weight: .bold)).frame(width: 58, height: 58)
                             .background(.white.opacity(0.2), in: Circle())
                     }
-                    Button { controller.seek(to: controller.position + 10); revealControls() } label: {
+                    Button {
+                        controller.seek(to: controller.position + 10)
+                        if let historyTitle { watchHistory.recordForwardSkip(for: historyTitle) }
+                        revealControls()
+                    } label: {
                         Image(systemName: "goforward.10").font(.system(size: 26, weight: .medium)).frame(width: 48, height: 48)
                     }
                 }
