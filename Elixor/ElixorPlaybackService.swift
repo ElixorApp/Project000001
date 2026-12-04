@@ -557,28 +557,42 @@ final class ElixorPlaybackService {
         return videoFiles.max { ($0.size ?? 0) < ($1.size ?? 0) }
     }
 
-    // MARK: - Quality Ranking
+    // MARK: - Playback-Aware Source Ranking
 
+    /// Resolution still matters, but codec compatibility matters too.
+    /// AV1 hardware decoding is not available on every supported iPhone, so
+    /// an AV1 encode should not automatically outrank a slightly lower
+    /// resolution H.264 / HEVC source that VideoToolbox can decode efficiently.
+    /// AV1 is penalized, never excluded: software decoding remains a fallback.
     private func qualityScore(_ value: String) -> Int {
-
         let name = value.lowercased()
 
+        let resolutionScore: Int
         if name.contains("2160") || name.contains("4k") {
-            return 5
+            resolutionScore = 500
+        } else if name.contains("1080") {
+            resolutionScore = 400
+        } else if name.contains("720") {
+            resolutionScore = 300
+        } else if name.contains("480") {
+            resolutionScore = 200
+        } else {
+            resolutionScore = 100
         }
 
-        if name.contains("1080") {
-            return 4
+        let codecAdjustment: Int
+        if name.contains("av1") {
+            codecAdjustment = -100
+        } else if name.contains("hevc") || name.contains("h265") ||
+                    name.contains("h.265") || name.contains("x265") {
+            codecAdjustment = 25
+        } else if name.contains("h264") || name.contains("h.264") ||
+                    name.contains("x264") || name.contains("avc") {
+            codecAdjustment = 15
+        } else {
+            codecAdjustment = 0
         }
 
-        if name.contains("720") {
-            return 3
-        }
-
-        if name.contains("480") {
-            return 2
-        }
-
-        return 1
+        return resolutionScore + codecAdjustment
     }
 }
