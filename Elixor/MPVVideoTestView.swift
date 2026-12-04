@@ -104,6 +104,8 @@ final class MPVVideoController: ObservableObject {
     private var isStopping = false
     private var lastAudioPreferenceSignature = ""
     private var lastSubtitlePreferenceSignature = ""
+    private var lastObservedAudioTrackID: Int?
+    private var pendingAudioSwitch: (trackID: Int, startedAt: CFTimeInterval, reason: String)?
     private var videoFitMode = false
 
     func start(url: URL, layer: CAMetalLayer) {
@@ -363,6 +365,8 @@ final class MPVVideoController: ObservableObject {
             case MPV_EVENT_FILE_LOADED:
                 log("EVENT: FILE_LOADED")
                 lastAudioPreferenceSignature = ""
+                lastObservedAudioTrackID = nil
+                pendingAudioSwitch = nil
                 refresh(context)
                 logColorPipelineSnapshot(context)
                 logMetalOutputSnapshot("FILE_LOADED")
@@ -435,6 +439,17 @@ final class MPVVideoController: ObservableObject {
             }
         }
         let audio = found.first(where: { $0.type == "audio" && $0.selected })?.id
+        if let audio, audio != lastObservedAudioTrackID {
+            let activeTrack = found.first(where: { $0.type == "audio" && $0.id == audio })
+            if let pending = pendingAudioSwitch, pending.trackID == audio {
+                let elapsed = max(0, (CACurrentMediaTime() - pending.startedAt) * 1000)
+                log("AUDIO TRACK SWITCH CONFIRMED: track=\(audio), reason=\(pending.reason), codec=\(activeTrack?.codec ?? \"unknown\"), channels=\(activeTrack?.channels ?? \"unknown\"), elapsed_ms=\(String(format: \"%.1f\", elapsed))")
+                pendingAudioSwitch = nil
+            } else {
+                log("AUDIO TRACK ACTIVE: track=\(audio), codec=\(activeTrack?.codec ?? \"unknown\"), channels=\(activeTrack?.channels ?? \"unknown\")")
+            }
+            lastObservedAudioTrackID = audio
+        }
         let subtitle = found.first(where: { $0.type == "sub" && $0.selected })?.id
         let subtitleCandidates = found.filter { $0.type == "sub" }
         let subtitlePrefs = SubtitlePreferences.shared.preferences
@@ -482,6 +497,8 @@ final class MPVVideoController: ObservableObject {
     func load(url: URL) {
         guard mpv != nil else { return }
         didReachEnd = false
+        lastObservedAudioTrackID = nil
+        pendingAudioSwitch = nil
         lastAudioPreferenceSignature = ""
         lastSubtitlePreferenceSignature = ""
         error = nil
@@ -521,8 +538,22 @@ final class MPVVideoController: ObservableObject {
     }
 
     func selectAudio(_ id: Int) {
-        setStringProperty("aid", String(id))
-        log("Requested audio track ID \(id).")
+        requestAudioTrack(id, reason: "manual")
+    }
+
+    private func requestAudioTrack(_ id: Int, reason: String) {
+        guard let mpv else { return }
+        if selectedAudioID == id {
+            log("AUDIO TRACK SWITCH SKIPPED: track=\(id) is already selected.")
+            return
+        }
+        pendingAudioSwitch = (trackID: id, startedAt: CACurrentMediaTime(), reason: reason)
+        log("AUDIO TRACK SWITCH REQUESTED: track=\(id), reason=\(reason)")
+        let result = mpv_set_property_string(mpv, "aid", String(id))
+        if result < 0 {
+            pendingAudioSwitch = nil
+            log("AUDIO TRACK SWITCH FAILED: track=\(id), reason=\(reason), error=\(errorDescription(result))")
+        }
     }
 
     func applyAudioPreferences(_ preferences: ElixorAudioPreferences) {
@@ -558,7 +589,7 @@ final class MPVVideoController: ObservableObject {
             audioPreferenceScore(lhs, preferences: preferences) < audioPreferenceScore(rhs, preferences: preferences)
         }
         guard let selected, selected.id != currentID else { return }
-        setStringProperty("aid", String(selected.id))
+        requestAudioTrack(selected.id, reason: "automatic-preference")
         log("AUTO AUDIO SELECTION: track=\(selected.id), language=\(selected.language), codec=\(selected.codec), channels=\(selected.channels)")
     }
 
