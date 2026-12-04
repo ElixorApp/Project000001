@@ -50,6 +50,7 @@ struct ElixorPlayerView: View {
     @State private var shouldShowNextEpisodeCard = false
     @State private var nextEpisodeWasCancelled = false
     @State private var didRequestNextEpisode = false
+    @State private var isEpisodeHandoffLoading = false
     @State private var introSegment: IntroDBTimeSegment?
     @State private var creditsSegment: IntroDBTimeSegment?
     @State private var isIntroSkipVisible = false
@@ -202,12 +203,6 @@ struct ElixorPlayerView: View {
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled && !didRequestNextEpisode { beginNextEpisodeCountdownIfReady() }
         }
-        .onChange(of: nextEpisode?.id) { _ in
-            let remaining = max(0, controller.duration - controller.position)
-            if !didRequestNextEpisode && (controller.didReachEnd || remaining <= 60) {
-                beginNextEpisodeCountdownIfReady()
-            }
-        }
         .onChange(of: controller.error) { error in
             guard error != nil else { return }
             waitingForAutomaticFallback = true
@@ -220,6 +215,13 @@ struct ElixorPlayerView: View {
         }
         .onChange(of: controller.loadedFileCount) { count in
             if count > 0 {
+                if isEpisodeHandoffLoading {
+                    isEpisodeHandoffLoading = false
+                    didRequestNextEpisode = false
+                    nextEpisodeWasCancelled = false
+                    shouldShowNextEpisodeCard = false
+                    ElixorDiagnostics.shared.log("PLAYER_HANDOFF_READY loadedFiles=\(count)")
+                }
                 startIntroLookupIfNeeded()
             }
             guard automaticFallbackPendingLoad else { return }
@@ -269,7 +271,10 @@ struct ElixorPlayerView: View {
             nextEpisodeTask = nil
             shouldShowNextEpisodeCard = false
             nextEpisodeWasCancelled = false
-            didRequestNextEpisode = false
+            // Keep the previous episode's autoplay state locked until MPV confirms
+            // that the replacement media has loaded. This prevents stale end-of-file
+            // state from reopening the old Play Next card during the handoff.
+            isEpisodeHandoffLoading = true
             controller.load(url: newURL)
             startIntroLookupIfNeeded()
         }
@@ -907,6 +912,7 @@ struct ElixorPlayerView: View {
     private func beginNextEpisodeCountdownIfReady() {
         guard nextEpisode != nil,
               !didRequestNextEpisode,
+              !isEpisodeHandoffLoading,
               nextEpisodeTask == nil,
               !shouldShowNextEpisodeCard,
               !nextEpisodeWasCancelled else { return }
