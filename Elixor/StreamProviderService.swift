@@ -378,7 +378,11 @@ final class StreamProviderService {
         contentID: String
     ) -> AsyncStream<[(StreamAddon, StremioStream)]> {
 
-        let addons = getAddons().filter { $0.isEnabled }
+        let configuredAddons = getAddons()
+        let addons = configuredAddons.filter { $0.isEnabled }
+        let enabledNames = addons.map(\.name).joined(separator: ",")
+        let disabledNames = configuredAddons.filter { !$0.isEnabled }.map(\.name).joined(separator: ",")
+        ElixorDiagnostics.shared.log("PROVIDER_SEARCH_BEGIN type=\(contentType) enabled=[\(enabledNames)] disabled=[\(disabledNames)]")
 
         return AsyncStream { continuation in
             Task {
@@ -386,6 +390,7 @@ final class StreamProviderService {
 
                     for addon in addons {
                         group.addTask {
+                            ElixorDiagnostics.shared.log("PROVIDER_START name=\(addon.name) format=\(addon.format ?? "stremio")")
                             if addon.format == "purefire" {
 
                                 await self.fetchPureFireStreamsStreaming(
@@ -404,9 +409,12 @@ final class StreamProviderService {
                                 )
 
                                 if !streams.isEmpty {
+                                    ElixorDiagnostics.shared.log("PROVIDER_RESULT name=\(addon.name) count=\(streams.count)")
                                     continuation.yield(
                                         streams.map { (addon, $0) }
                                     )
+                                } else {
+                                    ElixorDiagnostics.shared.log("PROVIDER_EMPTY name=\(addon.name)")
                                 }
                             }
                         }
@@ -532,6 +540,7 @@ final class StreamProviderService {
             contentType: contentType,
             contentID: contentID
         ) else {
+            ElixorDiagnostics.shared.log("PROVIDER_URL_INVALID name=\(addon.name)")
             return []
         }
 
@@ -550,8 +559,12 @@ final class StreamProviderService {
                 for: request
             )
 
-            guard let httpResponse = response as? HTTPURLResponse,
-                  (200...299).contains(httpResponse.statusCode) else {
+            guard let httpResponse = response as? HTTPURLResponse else {
+                ElixorDiagnostics.shared.log("PROVIDER_HTTP_INVALID_RESPONSE name=\(addon.name)")
+                return []
+            }
+            guard (200...299).contains(httpResponse.statusCode) else {
+                ElixorDiagnostics.shared.log("PROVIDER_HTTP_ERROR name=\(addon.name) status=\(httpResponse.statusCode)")
                 return []
             }
 
@@ -559,11 +572,13 @@ final class StreamProviderService {
                 StremioStreamResponse.self,
                 from: data
             )
-
-            return decoded.streams ?? []
+            let streams = decoded.streams ?? []
+            ElixorDiagnostics.shared.log("PROVIDER_HTTP_SUCCESS name=\(addon.name) count=\(streams.count)")
+            return streams
 
         } catch {
             print("Elixor: Stremio request failed: \(error.localizedDescription)")
+            ElixorDiagnostics.shared.log("PROVIDER_REQUEST_ERROR name=\(addon.name) error=\(error.localizedDescription)")
             return []
         }
     }
