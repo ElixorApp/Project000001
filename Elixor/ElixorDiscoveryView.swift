@@ -1392,7 +1392,7 @@ struct ElixorTitleDetailView: View {
         guard let episode = episodes.first(where: {
             $0.season_number == seasonNumber && $0.episode_number == episodeNumber
         }) else {
-            playbackError = "Elixor couldn't find S\\(String(format: "%02d", seasonNumber))E\\(String(format: "%02d", episodeNumber)) in the show's episode list. Try opening that season and selecting the episode directly."
+            playbackError = "Elixor couldn't find S\(String(format: "%02d", seasonNumber))E\(String(format: "%02d", episodeNumber)) in the show's episode list. Try opening that season and selecting the episode directly."
             return
         }
 
