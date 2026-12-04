@@ -590,17 +590,41 @@ struct ElixorDiscoveryView: View {
     }
 
     private var recommendationSeeds: [TMDBTitle] {
+        // Start from recency, not feedback weight alone. Sorting only by
+        // feedback allowed a few repeatedly watched superhero titles to
+        // monopolize all seed slots and hide newer interests such as anime.
         var seen = Set<String>()
-        return watchHistory.recentlyWatched.compactMap { entry in
+        let recentTitles = watchHistory.recentlyWatched.compactMap { entry -> TMDBTitle? in
             let title = entry.title
             let key = "\(title.mediaType)-\(title.id)"
             guard seen.insert(key).inserted else { return nil }
             return title
         }
-        .sorted {
-            watchHistory.recommendationWeight(for: $0) > watchHistory.recommendationWeight(for: $1)
+
+        // Greedily include titles that introduce genres not represented yet.
+        // This keeps the profile responsive to different kinds of viewing
+        // while preserving recency and using feedback later in ranking.
+        var selected: [TMDBTitle] = []
+        var representedGenres = Set<Int>()
+        for title in recentTitles {
+            let genres = Set(title.genre_ids ?? [])
+            let addsGenre = !genres.isEmpty && !genres.isSubset(of: representedGenres)
+            if selected.count < 10 && (selected.count < 3 || addsGenre) {
+                selected.append(title)
+                representedGenres.formUnion(genres)
+            }
+            if selected.count == 10 { break }
         }
-        .prefix(5).map { $0 }
+
+        if selected.count < 10 {
+            for title in recentTitles where !selected.contains(where: {
+                $0.id == title.id && $0.mediaType == title.mediaType
+            }) {
+                selected.append(title)
+                if selected.count == 10 { break }
+            }
+        }
+        return selected
     }
 
     private var recommendationSeedKey: String {
@@ -709,8 +733,8 @@ struct ElixorDiscoveryView: View {
         let orderedKeys = firstSeenOrder.sorted { lhs, rhs in
             let leftMatches = matchWeights[lhs, default: 0]
             let rightMatches = matchWeights[rhs, default: 0]
-            let leftScore = leftMatches + genreAffinityScore(for: lhs) * 0.35
-            let rightScore = rightMatches + genreAffinityScore(for: rhs) * 0.35
+            let leftScore = leftMatches + genreAffinityScore(for: lhs) * 0.75
+            let rightScore = rightMatches + genreAffinityScore(for: rhs) * 0.75
             if abs(leftScore - rightScore) > 0.0001 { return leftScore > rightScore }
 
             let leftRank = rankTotals[lhs, default: 0] / max(0.25, leftMatches)
