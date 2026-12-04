@@ -49,6 +49,7 @@ struct ElixorPlayerView: View {
     @State private var nextEpisodeTask: Task<Void, Never>?
     @State private var shouldShowNextEpisodeCard = false
     @State private var nextEpisodeWasCancelled = false
+    @State private var didRequestNextEpisode = false
     @State private var introSegment: IntroDBTimeSegment?
     @State private var creditsSegment: IntroDBTimeSegment?
     @State private var isIntroSkipVisible = false
@@ -114,16 +115,26 @@ struct ElixorPlayerView: View {
                     let target = isIntroSkipVisible
                         ? introSegment?.endSeconds
                         : creditsSegment?.endSeconds
-                    if let target {
-                        controller.seek(to: target + 0.25)
+                    if isCreditsSkipVisible, nextEpisode != nil {
+                        if let target = creditsSegment?.endSeconds {
+                            controller.seek(to: target + 0.25)
+                        }
+                        requestNextEpisode()
+                    } else {
+                        if let target = isIntroSkipVisible ? introSegment?.endSeconds : creditsSegment?.endSeconds {
+                            controller.seek(to: target + 0.25)
+                        }
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            isIntroSkipVisible = false
+                            isCreditsSkipVisible = false
+                        }
+                        revealControls()
                     }
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        isIntroSkipVisible = false
-                        isCreditsSkipVisible = false
-                    }
-                    revealControls()
                 } label: {
-                    Label(isIntroSkipVisible ? "Skip Intro" : "Skip Credits", systemImage: "forward.end.fill")
+                    Label(
+                        isIntroSkipVisible ? "Skip Intro" : (nextEpisode == nil ? "Skip Credits" : "Skip Credits · Play Next"),
+                        systemImage: "forward.end.fill"
+                    )
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 17)
@@ -131,7 +142,7 @@ struct ElixorPlayerView: View {
                         .background(.black.opacity(0.82), in: Capsule())
                         .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
                 }
-                .accessibilityLabel(isIntroSkipVisible ? "Skip intro" : "Skip credits")
+                .accessibilityLabel(isIntroSkipVisible ? "Skip intro" : (nextEpisode == nil ? "Skip credits" : "Skip credits and play next episode"))
                 .padding(.trailing, 22)
                 .padding(.bottom, 112)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -259,6 +270,7 @@ struct ElixorPlayerView: View {
             nextEpisodeTask = nil
             shouldShowNextEpisodeCard = false
             nextEpisodeWasCancelled = false
+            didRequestNextEpisode = false
             controller.load(url: newURL)
             startIntroLookupIfNeeded()
         }
@@ -780,7 +792,7 @@ struct ElixorPlayerView: View {
                 .padding(.horizontal, 18).padding(.bottom, 12)
             }
 
-            if shouldShowNextEpisodeCard, let nextEpisode {
+            if shouldShowNextEpisodeCard, let nextEpisode, !(isCreditsSkipVisible && nextEpisode != nil) {
                 nextEpisodeCard(nextEpisode)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, 18)
@@ -907,8 +919,19 @@ struct ElixorPlayerView: View {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
             guard !Task.isCancelled, !nextEpisodeWasCancelled else { return }
-            onPlayNextEpisode?()
+            requestNextEpisode()
         }
+    }
+
+    private func requestNextEpisode() {
+        guard !didRequestNextEpisode, nextEpisode != nil else { return }
+        didRequestNextEpisode = true
+        nextEpisodeTask?.cancel()
+        nextEpisodeTask = nil
+        shouldShowNextEpisodeCard = false
+        isCreditsSkipVisible = false
+        isIntroSkipVisible = false
+        onPlayNextEpisode?()
     }
 
     private func nextEpisodeCard(_ episode: TMDBEpisode) -> some View {
@@ -949,8 +972,7 @@ struct ElixorPlayerView: View {
 
             VStack(spacing: 6) {
                 Button {
-                    nextEpisodeTask?.cancel()
-                    onPlayNextEpisode?()
+                    requestNextEpisode()
                 } label: {
                     Image(systemName: "play.fill")
                         .font(.system(size: 11, weight: .bold))
