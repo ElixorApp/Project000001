@@ -1,6 +1,14 @@
 import Foundation
 import Combine
 
+struct ElixorRecommendationFeedback: Codable {
+    var starts: Int = 0
+    var completions: Int = 0
+    var earlyExits: Int = 0
+    var forwardSkips: Int = 0
+    var lastUpdated: Date = .distantPast
+}
+
 struct ElixorWatchHistoryEntry: Codable, Identifiable {
     var title: TMDBTitle
     var position: Double
@@ -34,7 +42,9 @@ final class WatchHistoryStore: ObservableObject {
     static let shared = WatchHistoryStore()
 
     @Published private(set) var entries: [ElixorWatchHistoryEntry] = []
+    @Published private(set) var feedbackRevision = 0
 
+    private var feedbackByTitle: [String: ElixorRecommendationFeedback] = [:]
     private var loadedProfileID: UUID
     private var lastWriteByTitle: [String: Date] = [:]
     private let defaults = UserDefaults.standard
@@ -42,6 +52,7 @@ final class WatchHistoryStore: ObservableObject {
     private init() {
         loadedProfileID = ProfileManager.shared.activeProfileID
         loadEntries()
+        loadFeedback()
     }
 
     var continueWatching: [ElixorWatchHistoryEntry] {
@@ -65,6 +76,64 @@ final class WatchHistoryStore: ObservableObject {
         entries.sorted { $0.lastPlayedAt > $1.lastPlayedAt }
     }
 
+    private func feedbackKey(for title: TMDBTitle) -> String {
+        "\(title.mediaType)-\(title.id)"
+    }
+
+    func recommendationWeight(for title: TMDBTitle) -> Double {
+        let value = feedbackByTitle[feedbackKey(for: title)] ?? ElixorRecommendationFeedback()
+        let starts = min(value.starts, 5)
+        let raw = 0.75 + Double(starts) * 0.15
+            + Double(value.completions) * 0.9
+            - Double(value.earlyExits) * 0.65
+            - Double(value.forwardSkips) * 0.05
+        return min(4.0, max(0.25, raw))
+    }
+
+    private func updateFeedback(for title: TMDBTitle, _ update: (inout ElixorRecommendationFeedback) -> Void) {
+        var value = feedbackByTitle[feedbackKey(for: title)] ?? ElixorRecommendationFeedback()
+        update(&value)
+        value.lastUpdated = Date()
+        feedbackByTitle[feedbackKey(for: title)] = value
+        persistFeedback()
+        feedbackRevision &+= 1
+    }
+
+    private var feedbackStorageKey: String {
+        "com.elixor.recommendation-feedback.v1.\(loadedProfileID.uuidString)"
+    }
+
+    private func loadFeedback() {
+        guard let data = defaults.data(forKey: feedbackStorageKey),
+              let saved = try? JSONDecoder().decode([String: ElixorRecommendationFeedback].self, from: data) else {
+            feedbackByTitle = [:]
+            feedbackRevision &+= 1
+            return
+        }
+        feedbackByTitle = saved
+        feedbackRevision &+= 1
+    }
+
+    private func persistFeedback() {
+        guard let data = try? JSONEncoder().encode(feedbackByTitle) else { return }
+        defaults.set(data, forKey: feedbackStorageKey)
+    }
+
+    func recordMoviePlaybackStarted(for title: TMDBTitle) {
+        syncProfile()
+        updateFeedback(for: title) { $0.starts += 1 }
+    }
+
+    func recordEarlyExit(for title: TMDBTitle) {
+        syncProfile()
+        updateFeedback(for: title) { $0.earlyExits += 1 }
+    }
+
+    func recordForwardSkip(for title: TMDBTitle) {
+        syncProfile()
+        updateFeedback(for: title) { $0.forwardSkips += 1 }
+    }
+
     /// Records a TV episode as started once a playable stream has actually been selected.
     /// This prevents a completed previous episode from hiding the show in Continue Watching
     /// while the new episode is still below the normal progress-save threshold.
@@ -81,6 +150,7 @@ final class WatchHistoryStore: ObservableObject {
         }
         let existing = existingIndex.map { entries[$0] }
         let now = Date()
+        updateFeedback(for: title) { $0.starts += 1 }
         let entry = ElixorWatchHistoryEntry(
             title: title,
             position: existing?.isCompleted == true ? 0 : (existing?.position ?? 0),
@@ -108,6 +178,7 @@ final class WatchHistoryStore: ObservableObject {
         loadedProfileID = activeID
         lastWriteByTitle.removeAll()
         loadEntries()
+        loadFeedback()
     }
 
     func resumePosition(for title: TMDBTitle, seasonNumber: Int? = nil, episodeNumber: Int? = nil) -> Double {
@@ -152,6 +223,10 @@ final class WatchHistoryStore: ObservableObject {
         }
 
         let completed = duration > 0 && position >= duration - max(60, duration * 0.03)
+        let wasCompleted = existingIndex.map { entries[$0].isCompleted } ?? false
+        if completed && !wasCompleted {
+            updateFeedback(for: title) { $0.completions += 1 }
+        }
         let entry = ElixorWatchHistoryEntry(
             title: title,
             position: completed ? duration : position,
