@@ -342,20 +342,20 @@ struct TorBoxSettingsView: View {
         VStack(alignment: .leading, spacing: 18) {
             connectionHeading(
                 title: "Stream Sources",
-                subtitle: "Manage external JSON streaming add-ons"
+                subtitle: "Manage built-in and custom JSON scrapers"
             )
 
-            Text("Add compatible Stremio add-on manifest URLs. Elixor will query enabled sources automatically when searching for streams.")
+            Text("PureFire, Torrentio, and MediaFusion are included automatically. Add a custom PureFire scraper collection JSON URL or a Stremio add-on manifest URL below. Enabled sources are searched together.")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 9) {
-                Text("ADD-ON MANIFEST URL")
+                Text("JSON / SCRAPER URL")
                     .font(.system(size: 11, weight: .bold))
                     .tracking(1.5)
 
                 TextField(
-                    "https://example.com/manifest.json",
+                    "https://example.com/scrapers.json or /manifest.json",
                     text: $addonURL
                 )
                 .keyboardType(.URL)
@@ -378,7 +378,7 @@ struct TorBoxSettingsView: View {
                         Image(systemName: "plus")
                     }
 
-                    Text(isAddingAddon ? "Checking add-on..." : "Add Stream Source")
+                    Text(isAddingAddon ? "Checking source..." : "Add JSON / Scraper")
                 }
                 .fontWeight(.semibold)
                 .frame(maxWidth: .infinity)
