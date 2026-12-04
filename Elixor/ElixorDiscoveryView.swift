@@ -6,7 +6,6 @@ struct ElixorDiscoveryView: View {
 
     @State private var trending: [TMDBTitle] = []
     @State private var personalizedRecommendations: [TMDBTitle] = []
-    @State private var recommendationTask: Task<Void, Never>?
     @State private var movies: [TMDBTitle] = []
     @State private var shows: [TMDBTitle] = []
     @State private var searchResults: [TMDBTitle] = []
@@ -136,8 +135,6 @@ struct ElixorDiscoveryView: View {
         .onDisappear {
             searchTask?.cancel()
             searchTask = nil
-            recommendationTask?.cancel()
-            recommendationTask = nil
         }
         .fullScreenCover(item: $selectedTitle) { title in
             ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition, resumeEpisode: selectedResumeEpisode)
@@ -603,34 +600,28 @@ struct ElixorDiscoveryView: View {
 
     @MainActor
     private func loadPersonalizedRecommendations() async {
-        recommendationTask?.cancel()
         personalizedRecommendations = []
 
         guard selectedHomeFilter == "For You",
               let seed = recommendationSeed else { return }
 
         let seedKey = "\(seed.mediaType)-\(seed.id)"
-        let task = Task { @MainActor in
-            do {
-                let results = try await TMDBService.shared.fetchRecommendations(for: seed)
-                guard !Task.isCancelled,
-                      recommendationSeedKey == seedKey else { return }
+        do {
+            let results = try await TMDBService.shared.fetchRecommendations(for: seed)
+            guard !Task.isCancelled,
+                  recommendationSeedKey == seedKey else { return }
 
-                var seen = Set<String>()
-                personalizedRecommendations = results.filter { item in
-                    let key = "\(item.mediaType)-\(item.id)"
-                    return key != seedKey && seen.insert(key).inserted
-                }.prefix(12).map { $0 }
-            } catch {
-                guard !Task.isCancelled,
-                      recommendationSeedKey == seedKey else { return }
-                personalizedRecommendations = []
-                print("Elixor personalized recommendations error: \(error.localizedDescription)")
-            }
+            var seen = Set<String>()
+            personalizedRecommendations = results.filter { item in
+                let key = "\(item.mediaType)-\(item.id)"
+                return key != seedKey && seen.insert(key).inserted
+            }.prefix(12).map { $0 }
+        } catch {
+            guard !Task.isCancelled,
+                  recommendationSeedKey == seedKey else { return }
+            personalizedRecommendations = []
+            print("Elixor personalized recommendations error: \(error.localizedDescription)")
         }
-        recommendationTask = task
-        await task.value
-        if recommendationTask === task { recommendationTask = nil }
     }
 
     private func posterRow(title: String, items: [TMDBTitle], ranked: Bool = false) -> some View {
