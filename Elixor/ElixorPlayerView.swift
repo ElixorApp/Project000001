@@ -875,6 +875,7 @@ struct ElixorPlayerView: View {
             guard !Task.isCancelled else { return }
             introSegment = segments.intro
             creditsSegment = segments.outro
+            print("ELIXOR INTRO: S\(season)E\(episode) intro=\(String(describing: segments.intro?.startSeconds))...\(String(describing: segments.intro?.endSeconds)) credits=\(String(describing: segments.outro?.startSeconds))...\(String(describing: segments.outro?.endSeconds))")
             updateSkipSegmentVisibility(for: controller.position)
         } catch {
             // Intro timestamps are optional community data. Playback continues normally
@@ -894,6 +895,9 @@ struct ElixorPlayerView: View {
         // Tiny community timestamp matches are usually false positives, not useful intros.
         let showIntro = contains(introSegment, minimumDuration: 30)
         let showCredits = !showIntro && contains(creditsSegment)
+        if showIntro || showCredits {
+            print("ELIXOR SKIP: position=\(String(format: "%.1f", position)) intro=\(showIntro) credits=\(showCredits)")
+        }
         guard showIntro != isIntroSkipVisible || showCredits != isCreditsSkipVisible else { return }
         withAnimation(.easeInOut(duration: 0.18)) {
             isIntroSkipVisible = showIntro
