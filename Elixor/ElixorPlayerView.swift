@@ -173,7 +173,11 @@ struct ElixorPlayerView: View {
             }
 
             GeometryReader { geometry in
-                if showSubtitles {
+                if showSources {
+                    sourcePanel(in: geometry.size)
+                        .zIndex(20)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                } else if showSubtitles {
                     subtitlePanel(in: geometry.size)
                         .zIndex(20)
                         .transition(.opacity.combined(with: .move(edge: .trailing)))
@@ -196,26 +200,12 @@ struct ElixorPlayerView: View {
                 }
             }
         }
+        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSources)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitles)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitleSettings)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showAudioPanel)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitleTracks)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showPlayerSettings)
-        .confirmationDialog("Available Sources", isPresented: $showSources, titleVisibility: .visible) {
-            ForEach(streams) { stream in
-                Button("\(stream.providerName): \(stream.streamName)") {
-                    guard stream.url != activeURL else { return }
-                    attemptedSourceURLs.insert(stream.url.absoluteString)
-                    waitingForAutomaticFallback = false
-                    automaticFallbackPendingLoad = false
-                    activeURL = stream.url
-                    activeSourceLabel = "\(stream.providerName) — \(stream.streamName)"
-                    controller.load(url: stream.url)
-                    revealControls()
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
         .preferredColorScheme(.dark)
         .onAppear {
             revealControls()
@@ -391,6 +381,27 @@ struct ElixorPlayerView: View {
             try? await Task.sleep(nanoseconds: 2_700_000_000)
             guard !Task.isCancelled else { return }
             fallbackNotice = nil
+        }
+    }
+
+    private func sourcePanel(in size: CGSize) -> some View {
+        floatingSettingsPanel(title: "Sources", subtitle: "\(streams.count) playable sources · Choose a stream", size: size) {
+            VStack(spacing: 0) {
+                ForEach(Array(streams.enumerated()), id: \.element.id) { index, stream in
+                    sourceRow(stream)
+                    if index < streams.count - 1 {
+                        Divider().overlay(.white.opacity(0.08))
+                    }
+                }
+                if streams.isEmpty {
+                    Text("No other playable sources are available yet.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                }
+            }
+            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -780,6 +791,7 @@ struct ElixorPlayerView: View {
     }
 
     private func closeSettingsPanels() {
+        showSources = false
         showSubtitles = false
         showSubtitleSettings = false
         showAudioPanel = false
@@ -901,8 +913,8 @@ struct ElixorPlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
-        .opacity(controlsVisible && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
-        .allowsHitTesting(controlsVisible && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
+        .opacity(controlsVisible && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
+        .allowsHitTesting(controlsVisible && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
         .background {
             VStack {
                 LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom).frame(height: 118)
@@ -1080,6 +1092,83 @@ struct ElixorPlayerView: View {
         .background(.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.14), lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 16, x: 0, y: 6)
+    }
+
+    private func sourceRow(_ stream: ElixorStreamCandidate) -> some View {
+        let selected = stream.url == activeURL
+        let qualityLabel: String = {
+            switch stream.qualityRank {
+            case 5: return "4K"
+            case 4: return "1080P"
+            case 3: return "720P"
+            case 1: return "480P"
+            default: return ""
+            }
+        }()
+
+        return Button {
+            showSources = false
+            guard stream.url != activeURL else {
+                revealControls()
+                return
+            }
+            attemptedSourceURLs.insert(stream.url.absoluteString)
+            waitingForAutomaticFallback = false
+            automaticFallbackPendingLoad = false
+            activeURL = stream.url
+            activeSourceLabel = "\(stream.providerName) — \(stream.streamName)"
+            controller.load(url: stream.url)
+            revealControls()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 7) {
+                        Text(stream.providerName.uppercased())
+                            .font(.system(size: 9, weight: .bold))
+                            .tracking(0.8)
+                            .foregroundStyle(.white.opacity(0.62))
+                        if !qualityLabel.isEmpty {
+                            Text(qualityLabel)
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(.blue.opacity(0.24), in: Capsule())
+                        }
+                        if selected {
+                            Text("PLAYING")
+                                .font(.system(size: 8, weight: .heavy))
+                                .tracking(0.7)
+                                .foregroundStyle(.green.opacity(0.95))
+                        }
+                    }
+                    Text(stream.streamName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                    if let host = stream.url.host {
+                        Text(host)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.white.opacity(0.42))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 19))
+                        .foregroundStyle(.blue)
+                } else {
+                    Image(systemName: "play.circle")
+                        .font(.system(size: 19))
+                        .foregroundStyle(.white.opacity(0.38))
+                }
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func subtitleTrackRow(title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
