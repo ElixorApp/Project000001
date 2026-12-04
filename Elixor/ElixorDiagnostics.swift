@@ -10,6 +10,8 @@ final class ElixorDiagnostics: ObservableObject {
     private let storageKey = "ElixorPlaybackDiagnostics"
     private let maximumEntries = 700
     private let maximumEntryCharacters = 1200
+    private let compactMaximumLines = 110
+    private let compactMaximumCharacters = 16000
 
     private init() {
         let storedEntries = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
@@ -19,16 +21,79 @@ final class ElixorDiagnostics: ObservableObject {
         }
     }
 
-    var exportText: String {
-        ([
-            "ELIXOR PLAYBACK DIAGNOSTICS",
+    private var deviceHeader: [String] {
+        [
+            "ELIXOR COMPACT PLAYBACK REPORT",
             "Generated: \(ISO8601DateFormatter().string(from: Date()))",
             "App version: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown")",
             "Build: \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown")",
             "iOS: \(UIDevice.current.systemVersion)",
             "Device: \(UIDevice.current.model)",
-            "----------------------------------------"
-        ] + entries).joined(separator: "\n")
+            "Stored log entries: \(entries.count)"
+        ]
+    }
+
+    /// Kept as the complete, unfiltered log for the optional detailed ZIP.
+    var exportText: String {
+        (deviceHeader + ["----------------------------------------"] + entries).joined(separator: "\n")
+    }
+
+    /// Small, paste-friendly report. Full diagnostics remain stored on device.
+    var compactReportText: String {
+        let source = entries
+        guard !source.isEmpty else {
+            return (deviceHeader + ["", "No playback diagnostics have been recorded yet."]).joined(separator: "\n")
+        }
+
+        let failures = source.indices.filter { Self.isFailure(source[$0]) }
+        var selected = Set<Int>()
+
+        // Keep the key lifecycle/provider/track events across the whole session.
+        for index in source.indices where Self.isHighValue(source[index]) {
+            selected.insert(index)
+        }
+
+        // Preserve the 60 seconds before and 25 seconds after every failure/recovery point.
+        // If a line has no parseable timestamp, retain a small neighboring index window.
+        for failureIndex in failures {
+            guard let failureDate = Self.timestamp(in: source[failureIndex]) else {
+                let lower = max(0, failureIndex - 12)
+                let upper = min(source.count - 1, failureIndex + 8)
+                if lower <= upper { for index in lower...upper { selected.insert(index) } }
+                continue
+            }
+            for index in source.indices {
+                guard let date = Self.timestamp(in: source[index]) else { continue }
+                let delta = date.timeIntervalSince(failureDate)
+                if delta >= -60 && delta <= 25 { selected.insert(index) }
+            }
+        }
+
+        // Deduplicate exact repeated messages while preserving their first occurrence.
+        var seen = Set<String>()
+        let filtered = selected.sorted().compactMap { index -> String? in
+            let line = source[index]
+            let message = Self.messageWithoutTimestamp(line)
+            guard seen.insert(message).inserted else { return nil }
+            return line
+        }
+
+        let summary = Self.makeSummary(from: source)
+        var body = deviceHeader + ["", "PLAYBACK SUMMARY"] + summary + ["", "RELEVANT EVENTS"]
+        let availableLines = max(0, compactMaximumLines - body.count - 1)
+        let limited = Array(filtered.suffix(availableLines))
+        body.append(contentsOf: limited)
+
+        if filtered.count > limited.count {
+            body.append("[\(filtered.count - limited.count) earlier relevant lines omitted to keep this report short]")
+        }
+
+        var result = body.joined(separator: "\n")
+        if result.count > compactMaximumCharacters {
+            result = String(result.prefix(compactMaximumCharacters))
+            result += "\n[Report truncated at \(compactMaximumCharacters) characters]"
+        }
+        return result
     }
 
     func log(_ message: String) {
@@ -45,26 +110,22 @@ final class ElixorDiagnostics: ObservableObject {
     }
 
     func makeExportZip() -> URL? {
-        let metadata = [
-            "Elixor Diagnostics",
-            "Generated: \(ISO8601DateFormatter().string(from: Date()))",
-            "App version: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown")",
-            "Build: \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown")",
-            "iOS: \(UIDevice.current.systemVersion)",
-            "Device: \(UIDevice.current.model)",
-            "Log entries: \(entries.count)",
-            "Privacy: API keys, bearer tokens, and common URL credentials are redacted."
-        ].joined(separator: "\n")
-        let logText = exportText
-        let readme = "Elixor diagnostic export\nContains recent app-generated playback and stream-selection events.\nNo video, audio, account password, or provider API key is intentionally included.\n"
+        let metadata = (
+            deviceHeader + [
+                "Full log entries: \(entries.count)",
+                "Privacy: API keys, bearer tokens, and common URL credentials are redacted."
+            ]
+        ).joined(separator: "\n")
+        let readme = "Elixor diagnostic export\nIncludes a compact paste-friendly summary and the complete recent playback log. The full log remains available only when you choose to share this detailed ZIP.\nNo video or audio media is included.\n"
         let files: [(String, Data)] = [
             ("manifest.txt", Data(metadata.utf8)),
-            ("playback-diagnostics.txt", Data(logText.utf8)),
+            ("compact-playback-report.txt", Data(compactReportText.utf8)),
+            ("playback-diagnostics-full.txt", Data(exportText.utf8)),
             ("README.txt", Data(readme.utf8))
         ]
         do {
             let zipData = Self.makeStoredZip(files: files)
-            let filename = "Elixor-Diagnostics-\(Int(Date().timeIntervalSince1970)).zip"
+            let filename = "Elixor-Detailed-Diagnostics-\(Int(Date().timeIntervalSince1970)).zip"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
             try zipData.write(to: url, options: .atomic)
             return url
@@ -72,6 +133,80 @@ final class ElixorDiagnostics: ObservableObject {
             log("DIAGNOSTICS_ZIP_EXPORT_FAILED error=\(error.localizedDescription)")
             return nil
         }
+    }
+
+    private static func makeSummary(from lines: [String]) -> [String] {
+        func latest(_ terms: [String]) -> String? {
+            lines.reversed().first { line in
+                let lower = line.lowercased()
+                return terms.contains { lower.contains($0) }
+            }
+        }
+        func value(_ terms: [String]) -> String {
+            guard let line = latest(terms) else { return "Not captured" }
+            return messageWithoutTimestamp(line)
+        }
+
+        let request = value(["episode_request", "playback_request", "movie_request"])
+        let selected = value(["episode_stream_selected", "stream_selected", "source_selected", "selected_source"])
+        let video = value(["video format", "video track", "video codec", "video-params", "video:"])
+        let audio = value(["auto audio selection", "audio track selected", "audio track:", "audio codec", "audio preferences applied"])
+        let subtitles = value(["subtitle track selected", "subtitle track:", "subtitle tracks", "subtitles"])
+        let recovery = latest(["recovery", "fallback", "retry succeeded", "playback recovered", "mpv file loaded", "playback started"])
+        let failures = lines.filter(isFailure).count
+
+        return [
+            "Request: \(request)",
+            "Selected source: \(selected)",
+            "Video: \(video)",
+            "Audio: \(audio)",
+            "Subtitles: \(subtitles)",
+            "Failure/error events: \(failures)",
+            "Recovery/fallback: \(recovery.map(messageWithoutTimestamp) ?? "No recovery event captured")"
+        ]
+    }
+
+    private static func isHighValue(_ line: String) -> Bool {
+        let value = line.lowercased()
+        let terms = [
+            "episode_request", "playback_request", "movie_request",
+            "provider_", "provider ", "purefire", "mediafusion", "torrentio",
+            "episode_stream_selected", "stream_selected", "source_selected",
+            "candidate_accepted", "candidate_rejected", "torrent", "cache",
+            "mpv file loaded", "file loaded", "playback started", "playback stopped",
+            "video format", "video track", "video codec", "audio track",
+            "audio preferences", "auto audio selection", "subtitle track",
+            "subtitle selected", "track selected", "next_episode_handoff",
+            "seek", "stall", "buffer", "recovery", "fallback", "retry"
+        ]
+        guard terms.contains(where: value.contains) else { return isFailure(line) }
+        // Routine renderer chatter and repetitive GPU capability probes add no diagnostic value.
+        if value.contains("drawableSize") || value.contains("color property") ||
+            value.contains("render tick") || value.contains("frame presented") {
+            return false
+        }
+        return true
+    }
+
+    private static func isFailure(_ line: String) -> Bool {
+        let value = line.lowercased()
+        return [
+            "fatal:", " error=", " error:", "failed", "failure", "timeout",
+            "timed out", "unable to play", "no playable", "could not initialize",
+            "stalled", "stall detected", "recovery", "fallback", "retry"
+        ].contains(where: value.contains)
+    }
+
+    private static func timestamp(in line: String) -> Date? {
+        guard let start = line.firstIndex(of: "["),
+              let end = line[start...].firstIndex(of: "]") else { return nil }
+        let raw = String(line[line.index(after: start)..<end])
+        return ISO8601DateFormatter().date(from: raw)
+    }
+
+    private static func messageWithoutTimestamp(_ line: String) -> String {
+        guard let end = line.firstIndex(of: "]"), line.first == "[" else { return line }
+        return String(line[line.index(after: end)...]).trimmingCharacters(in: .whitespaces)
     }
 
     private static func redactSecrets(_ message: String) -> String {
@@ -146,7 +281,7 @@ final class ElixorDiagnostics: ObservableObject {
         for byte in data {
             crc ^= UInt32(byte)
             for _ in 0..<8 {
-                crc = (crc & 1) == 1 ? (crc >> 1) ^ 0xedb88320 : crc >> 1
+                crc = (crc & 1) == 1 ? (crc >> 1) ^ 0xedb88320 : (crc >> 1)
             }
         }
         return crc ^ 0xffffffff
@@ -171,6 +306,7 @@ struct PlaybackDiagnosticsView: View {
     @StateObject private var diagnostics = ElixorDiagnostics.shared
     @State private var exportURL: URL?
     @State private var showExportError = false
+    @State private var copiedReport = false
 
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
 
@@ -178,41 +314,42 @@ struct PlaybackDiagnosticsView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Playback Diagnostics").font(.system(size: 19, weight: .bold))
-                Text("Compact troubleshooting bundle").font(.system(size: 12)).foregroundStyle(accent)
+                Text("Quick report for ChatGPT • detailed ZIP optional").font(.system(size: 12)).foregroundStyle(accent)
             }
-            Text("Reproduce a playback issue, then export one ZIP containing recent playback events and device/build information.")
+            Text("Reproduce a playback issue, then copy the compact report and paste it directly into chat. Full logs stay saved on this device.")
                 .font(.system(size: 13)).foregroundStyle(.secondary)
 
-            HStack(spacing: 10) {
-                Button {
-                    exportURL = diagnostics.makeExportZip()
-                    if exportURL == nil { showExportError = true }
-                } label: {
-                    Label("Create Diagnostics ZIP", systemImage: "archivebox")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(14)
-                        .background(accent)
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                Button {
-                    UIPasteboard.general.string = diagnostics.exportText
-                } label: {
-                    Label("Copy Log", systemImage: "doc.on.doc")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(14)
-                        .background(Color.white.opacity(0.10))
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
+            Button {
+                UIPasteboard.general.string = diagnostics.compactReportText
+                copiedReport = true
+            } label: {
+                Label(copiedReport ? "Compact Report Copied" : "Copy Compact Report", systemImage: copiedReport ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(15)
+                    .background(accent)
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            Button {
+                exportURL = diagnostics.makeExportZip()
+                if exportURL == nil { showExportError = true }
+            } label: {
+                Label("Export Detailed ZIP (Optional)", systemImage: "archivebox")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(12)
+                    .background(Color.white.opacity(0.10))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             if let exportURL {
                 ShareLink(item: exportURL) {
-                    Label("Share Diagnostics ZIP", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 13, weight: .semibold))
+                    Label("Share Detailed ZIP", systemImage: "square.and.arrow.up")
+                        .font(.system(size: 12, weight: .semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(14)
+                        .padding(12)
                         .background(Color.white.opacity(0.10))
                         .foregroundStyle(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -221,15 +358,18 @@ struct PlaybackDiagnosticsView: View {
             Button {
                 diagnostics.clear()
                 exportURL = nil
+                copiedReport = false
             } label: {
                 Label("Clear Diagnostics", systemImage: "trash")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
             }
-            Text("\(diagnostics.entries.count) recent entries saved (maximum 700)")
+            Text("\(diagnostics.entries.count) recent entries saved on this device (maximum 700)")
                 .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            Text("REPORT PREVIEW")
+                .font(.system(size: 9, weight: .bold)).tracking(1.2).foregroundStyle(accent)
             ScrollView {
-                Text(diagnostics.entries.isEmpty ? "No diagnostics yet. Start playing a movie or episode." : diagnostics.entries.joined(separator: "\n"))
+                Text(diagnostics.compactReportText)
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.85))
                     .frame(maxWidth: .infinity, alignment: .leading)
