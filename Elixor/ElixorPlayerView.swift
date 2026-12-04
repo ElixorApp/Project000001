@@ -113,19 +113,36 @@ struct ElixorPlayerView: View {
 
             if isIntroSkipVisible || isCreditsSkipVisible {
                 Button {
-                    if isCreditsSkipVisible, nextEpisode != nil {
-                        ElixorDiagnostics.shared.log("CREDITS_SKIP_AND_NEXT current=\(historySeasonNumber.map(String.init) ?? "?")x\(historyEpisodeNumber.map(String.init) ?? "?") next=\(nextEpisode?.displayCode ?? "none")")
-                        // This button means skip the credits AND hand off now.
-                        // Seeking to the outro endpoint first can leave the old
-                        // player sitting at its final seconds while stream lookup runs.
-                        requestNextEpisode()
+                    if isCreditsSkipVisible {
+                        ElixorDiagnostics.shared.log("CREDITS_SKIP_TAP current=\(String(format: "%.1f", controller.position)) duration=\(String(format: "%.1f", controller.duration)) next=\(nextEpisode?.displayCode ?? "none") requested=\(didRequestNextEpisode)")
+                        if nextEpisode != nil {
+                            // Credits skip is an explicit handoff, not a seek to the
+                            // outro marker followed by a second end-of-file event.
+                            requestNextEpisode()
+                        } else {
+                            // If the user scrubbed past the community outro marker,
+                            // seeking to that earlier timestamp appears to do nothing.
+                            let current = controller.position
+                            let outroEnd = creditsSegment?.endSeconds ?? 0
+                            let fallbackEnd = max(0, controller.duration - 2)
+                            let destination = outroEnd > current + 1
+                                ? min(outroEnd + 0.25, fallbackEnd)
+                                : fallbackEnd
+                            if destination > current + 0.5 {
+                                controller.seek(to: destination)
+                                ElixorDiagnostics.shared.log("CREDITS_SKIP_SEEK target=\(String(format: "%.1f", destination))")
+                            }
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                isCreditsSkipVisible = false
+                            }
+                            revealControls()
+                        }
                     } else {
-                        if let target = isIntroSkipVisible ? introSegment?.endSeconds : creditsSegment?.endSeconds {
+                        if let target = introSegment?.endSeconds {
                             controller.seek(to: target + 0.25)
                         }
                         withAnimation(.easeInOut(duration: 0.18)) {
                             isIntroSkipVisible = false
-                            isCreditsSkipVisible = false
                         }
                         revealControls()
                     }
