@@ -64,6 +64,10 @@ struct ElixorDiscoveryView: View {
                                 continueWatchingRow
                             }
 
+                            if selectedHomeFilter == "For You", !recentlyPlayedTitles.isEmpty {
+                                posterRow(title: "Recently Played", items: recentlyPlayedTitles)
+                            }
+
                             if selectedHomeFilter == "For You" {
                                 posterRow(title: "TOP 10 MOVIES · TMDB POPULARITY", items: topMovies, ranked: true)
                                 posterRow(title: "TOP 10 SHOWS · TMDB POPULARITY", items: topShows, ranked: true)
@@ -346,6 +350,15 @@ struct ElixorDiscoveryView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(25)
+    }
+
+    private var recentlyPlayedTitles: [TMDBTitle] {
+        var seen = Set<String>()
+        return Array(watchHistory.recentlyWatched.compactMap { entry -> TMDBTitle? in
+            let key = "\(entry.title.mediaType)-\(entry.title.id)"
+            guard seen.insert(key).inserted else { return nil }
+            return entry.title
+        }.prefix(12))
     }
 
     private var continueWatchingRow: some View {
@@ -1439,7 +1452,14 @@ struct ElixorTitleDetailView: View {
         activeEpisodeName = episode.name
         nextEpisodeForPlayback = nil
         Task { @MainActor in
-            nextEpisodeForPlayback = await findNextEpisode(after: episode)
+            let requestedSeason = episode.season_number
+            let requestedEpisode = episode.episode_number
+            let foundNextEpisode = await findNextEpisode(after: episode)
+            // A slower lookup from the previous episode must never overwrite the
+            // next-episode target for the episode that is now playing.
+            guard activeEpisodeSeasonNumber == requestedSeason,
+                  activeEpisodeNumber == requestedEpisode else { return }
+            nextEpisodeForPlayback = foundNextEpisode
         }
         playerDisplayTitle = "\(currentTitle.displayTitle) · \(episode.displayCode) · \(episode.name)"
         playbackError = nil
