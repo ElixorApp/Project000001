@@ -632,17 +632,35 @@ struct ElixorDiscoveryView: View {
             "\($0.mediaType)-\($0.id)"
         })
 
-        // Keep each seed's ranked results separate first. The previous weighted
-        // score let the newest seed dominate, so the row looked like one-title recs.
         var candidates: [String: TMDBTitle] = [:]
         var matchWeights: [String: Double] = [:]
         var rankTotals: [String: Double] = [:]
         var popularityTotals: [String: Double] = [:]
         var firstSeenOrder: [String] = []
 
+        // Learn genre affinity across the whole watch history, not just the
+        // latest title. Stronger viewing feedback gives that seed more influence.
+        var genreAffinityTotals: [Int: Double] = [:]
+        var genreAffinityCounts: [Int: Int] = [:]
+
         for seed in seeds {
             guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
             let seedWeight = watchHistory.recommendationWeight(for: seed)
+
+            var seedGenreIDs = seed.genre_ids ?? []
+            if seedGenreIDs.isEmpty {
+                do {
+                    let details = try await TMDBService.shared.fetchTitleDetails(for: seed)
+                    seedGenreIDs = details.genres?.map(\.id) ?? []
+                } catch {
+                    print("Elixor genre profile error (\(seed.displayTitle)): \(error.localizedDescription)")
+                }
+            }
+
+            for genreID in Set(seedGenreIDs) {
+                genreAffinityTotals[genreID, default: 0] += seedWeight
+                genreAffinityCounts[genreID, default: 0] += 1
+            }
 
             do {
                 let results = try await TMDBService.shared.fetchRecommendations(for: seed)
@@ -669,13 +687,31 @@ struct ElixorDiscoveryView: View {
 
         guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
 
-        // Multi-seed agreement wins. Otherwise average rank naturally interleaves
-        // the separate recommendation lists instead of filling the row from seed #1.
+        // Average the learned affinity across a candidate's genres. A modest
+        // bonus lets cross-franchise genre matches rise without overpowering
+        // agreement between multiple recommendation seeds.
+        func genreAffinityScore(for key: String) -> Double {
+            guard let item = candidates[key],
+                  let genreIDs = item.genre_ids,
+                  !genreIDs.isEmpty else { return 0 }
+
+            let scores = genreIDs.compactMap { genreID -> Double? in
+                guard let total = genreAffinityTotals[genreID],
+                      let count = genreAffinityCounts[genreID],
+                      count > 0 else { return nil }
+                return total / Double(count)
+            }
+            guard !scores.isEmpty else { return 0 }
+            return scores.reduce(0, +) / Double(scores.count)
+        }
+
         let orderIndex = Dictionary(uniqueKeysWithValues: firstSeenOrder.enumerated().map { ($1, $0) })
         let orderedKeys = firstSeenOrder.sorted { lhs, rhs in
             let leftMatches = matchWeights[lhs, default: 0]
             let rightMatches = matchWeights[rhs, default: 0]
-            if leftMatches != rightMatches { return leftMatches > rightMatches }
+            let leftScore = leftMatches + genreAffinityScore(for: lhs) * 0.35
+            let rightScore = rightMatches + genreAffinityScore(for: rhs) * 0.35
+            if abs(leftScore - rightScore) > 0.0001 { return leftScore > rightScore }
 
             let leftRank = rankTotals[lhs, default: 0] / max(0.25, leftMatches)
             let rightRank = rankTotals[rhs, default: 0] / max(0.25, rightMatches)

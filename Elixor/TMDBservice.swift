@@ -29,6 +29,7 @@ struct TMDBTitle: Codable, Identifiable {
     let vote_average: Double?
     let popularity: Double?
     let media_type: String?
+    let genre_ids: [Int]?
 
     var displayTitle: String {
         title ?? name ?? "Untitled"
