@@ -188,6 +188,8 @@ final class ElixorPlaybackService {
             let torrentStreams = await resolveCachedTorrents(
                 torrentCandidates,
                 title: title,
+                seasonNumber: seasonNumber,
+                episodeNumber: episodeNumber,
                 onStream: onStream
             )
 
@@ -222,6 +224,8 @@ final class ElixorPlaybackService {
     private func resolveCachedTorrents(
         _ candidates: [ElixorTorrentCandidate],
         title: TMDBTitle,
+        seasonNumber: Int?,
+        episodeNumber: Int?,
         onStream: @escaping @MainActor (ElixorStreamCandidate) -> Void
     ) async -> [ElixorStreamCandidate] {
 
@@ -329,7 +333,9 @@ final class ElixorPlaybackService {
 
                 guard let selectedFile = selectVideoFile(
                     files: files,
-                    fileIndex: candidate.fileIndex
+                    fileIndex: candidate.fileIndex,
+                    seasonNumber: seasonNumber,
+                    episodeNumber: episodeNumber
                 ) else {
                     print("ELIXOR: No supported video file found")
                     continue
@@ -433,7 +439,9 @@ final class ElixorPlaybackService {
 
     private func selectVideoFile(
         files: [TorBoxFile],
-        fileIndex: Int?
+        fileIndex: Int?,
+        seasonNumber: Int?,
+        episodeNumber: Int?
     ) -> TorBoxFile? {
 
         let supportedExtensions: Set<String> = [
@@ -463,22 +471,48 @@ final class ElixorPlaybackService {
             return nil
         }
 
-        if let fileIndex, fileIndex >= 0 {
-
-            if let exactMatch = videoFiles.first(where: {
-                $0.id == fileIndex
-            }) {
-                return exactMatch
+        // Episode requests must never silently fall back to the largest file in a season pack.
+        if let seasonNumber, let episodeNumber {
+            let season = String(format: "%02d", seasonNumber)
+            let episode = String(format: "%02d", episodeNumber)
+            let patterns = [
+                #"(?i)(?:s|season\s*)0*"# + season + #"[ ._-]*e(?:p(?:isode)?)?0*"# + episode + #"(?:\D|$)"#,
+                #"(?i)\b"# + String(seasonNumber) + #"x0*"# + episode + #"(?:\D|$)"#
+            ]
+            for pattern in patterns {
+                if let regex = try? NSRegularExpression(pattern: pattern),
+                   let match = videoFiles.first(where: {
+                       let range = NSRange($0.displayName.startIndex..., in: $0.displayName)
+                       return regex.firstMatch(in: $0.displayName, range: range) != nil
+                   }) {
+                    print("ELIXOR: Matched requested S\(season)E\(episode) file: \(match.displayName)")
+                    return match
+                }
             }
 
+            // A provider's file index is useful only when no filename match exists.
+            if let fileIndex, fileIndex >= 0,
+               let indexed = videoFiles.first(where: { $0.id == fileIndex }) {
+                let name = indexed.displayName.lowercased()
+                let hasDifferentEpisode = name.range(of: #"(?i)s\d{1,2}[ ._-]*e\d{1,3}"#, options: .regularExpression) != nil
+                    || name.range(of: #"(?i)\b\d{1,2}x\d{1,3}\b"#, options: .regularExpression) != nil
+                if !hasDifferentEpisode { return indexed }
+            }
+
+            print("ELIXOR: No filename match for requested S\(season)E\(episode); rejecting season-pack candidate")
+            return nil
+        }
+
+        if let fileIndex, fileIndex >= 0 {
+            if let exactMatch = videoFiles.first(where: { $0.id == fileIndex }) {
+                return exactMatch
+            }
             if fileIndex < videoFiles.count {
                 return videoFiles[fileIndex]
             }
         }
 
-        return videoFiles.max {
-            ($0.size ?? 0) < ($1.size ?? 0)
-        }
+        return videoFiles.max { ($0.size ?? 0) < ($1.size ?? 0) }
     }
 
     // MARK: - Quality Ranking
