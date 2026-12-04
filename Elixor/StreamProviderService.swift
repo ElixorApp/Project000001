@@ -10,8 +10,8 @@ struct StreamAddon: Codable, Identifiable, Equatable {
     var isEnabled: Bool
     var format: String?
 
-    init(name: String, manifestURL: String, format: String = "stremio") {
-        id = UUID()
+    init(id: UUID = UUID(), name: String, manifestURL: String, format: String = "stremio") {
+        self.id = id
         self.name = name
         self.manifestURL = manifestURL
         isEnabled = true
@@ -189,12 +189,48 @@ final class StreamProviderService {
 
     // MARK: Saved Providers
 
+    private let recommendedSourcesSeedKey = "com.elixor.streamAddons.recommendedSeeded.v1"
+
+    /// A small curated starter set. These are public Stremio manifests that
+    /// return stream metadata/hashes; Elixor still resolves torrent hashes
+    /// through the user's configured TorBox account.
+    private static let recommendedSources: [StreamAddon] = [
+        StreamAddon(
+            id: UUID(uuidString: "D1C8A6B1-42D8-4D52-9B6B-0B1A7A2C1001")!,
+            name: "Comet",
+            manifestURL: "https://comet.elfhosted.com/manifest.json"
+        ),
+        StreamAddon(
+            id: UUID(uuidString: "D1C8A6B1-42D8-4D52-9B6B-0B1A7A2C1002")!,
+            name: "MediaFusion",
+            manifestURL: "https://mediafusion.elfhosted.com/manifest.json"
+        ),
+        StreamAddon(
+            id: UUID(uuidString: "D1C8A6B1-42D8-4D52-9B6B-0B1A7A2C1003")!,
+            name: "Torrentio",
+            manifestURL: "https://torrentio.strem.fun/manifest.json"
+        )
+    ]
+
     func getAddons() -> [StreamAddon] {
-        guard let data = UserDefaults.standard.data(forKey: storageKey) else {
-            return []
+        let savedData = UserDefaults.standard.data(forKey: storageKey)
+        var addons = savedData.flatMap {
+            try? JSONDecoder().decode([StreamAddon].self, from: $0)
+        } ?? []
+
+        // Seed once, preserving every source the user already configured.
+        // The one-time marker also means a user can remove a bundled source
+        // later without it being silently re-added on every refresh.
+        if !UserDefaults.standard.bool(forKey: recommendedSourcesSeedKey) {
+            for source in Self.recommendedSources
+            where !addons.contains(where: { $0.manifestURL == source.manifestURL }) {
+                addons.append(source)
+            }
+            saveAddons(addons)
+            UserDefaults.standard.set(true, forKey: recommendedSourcesSeedKey)
         }
 
-        return (try? JSONDecoder().decode([StreamAddon].self, from: data)) ?? []
+        return addons
     }
 
     private func saveAddons(_ addons: [StreamAddon]) {
