@@ -248,6 +248,16 @@ final class TMDBService {
             return String(data: data, encoding: .utf8)
         }
 
+        // Clean-install fallback: use the app-level token injected by the
+        // GitHub Actions build. A user-saved Keychain token always takes priority.
+        if let bundledToken = Bundle.main.object(forInfoDictionaryKey: "TMDBReadAccessToken") as? String {
+            let cleanedToken = bundledToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanedToken.isEmpty {
+                _ = saveAccessToken(cleanedToken)
+                return cleanedToken
+            }
+        }
+
         // Backward compatibility: earlier Elixor builds stored this item
         // without an account attribute. Read it and write the new schema.
         let legacyQuery: [String: Any] = [
