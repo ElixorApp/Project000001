@@ -34,6 +34,8 @@ final class ElixorPlaybackService {
     @discardableResult
     func findStreams(
         for title: TMDBTitle,
+        seasonNumber: Int? = nil,
+        episodeNumber: Int? = nil,
         onStream: @escaping @MainActor (ElixorStreamCandidate) -> Void
     ) async -> [ElixorStreamCandidate] {
 
@@ -73,6 +75,16 @@ final class ElixorPlaybackService {
         print("ELIXOR: IMDb ID: \(imdbID)")
 
         let contentType = title.isTV ? "series" : "movie"
+        let contentID = {
+            if let seasonNumber, let episodeNumber, title.isTV {
+                return "\\(imdbID):\\(seasonNumber):\\(episodeNumber)"
+            }
+            return imdbID
+        }()
+
+        if let seasonNumber, let episodeNumber {
+            print("ELIXOR: Episode request S\\(String(format: "%02d", seasonNumber))E\\(String(format: "%02d", episodeNumber))")
+        }
 
         // MARK: Parallel Provider Search
 
@@ -82,7 +94,7 @@ final class ElixorPlaybackService {
 
         let providerBatches = StreamProviderService.shared.streamProviderResults(
             contentType: contentType,
-            contentID: imdbID
+            contentID: contentID
         )
 
         var providerBatchCount = 0

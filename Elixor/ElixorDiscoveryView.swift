@@ -739,6 +739,12 @@ struct ElixorTitleDetailView: View {
     @State private var details: TMDBTitleDetails?
     @State private var cast: [TMDBCastMember] = []
     @State private var recommendations: [TMDBTitle] = []
+    @State private var seasons: [TMDBSeasonSummary] = []
+    @State private var selectedSeasonNumber: Int?
+    @State private var episodes: [TMDBEpisode] = []
+    @State private var isLoadingEpisodes = false
+    @State private var loadingEpisodeID: Int?
+    @State private var playerDisplayTitle: String?
     @State private var isLoading = true
 
     @State private var isPreparingPlayback = false
@@ -768,6 +774,10 @@ struct ElixorTitleDetailView: View {
                     heroSection
                     titleInformation
                     actionButtons
+
+                    if currentTitle.isTV {
+                        tvSeasonsSection
+                    }
 
                     if let overview = currentTitle.overview,
                        !overview.isEmpty {
@@ -817,7 +827,7 @@ struct ElixorTitleDetailView: View {
             if let streamURL {
                 ElixorPlayerView(
                     url: streamURL,
-                    title: currentTitle.displayTitle,
+                    title: playerDisplayTitle ?? currentTitle.displayTitle,
                     streams: $availableStreams,
                     historyTitle: currentTitle,
                     resumePosition: effectiveResumePosition
@@ -1016,6 +1026,120 @@ struct ElixorTitleDetailView: View {
         .padding(.horizontal, 22)
     }
 
+    private var tvSeasonsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("EPISODES")
+
+            if seasons.isEmpty && isLoading {
+                ProgressView().tint(accent).padding(.horizontal, 22)
+            } else if seasons.isEmpty {
+                Text("Season information unavailable.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.gray)
+                    .padding(.horizontal, 22)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 9) {
+                        ForEach(seasons) { season in
+                            Button {
+                                Task { await loadSeason(season.season_number) }
+                            } label: {
+                                Text(season.name.isEmpty ? "Season \\(season.season_number)" : season.name)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(selectedSeasonNumber == season.season_number ? .black : .white)
+                                    .padding(.horizontal, 15)
+                                    .padding(.vertical, 10)
+                                    .background(selectedSeasonNumber == season.season_number ? accent : Color.white.opacity(0.10))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                }
+
+                if isLoadingEpisodes {
+                    ProgressView().tint(accent).padding(.vertical, 20)
+                } else if episodes.isEmpty {
+                    Text("No episodes available for this season.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.gray)
+                        .padding(.horizontal, 22)
+                } else {
+                    LazyVStack(spacing: 13) {
+                        ForEach(episodes) { episode in
+                            Button {
+                                Task { await playEpisode(episode) }
+                            } label: {
+                                HStack(alignment: .top, spacing: 12) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 9)
+                                            .fill(Color.white.opacity(0.08))
+                                        if let url = episode.stillURL {
+                                            AsyncImage(url: url) { phase in
+                                                if let image = phase.image {
+                                                    image.resizable().scaledToFill()
+                                                } else {
+                                                    Image(systemName: "play.rectangle").foregroundStyle(.gray)
+                                                }
+                                            }
+                                        } else {
+                                            Image(systemName: "play.rectangle").foregroundStyle(.gray)
+                                        }
+                                        if loadingEpisodeID == episode.id {
+                                            ProgressView().tint(.white).padding(8).background(.black.opacity(0.6)).clipShape(Circle())
+                                        } else {
+                                            Image(systemName: "play.fill")
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundStyle(.white)
+                                                .padding(10)
+                                                .background(.black.opacity(0.65))
+                                                .clipShape(Circle())
+                                        }
+                                    }
+                                    .frame(width: 142, height: 82)
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text("\\(episode.displayCode)  ·  \\(episode.name)")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .lineLimit(2)
+                                        HStack(spacing: 8) {
+                                            if !episode.displayRuntime.isEmpty {
+                                                Text(episode.displayRuntime)
+                                            }
+                                            if !episode.rating.isEmpty {
+                                                Label(episode.rating, systemImage: "star.fill")
+                                                    .foregroundStyle(.yellow)
+                                            }
+                                        }
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.55))
+                                        if let overview = episode.overview, !overview.isEmpty {
+                                            Text(overview)
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(.white.opacity(0.62))
+                                                .lineLimit(3)
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(10)
+                                .background(Color.white.opacity(0.055))
+                                .clipShape(RoundedRectangle(cornerRadius: 13))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(loadingEpisodeID != nil)
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                }
+            }
+        }
+    }
+
     private var metadataSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeading("DETAILS")
@@ -1195,6 +1319,54 @@ struct ElixorTitleDetailView: View {
     }
 
     @MainActor
+    private func loadSeason(_ seasonNumber: Int) async {
+        guard selectedSeasonNumber != seasonNumber || episodes.isEmpty else { return }
+        selectedSeasonNumber = seasonNumber
+        episodes = []
+        isLoadingEpisodes = true
+        defer { isLoadingEpisodes = false }
+        do {
+            let season = try await TMDBService.shared.fetchTVSeason(
+                showID: currentTitle.id,
+                seasonNumber: seasonNumber
+            )
+            episodes = season.episodes.sorted { $0.episode_number < $1.episode_number }
+        } catch {
+            print("Elixor season load error: \\(error.localizedDescription)")
+        }
+    }
+
+    @MainActor
+    private func playEpisode(_ episode: TMDBEpisode) async {
+        guard loadingEpisodeID == nil else { return }
+        loadingEpisodeID = episode.id
+        playerDisplayTitle = "\\(currentTitle.displayTitle) · \\(episode.displayCode) · \\(episode.name)"
+        playbackError = nil
+        availableStreams = []
+        streamURL = nil
+        defer { loadingEpisodeID = nil }
+
+        let streams = await ElixorPlaybackService.shared.findStreams(
+            for: currentTitle,
+            seasonNumber: episode.season_number,
+            episodeNumber: episode.episode_number
+        ) { stream in
+            if !availableStreams.contains(where: { $0.id == stream.id }) {
+                availableStreams.append(stream)
+            }
+            if streamURL == nil {
+                streamURL = stream.url
+                showPlayer = true
+            }
+        }
+
+        if streams.isEmpty && streamURL == nil {
+            playbackError = "No playable sources were found for \\(episode.displayCode). Check your enabled providers."
+            playerDisplayTitle = nil
+        }
+    }
+
+    @MainActor
     private func playCurrentTitle() async {
         guard !isPreparingPlayback else { return }
 
@@ -1228,6 +1400,9 @@ struct ElixorTitleDetailView: View {
     @MainActor
     private func loadTitleInformation() async {
         isLoading = true
+        seasons = []
+        episodes = []
+        selectedSeasonNumber = nil
 
         do {
             async let detailTask = TMDBService.shared.fetchTitleDetails(
@@ -1251,6 +1426,14 @@ struct ElixorTitleDetailView: View {
             details = newDetails
             cast = newCast
             recommendations = newRecommendations
+
+            if currentTitle.isTV {
+                seasons = (newDetails.seasons ?? []).sorted { $0.season_number < $1.season_number }
+                let initialSeason = seasons.first(where: { $0.season_number == 1 }) ?? seasons.first
+                if let initialSeason {
+                    await loadSeason(initialSeason.season_number)
+                }
+            }
 
         } catch {
             print("Elixor title detail error: \(error.localizedDescription)")

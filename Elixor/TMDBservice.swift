@@ -75,6 +75,7 @@ struct TMDBTitleDetails: Decodable {
     let runtime: Int?
     let episode_run_time: [Int]?
     let genres: [TMDBGenre]?
+    let seasons: [TMDBSeasonSummary]?
 
     var displayRuntime: String {
         if let runtime, runtime > 0 {
@@ -97,6 +98,60 @@ struct TMDBTitleDetails: Decodable {
 struct TMDBGenre: Decodable, Identifiable {
     let id: Int
     let name: String
+}
+
+struct TMDBSeasonSummary: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let overview: String?
+    let poster_path: String?
+    let season_number: Int
+    let episode_count: Int?
+    let air_date: String?
+
+    var posterURL: URL? {
+        guard let poster_path else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w342\\(poster_path)")
+    }
+}
+
+struct TMDBSeasonDetails: Decodable {
+    let id: Int
+    let name: String
+    let overview: String?
+    let season_number: Int
+    let episodes: [TMDBEpisode]
+}
+
+struct TMDBEpisode: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let overview: String?
+    let still_path: String?
+    let air_date: String?
+    let episode_number: Int
+    let season_number: Int
+    let vote_average: Double?
+    let runtime: Int?
+
+    var stillURL: URL? {
+        guard let still_path else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w500\\(still_path)")
+    }
+
+    var displayCode: String {
+        String(format: "S%02d:E%02d", season_number, episode_number)
+    }
+
+    var displayRuntime: String {
+        guard let runtime, runtime > 0 else { return "" }
+        return "\\(runtime) min"
+    }
+
+    var rating: String {
+        guard let vote_average, vote_average > 0 else { return "" }
+        return String(format: "%.1f", vote_average)
+    }
 }
 
 struct TMDBCreditsResponse: Decodable {
@@ -356,6 +411,10 @@ final class TMDBService {
         return try await request(
             path: "/\(title.mediaType)/\(title.id)"
         )
+    }
+
+    func fetchTVSeason(showID: Int, seasonNumber: Int) async throws -> TMDBSeasonDetails {
+        try await request(path: "/tv/\\(showID)/season/\\(seasonNumber)")
     }
 
     // MARK: IMDb ID Lookup

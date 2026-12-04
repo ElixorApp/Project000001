@@ -740,10 +740,10 @@ final class StreamProviderService {
             return []
         }
 
-        let searchPath = pattern.replacingOccurrences(
-            of: "%imdbId",
-            with: safeID
-        )
+        let searchPath = pattern
+            .replacingOccurrences(of: "%imdbId", with: safeID)
+            .replacingOccurrences(of: "%season", with: season ?? "")
+            .replacingOccurrences(of: "%episode", with: episode ?? "")
 
         let endpointString = provider.url.replacingOccurrences(
             of: "%searchPattern",
