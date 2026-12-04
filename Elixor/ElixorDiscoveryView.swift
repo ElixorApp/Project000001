@@ -742,6 +742,7 @@ struct ElixorTitleDetailView: View {
     @State private var seasons: [TMDBSeasonSummary] = []
     @State private var selectedSeasonNumber: Int?
     @State private var episodes: [TMDBEpisode] = []
+    @State private var expandedEpisodeID: Int?
     @State private var isLoadingEpisodes = false
     @State private var loadingEpisodeID: Int?
     @State private var playerDisplayTitle: String?
@@ -1068,20 +1069,16 @@ struct ElixorTitleDetailView: View {
                 } else {
                     LazyVStack(spacing: 13) {
                         ForEach(episodes) { episode in
-                            Button {
-                                Task { await playEpisode(episode) }
-                            } label: {
-                                HStack(alignment: .top, spacing: 12) {
+                            HStack(alignment: .top, spacing: 12) {
+                                Button {
+                                    Task { await playEpisode(episode) }
+                                } label: {
                                     ZStack {
-                                        RoundedRectangle(cornerRadius: 9)
-                                            .fill(Color.white.opacity(0.08))
+                                        RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.08))
                                         if let url = episode.stillURL {
                                             AsyncImage(url: url) { phase in
-                                                if let image = phase.image {
-                                                    image.resizable().scaledToFill()
-                                                } else {
-                                                    Image(systemName: "play.rectangle").foregroundStyle(.gray)
-                                                }
+                                                if let image = phase.image { image.resizable().scaledToFill() }
+                                                else { Image(systemName: "play.rectangle").foregroundStyle(.gray) }
                                             }
                                         } else {
                                             Image(systemName: "play.rectangle").foregroundStyle(.gray)
@@ -1100,19 +1097,25 @@ struct ElixorTitleDetailView: View {
                                     .frame(width: 142, height: 82)
                                     .clipped()
                                     .clipShape(RoundedRectangle(cornerRadius: 9))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(loadingEpisodeID != nil)
 
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.22)) {
+                                        expandedEpisodeID = expandedEpisodeID == episode.id ? nil : episode.id
+                                    }
+                                } label: {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text("\(episode.displayCode)  ·  \(episode.name)")
                                             .font(.system(size: 12, weight: .bold))
                                             .foregroundStyle(.white)
                                             .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
                                         HStack(spacing: 8) {
-                                            if !episode.displayRuntime.isEmpty {
-                                                Text(episode.displayRuntime)
-                                            }
+                                            if !episode.displayRuntime.isEmpty { Text(episode.displayRuntime) }
                                             if !episode.rating.isEmpty {
-                                                Label(episode.rating, systemImage: "star.fill")
-                                                    .foregroundStyle(.yellow)
+                                                Label(episode.rating, systemImage: "star.fill").foregroundStyle(.yellow)
                                             }
                                         }
                                         .font(.system(size: 10, weight: .medium))
@@ -1120,18 +1123,27 @@ struct ElixorTitleDetailView: View {
                                         if let overview = episode.overview, !overview.isEmpty {
                                             Text(overview)
                                                 .font(.system(size: 10))
-                                                .foregroundStyle(.white.opacity(0.62))
-                                                .lineLimit(3)
+                                                .foregroundStyle(.white.opacity(0.72))
+                                                .lineLimit(expandedEpisodeID == episode.id ? nil : 3)
+                                                .multilineTextAlignment(.leading)
+                                            HStack(spacing: 4) {
+                                                Text(expandedEpisodeID == episode.id ? "Show less" : "Read full description")
+                                                Image(systemName: expandedEpisodeID == episode.id ? "chevron.up" : "chevron.down")
+                                            }
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundStyle(accent)
                                         }
                                     }
-                                    Spacer(minLength: 0)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(10)
-                                .background(Color.white.opacity(0.055))
-                                .clipShape(RoundedRectangle(cornerRadius: 13))
+                                .buttonStyle(.plain)
+                                .disabled(loadingEpisodeID != nil)
+                                Spacer(minLength: 0)
                             }
-                            .buttonStyle(.plain)
-                            .disabled(loadingEpisodeID != nil)
+                            .padding(10)
+                            .background(Color.white.opacity(0.055))
+                            .clipShape(RoundedRectangle(cornerRadius: 13))
                         }
                     }
                     .padding(.horizontal, 22)
