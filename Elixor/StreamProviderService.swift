@@ -196,11 +196,6 @@ final class StreamProviderService {
     /// through the user's configured TorBox account.
     private static let recommendedSources: [StreamAddon] = [
         StreamAddon(
-            id: UUID(uuidString: "D1C8A6B1-42D8-4D52-9B6B-0B1A7A2C1001")!,
-            name: "Comet",
-            manifestURL: "https://comet.elfhosted.com/manifest.json"
-        ),
-        StreamAddon(
             id: UUID(uuidString: "D1C8A6B1-42D8-4D52-9B6B-0B1A7A2C1002")!,
             name: "MediaFusion",
             manifestURL: "https://mediafusion.elfhosted.com/manifest.json"
