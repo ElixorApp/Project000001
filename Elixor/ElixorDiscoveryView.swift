@@ -317,7 +317,7 @@ struct ElixorDiscoveryView: View {
                 .padding(.horizontal, 30)
                 .padding(.top, 35)
         } else if searchResults.isEmpty {
-            Text("No results found for “\\(searchText)”")
+            Text("No results found for “\(searchText)”")
                 .font(.system(size: 14))
                 .foregroundStyle(.gray)
                 .frame(maxWidth: .infinity)
