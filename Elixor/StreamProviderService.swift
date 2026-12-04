@@ -92,6 +92,20 @@ struct StremioStream: Decodable {
         title ?? name ?? "Unknown stream"
     }
 
+    /// Some scrapers return a placeholder item such as "Meteor - No results"
+    /// with a syntactically valid resolver URL. It is not a playable stream.
+    var isPlaceholderResult: Bool {
+        let value = displayName.lowercased()
+        let placeholders = [
+            "no results",
+            "no streams found",
+            "no stream found",
+            "no playable streams",
+            "no sources found"
+        ]
+        return placeholders.contains(where: { value.contains($0) })
+    }
+
     var directURL: URL? {
         guard let rawURL = url ?? externalURL,
               let parsedURL = URL(string: rawURL),
@@ -901,7 +915,7 @@ final class StreamProviderService {
                     value(in: item, path: "fileIdx") as? NSNumber
                 )?.intValue
 
-                return StremioStream(
+                let stream = StremioStream(
                     name: displayName,
                     title: displayName,
                     url: stringValue(value(in: item, path: "url")),
@@ -911,6 +925,21 @@ final class StreamProviderService {
                     infoHash: hashValue,
                     fileIndex: fileIndex
                 )
+
+                guard !stream.isPlaceholderResult else {
+                    ElixorDiagnostics.shared.log(
+                        "PROVIDER_PLACEHOLDER_IGNORED provider=\(provider.name) stream=\(displayName)"
+                    )
+                    return nil
+                }
+
+                // A PureFire row must contain either a usable direct URL or a
+                // valid torrent hash. Metadata-only rows cannot be played.
+                guard stream.directURL != nil || stream.normalizedInfoHash != nil else {
+                    return nil
+                }
+
+                return stream
             }
 
             print("Elixor: \(provider.name) returned \(streams.count) results")
