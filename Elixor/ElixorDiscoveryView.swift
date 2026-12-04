@@ -22,6 +22,7 @@ struct ElixorDiscoveryView: View {
     @State private var topRatedShows: [TMDBTitle] = []
     @State private var holidayTitles: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
+    @State private var genreTotalPages = 1
     @ObservedObject private var myListStore = MyListStore.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @State private var selectedResumePosition: Double = 0
@@ -101,7 +102,13 @@ struct ElixorDiscoveryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(background)
         .fullScreenCover(item: $selectedCollection) { collection in
-            DiscoveryCollectionView(title: collection.title, items: collection.items)
+            DiscoveryCollectionView(
+                title: collection.title,
+                items: collection.items,
+                genreID: collection.genreID,
+                mediaType: collection.mediaType,
+                totalPages: collection.totalPages
+            )
         }
         .task {
             watchHistory.syncProfile()
@@ -513,7 +520,9 @@ struct ElixorDiscoveryView: View {
                 genreResults = []
                 return
             }
-            genreResults = try await TMDBService.shared.fetchByGenre(genreID, mediaType: mediaType)
+            let page = try await TMDBService.shared.fetchByGenrePage(genreID, mediaType: mediaType, page: 1)
+            genreResults = page.results
+            genreTotalPages = page.totalPages
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -539,7 +548,19 @@ struct ElixorDiscoveryView: View {
                 Spacer()
                 if !items.isEmpty {
                     Button {
-                        selectedCollection = DiscoveryCollection(title: title, items: items)
+                        if let selectedGenre, selectedGenre.name == title, selectedGenre.name != "Holiday" {
+                            let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
+                            let genreID = mediaType == "tv" ? selectedGenre.tvID : selectedGenre.movieID
+                            selectedCollection = DiscoveryCollection(
+                                title: title,
+                                items: items,
+                                genreID: genreID > 0 ? genreID : nil,
+                                mediaType: mediaType,
+                                totalPages: genreTotalPages
+                            )
+                        } else {
+                            selectedCollection = DiscoveryCollection(title: title, items: items)
+                        }
                     } label: {
                         HStack(spacing: 4) {
                             Text("See All")
@@ -1242,20 +1263,47 @@ private struct DiscoveryCollection: Identifiable {
     let id = UUID()
     let title: String
     let items: [TMDBTitle]
+    let genreID: Int?
+    let mediaType: String?
+    let totalPages: Int
+
+    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1) {
+        self.title = title
+        self.items = items
+        self.genreID = genreID
+        self.mediaType = mediaType
+        self.totalPages = totalPages
+    }
 }
 
 private struct DiscoveryCollectionView: View {
     let title: String
     let items: [TMDBTitle]
+    let genreID: Int?
+    let mediaType: String?
+    let totalPages: Int
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTitle: TMDBTitle?
+    @State private var displayedItems: [TMDBTitle]
+    @State private var nextPage = 2
+    @State private var isLoadingMore = false
+    @State private var loadError: String?
     private let columns = [GridItem(.flexible(), spacing: 13), GridItem(.flexible(), spacing: 13), GridItem(.flexible(), spacing: 13)]
+
+    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1) {
+        self.title = title
+        self.items = items
+        self.genreID = genreID
+        self.mediaType = mediaType
+        self.totalPages = totalPages
+        _displayedItems = State(initialValue: items)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 LazyVGrid(columns: columns, alignment: .center, spacing: 19) {
-                    ForEach(items) { item in
+                    ForEach(displayedItems) { item in
                         Button {
                             selectedTitle = item
                         } label: {
@@ -1283,11 +1331,47 @@ private struct DiscoveryCollectionView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .onAppear {
+                            if item.id == displayedItems.last?.id {
+                                Task { await loadNextPageIfNeeded() }
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 15)
-                .padding(.bottom, 28)
+                .padding(.bottom, 12)
+
+                if isLoadingMore {
+                    ProgressView()
+                        .tint(.white)
+                        .padding(.vertical, 22)
+                } else if let loadError {
+                    VStack(spacing: 8) {
+                        Text(loadError)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.gray)
+                            .multilineTextAlignment(.center)
+                        Button("Try loading more") {
+                            Task { await loadNextPageIfNeeded() }
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 1.0))
+                    }
+                    .padding(.vertical, 18)
+                } else if genreID != nil && nextPage <= totalPages {
+                    Button("Load More") {
+                        Task { await loadNextPageIfNeeded() }
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 1.0))
+                    .padding(.vertical, 18)
+                } else if genreID != nil && displayedItems.count > 0 {
+                    Text("You're all caught up")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.gray)
+                        .padding(.vertical, 18)
+                }
             }
             .background(Color(red: 0.035, green: 0.04, blue: 0.055).ignoresSafeArea())
             .navigationTitle(title)
@@ -1303,6 +1387,31 @@ private struct DiscoveryCollectionView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    @MainActor
+    private func loadNextPageIfNeeded() async {
+        guard let genreID, let mediaType,
+              nextPage <= totalPages,
+              !isLoadingMore else { return }
+        isLoadingMore = true
+        loadError = nil
+        defer { isLoadingMore = false }
+
+        do {
+            let page = try await TMDBService.shared.fetchByGenrePage(
+                genreID,
+                mediaType: mediaType,
+                page: nextPage
+            )
+            let existingIDs = Set(displayedItems.map(\.id))
+            let newItems = page.results.filter { !existingIDs.contains($0.id) }
+            displayedItems.append(contentsOf: newItems)
+            nextPage += 1
+        } catch {
+            loadError = "Couldn't load more titles. Check your connection and try again."
+            print("Elixor genre pagination error: \(error.localizedDescription)")
+        }
     }
 
     private var placeholder: some View {

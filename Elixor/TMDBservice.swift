@@ -8,6 +8,15 @@ struct TMDBResponse: Decodable {
     let results: [TMDBTitle]
 }
 
+struct TMDBPagedResponse: Decodable {
+    let page: Int
+    let results: [TMDBTitle]
+    let total_pages: Int
+    let total_results: Int
+
+    var totalPages: Int { total_pages }
+}
+
 struct TMDBTitle: Codable, Identifiable {
     let id: Int
     let title: String?
@@ -299,15 +308,24 @@ final class TMDBService {
     }
 
     func fetchByGenre(_ genreID: Int, mediaType: String) async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(
+        let page = try await fetchByGenrePage(genreID, mediaType: mediaType, page: 1)
+        return page.results
+    }
+
+    func fetchByGenrePage(
+        _ genreID: Int,
+        mediaType: String,
+        page: Int
+    ) async throws -> TMDBPagedResponse {
+        try await request(
             path: "/discover/\(mediaType)",
             queryItems: [
                 URLQueryItem(name: "with_genres", value: String(genreID)),
                 URLQueryItem(name: "sort_by", value: "popularity.desc"),
-                URLQueryItem(name: "include_adult", value: "false")
+                URLQueryItem(name: "include_adult", value: "false"),
+                URLQueryItem(name: "page", value: String(page))
             ]
         )
-        return response.results
     }
 
     func searchTitles(_ query: String) async throws -> [TMDBTitle] {
