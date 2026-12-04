@@ -68,6 +68,9 @@ final class WatchHistoryStore: ObservableObject {
 
         let position = max(0, rawPosition)
         let duration = max(0, rawDuration)
+        // Do not replace a saved resume point with MPV's initial zero before
+        // the media has loaded and exposed a real duration.
+        guard position >= 10 || duration > 0 else { return }
         let key = "\(title.mediaType)-\(title.id)"
         let now = Date()
         let existingIndex = entries.firstIndex {

@@ -121,6 +121,7 @@ struct ElixorPlayerView: View {
         .preferredColorScheme(.dark)
         .onAppear { revealControls() }
         .onChange(of: controller.position) { position in
+            guard resumePosition <= 15 || didApplyResumePosition else { return }
             if let historyTitle {
                 watchHistory.recordProgress(
                     for: historyTitle,
@@ -139,7 +140,8 @@ struct ElixorPlayerView: View {
         }
         .onDisappear {
             hideControlsTask?.cancel()
-            if let historyTitle {
+            if let historyTitle,
+               resumePosition <= 15 || didApplyResumePosition {
                 watchHistory.recordProgress(
                     for: historyTitle,
                     position: controller.position,
