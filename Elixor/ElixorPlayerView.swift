@@ -120,17 +120,17 @@ struct ElixorPlayerView: View {
                             // outro marker followed by a second end-of-file event.
                             requestNextEpisode()
                         } else {
-                            // If the user scrubbed past the community outro marker,
-                            // seeking to that earlier timestamp appears to do nothing.
+                            // Always move to the end, even if the viewer has already
+                            // scrubbed past IntroDB's outro marker. A target behind the
+                            // playhead made the old button appear to do absolutely nothing.
                             let current = controller.position
-                            let outroEnd = creditsSegment?.endSeconds ?? 0
-                            let fallbackEnd = max(0, controller.duration - 2)
-                            let destination = outroEnd > current + 1
-                                ? min(outroEnd + 0.25, fallbackEnd)
-                                : fallbackEnd
-                            if destination > current + 0.5 {
+                            let duration = controller.duration
+                            let destination = duration > 1 ? max(0, duration - 0.5) : current
+                            if duration > 1 && destination > current + 0.25 {
                                 controller.seek(to: destination)
-                                ElixorDiagnostics.shared.log("CREDITS_SKIP_SEEK target=\(String(format: "%.1f", destination))")
+                                ElixorDiagnostics.shared.log("CREDITS_SKIP_SEEK target=\(String(format: "%.1f", destination)) current=\(String(format: "%.1f", current))")
+                            } else {
+                                ElixorDiagnostics.shared.log("CREDITS_SKIP_ALREADY_AT_END current=\(String(format: "%.1f", current)) duration=\(String(format: "%.1f", duration))")
                             }
                             withAnimation(.easeInOut(duration: 0.18)) {
                                 isCreditsSkipVisible = false
@@ -287,7 +287,9 @@ struct ElixorPlayerView: View {
             nextEpisodeTask?.cancel()
             nextEpisodeTask = nil
             shouldShowNextEpisodeCard = false
+            nextEpisodeCountdown = 60
             nextEpisodeWasCancelled = false
+            didRequestNextEpisode = false
             // Keep the previous episode's autoplay state locked until MPV confirms
             // that the replacement media has loaded. This prevents stale end-of-file
             // state from reopening the old Play Next card during the handoff.
@@ -910,7 +912,8 @@ struct ElixorPlayerView: View {
                   let end = segment?.endSeconds,
                   end > start,
                   end - start >= minimumDuration else { return false }
-            return position >= max(0, start - 1.5) && position < end
+            // Position updates are not frame-perfect; a wider early window prevents late prompts.
+            return position >= max(0, start - 8) && position < end
         }
 
         // Tiny community timestamp matches are usually false positives, not useful intros.
@@ -928,6 +931,7 @@ struct ElixorPlayerView: View {
 
     private func beginNextEpisodeCountdownIfReady() {
         guard nextEpisode != nil,
+              controller.duration > 0,
               !didRequestNextEpisode,
               !isEpisodeHandoffLoading,
               nextEpisodeTask == nil,
