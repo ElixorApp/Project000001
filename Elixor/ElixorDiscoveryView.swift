@@ -23,6 +23,7 @@ struct ElixorDiscoveryView: View {
     @State private var holidayTitles: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
     @State private var genreTotalPages = 1
+    @State private var genreMediaType = "movie"
     @ObservedObject private var myListStore = MyListStore.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @State private var selectedResumePosition: Double = 0
@@ -172,10 +173,12 @@ struct ElixorDiscoveryView: View {
                     ForEach(genreOptions, id: \.name) { genre in
                         Button {
                             Task {
+                                let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
                                 selectedGenre = genre
+                                genreMediaType = mediaType
                                 selectedHomeFilter = "Categories"
                                 isCategoryMenuPresented = false
-                                await loadGenre(genre)
+                                await loadGenre(genre, mediaType: mediaType)
                             }
                         } label: {
                             HStack {
@@ -507,14 +510,13 @@ struct ElixorDiscoveryView: View {
     }
 
     @MainActor
-    private func loadGenre(_ genre: (name: String, movieID: Int, tvID: Int)) async {
+    private func loadGenre(_ genre: (name: String, movieID: Int, tvID: Int), mediaType: String) async {
         do {
             if genre.name == "Holiday" {
                 holidayTitles = try await TMDBService.shared.fetchHolidayTitles()
                 return
             }
 
-            let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
             let genreID = mediaType == "tv" ? genre.tvID : genre.movieID
             guard genreID > 0 else {
                 genreResults = []
@@ -549,7 +551,7 @@ struct ElixorDiscoveryView: View {
                 if !items.isEmpty {
                     Button {
                         if let selectedGenre, selectedGenre.name == title, selectedGenre.name != "Holiday" {
-                            let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
+                            let mediaType = genreMediaType
                             let genreID = mediaType == "tv" ? selectedGenre.tvID : selectedGenre.movieID
                             selectedCollection = DiscoveryCollection(
                                 title: title,
