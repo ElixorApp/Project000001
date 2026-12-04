@@ -596,7 +596,11 @@ struct ElixorDiscoveryView: View {
             let key = "\(title.mediaType)-\(title.id)"
             guard seen.insert(key).inserted else { return nil }
             return title
-        }.prefix(5).map { $0 }
+        }
+        .sorted {
+            watchHistory.recommendationWeight(for: $0) > watchHistory.recommendationWeight(for: $1)
+        }
+        .prefix(5).map { $0 }
     }
 
     private var recommendationSeedKey: String {
@@ -610,7 +614,7 @@ struct ElixorDiscoveryView: View {
             "\($0.mediaType)-\($0.id)"
         }).sorted().joined(separator: ",")
         // Restart the feed whenever watch history or any saved collection changes.
-        return "\(selectedHomeFilter)|\(seeds)|W:\(watched)|S:\(saved)"
+        return "\(selectedHomeFilter)|\(seeds)|W:\(watched)|S:\(saved)|F:\(watchHistory.feedbackRevision)"
     }
 
     @MainActor
@@ -631,13 +635,14 @@ struct ElixorDiscoveryView: View {
         // Keep each seed's ranked results separate first. The previous weighted
         // score let the newest seed dominate, so the row looked like one-title recs.
         var candidates: [String: TMDBTitle] = [:]
-        var matchCounts: [String: Int] = [:]
-        var rankTotals: [String: Int] = [:]
+        var matchWeights: [String: Double] = [:]
+        var rankTotals: [String: Double] = [:]
         var popularityTotals: [String: Double] = [:]
         var firstSeenOrder: [String] = []
 
         for seed in seeds {
             guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+            let seedWeight = watchHistory.recommendationWeight(for: seed)
 
             do {
                 let results = try await TMDBService.shared.fetchRecommendations(for: seed)
@@ -653,9 +658,9 @@ struct ElixorDiscoveryView: View {
                         candidates[key] = item
                         firstSeenOrder.append(key)
                     }
-                    matchCounts[key, default: 0] += 1
-                    rankTotals[key, default: 0] += rank
-                    popularityTotals[key, default: 0] += item.popularity ?? 0
+                    matchWeights[key, default: 0] += seedWeight
+                    rankTotals[key, default: 0] += Double(rank) * seedWeight
+                    popularityTotals[key, default: 0] += (item.popularity ?? 0) * seedWeight
                 }
             } catch {
                 print("Elixor recommendations seed error (\(seed.displayTitle)): \(error.localizedDescription)")
@@ -668,16 +673,16 @@ struct ElixorDiscoveryView: View {
         // the separate recommendation lists instead of filling the row from seed #1.
         let orderIndex = Dictionary(uniqueKeysWithValues: firstSeenOrder.enumerated().map { ($1, $0) })
         let orderedKeys = firstSeenOrder.sorted { lhs, rhs in
-            let leftMatches = matchCounts[lhs, default: 0]
-            let rightMatches = matchCounts[rhs, default: 0]
+            let leftMatches = matchWeights[lhs, default: 0]
+            let rightMatches = matchWeights[rhs, default: 0]
             if leftMatches != rightMatches { return leftMatches > rightMatches }
 
-            let leftRank = Double(rankTotals[lhs, default: 0]) / Double(max(1, leftMatches))
-            let rightRank = Double(rankTotals[rhs, default: 0]) / Double(max(1, rightMatches))
+            let leftRank = rankTotals[lhs, default: 0] / max(0.25, leftMatches)
+            let rightRank = rankTotals[rhs, default: 0] / max(0.25, rightMatches)
             if leftRank != rightRank { return leftRank < rightRank }
 
-            let leftPopularity = popularityTotals[lhs, default: 0] / Double(max(1, leftMatches))
-            let rightPopularity = popularityTotals[rhs, default: 0] / Double(max(1, rightMatches))
+            let leftPopularity = popularityTotals[lhs, default: 0] / max(0.25, leftMatches)
+            let rightPopularity = popularityTotals[rhs, default: 0] / max(0.25, rightMatches)
             if leftPopularity != rightPopularity { return leftPopularity > rightPopularity }
             return orderIndex[lhs, default: 0] < orderIndex[rhs, default: 0]
         }
