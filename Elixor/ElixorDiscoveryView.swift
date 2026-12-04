@@ -783,6 +783,18 @@ struct ElixorTitleDetailView: View {
         resumePosition > 15 ? resumePosition : watchHistory.resumePosition(for: currentTitle)
     }
 
+    // Recover the latest saved episode when a show is opened from My List,
+    // where no history entry was explicitly passed into this detail view.
+    private var effectiveResumeEpisode: ElixorWatchHistoryEntry? {
+        if let resumeEpisode { return resumeEpisode }
+        guard currentTitle.isTV else { return nil }
+        return watchHistory.recentlyWatched.first {
+            $0.isEpisode &&
+            $0.title.id == currentTitle.id &&
+            $0.title.mediaType == currentTitle.mediaType
+        }
+    }
+
     var body: some View {
         ZStack {
             background.ignoresSafeArea()
@@ -988,8 +1000,8 @@ struct ElixorTitleDetailView: View {
         VStack(spacing: 10) {
             Button {
                 Task {
-                    if let resumeEpisode {
-                        await playSavedEpisode(resumeEpisode)
+                    if let effectiveResumeEpisode {
+                        await playSavedEpisode(effectiveResumeEpisode)
                     } else {
                         await playCurrentTitle()
                     }
@@ -1003,8 +1015,8 @@ struct ElixorTitleDetailView: View {
                         Image(systemName: "play.fill")
                     }
 
-                    let hasResumePoint = resumeEpisode != nil
-                        ? (resumeEpisode?.resumePosition ?? 0) > 15
+                    let hasResumePoint = effectiveResumeEpisode != nil
+                        ? (effectiveResumeEpisode?.resumePosition ?? 0) > 15
                         : effectiveResumePosition > 15
                     Text(isPreparingPlayback ? "Finding your stream..." : (hasResumePoint ? "Resume Episode" : "Play"))
                 }
@@ -1501,9 +1513,9 @@ struct ElixorTitleDetailView: View {
                 if let initialSeason {
                     await loadSeason(initialSeason.season_number)
                 }
-                if let resumeEpisode, !didAutoResumeEpisode,
-                   let seasonNumber = resumeEpisode.seasonNumber,
-                   let episodeNumber = resumeEpisode.episodeNumber {
+                if let effectiveResumeEpisode, !didAutoResumeEpisode,
+                   let seasonNumber = effectiveResumeEpisode.seasonNumber,
+                   let episodeNumber = effectiveResumeEpisode.episodeNumber {
                     didAutoResumeEpisode = true
                     if selectedSeasonNumber != seasonNumber {
                         await loadSeason(seasonNumber)
@@ -1511,7 +1523,7 @@ struct ElixorTitleDetailView: View {
                     if let episode = episodes.first(where: {
                         $0.season_number == seasonNumber && $0.episode_number == episodeNumber
                     }) {
-                        await playEpisode(episode, resumePositionOverride: resumeEpisode.resumePosition)
+                        await playEpisode(episode, resumePositionOverride: effectiveResumeEpisode.resumePosition)
                     }
                 }
             }
