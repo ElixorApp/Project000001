@@ -563,7 +563,7 @@ final class StreamProviderService {
             charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-"
         )
 
-        guard let safeID = imdbID.addingPercentEncoding(
+        guard let safeID = contentID.addingPercentEncoding(
             withAllowedCharacters: allowedCharacters
         ) else {
             return nil
@@ -740,7 +740,7 @@ final class StreamProviderService {
             charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-"
         )
 
-        guard let safeID = contentID.addingPercentEncoding(
+        guard let safeID = imdbID.addingPercentEncoding(
             withAllowedCharacters: allowedCharacters
         ) else {
             return []
