@@ -122,7 +122,7 @@ final class ElixorPlaybackService {
 
                 guard !stream.isPlaceholderResult else {
                     ElixorDiagnostics.shared.log(
-                        "PROVIDER_PLACEHOLDER_IGNORED provider=\\(addon.name) stream=\\(stream.displayName)"
+                        "PROVIDER_PLACEHOLDER_IGNORED provider=\(addon.name) stream=\(stream.displayName)"
                     )
                     return nil
                 }
@@ -161,7 +161,7 @@ final class ElixorPlaybackService {
 
                 guard !stream.isPlaceholderResult else {
                     ElixorDiagnostics.shared.log(
-                        "PROVIDER_PLACEHOLDER_IGNORED provider=\\(addon.name) stream=\\(stream.displayName)"
+                        "PROVIDER_PLACEHOLDER_IGNORED provider=\(addon.name) stream=\(stream.displayName)"
                     )
                     return nil
                 }
