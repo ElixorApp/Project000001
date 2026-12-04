@@ -95,6 +95,7 @@ final class MPVVideoController: ObservableObject {
     @Published var selectedAudioID: Int?
     @Published var selectedSubtitleID: Int?
     @Published var logLines: [String] = []
+    @Published private(set) var loadedFileCount = 0
 
     private var mpv: OpaquePointer?
     private weak var outputLayer: CAMetalLayer?
@@ -359,7 +360,10 @@ final class MPVVideoController: ObservableObject {
                 refresh(context)
                 logColorPipelineSnapshot(context)
                 logMetalOutputSnapshot("FILE_LOADED")
-                DispatchQueue.main.async { self.status = "Video loaded." }
+                DispatchQueue.main.async {
+                    self.loadedFileCount += 1
+                    self.status = "Video loaded."
+                }
             case MPV_EVENT_PLAYBACK_RESTART:
                 log("EVENT: PLAYBACK_RESTART")
                 refresh(context)

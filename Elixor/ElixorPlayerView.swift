@@ -21,6 +21,11 @@ struct ElixorPlayerView: View {
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
+    @State private var attemptedSourceURLs: Set<String>
+    @State private var waitingForAutomaticFallback = false
+    @State private var automaticFallbackPendingLoad = false
+    @State private var fallbackNotice: String?
+    @State private var fallbackNoticeTask: Task<Void, Never>?
     @State private var showSources = false
     @State private var showAudioPanel = false
     @State private var showSubtitles = false
@@ -55,6 +60,7 @@ struct ElixorPlayerView: View {
         _activeSourceLabel = State(initialValue: initial.map {
             "\($0.providerName) — \($0.streamName)"
         } ?? "Current stream")
+        _attemptedSourceURLs = State(initialValue: [url.absoluteString])
     }
 
     private var audioTracks: [MPVVideoTrack] {
@@ -110,6 +116,9 @@ struct ElixorPlayerView: View {
             ForEach(streams) { stream in
                 Button("\(stream.providerName): \(stream.streamName)") {
                     guard stream.url != activeURL else { return }
+                    attemptedSourceURLs.insert(stream.url.absoluteString)
+                    waitingForAutomaticFallback = false
+                    automaticFallbackPendingLoad = false
                     activeURL = stream.url
                     activeSourceLabel = "\(stream.providerName) — \(stream.streamName)"
                     controller.load(url: stream.url)
@@ -120,6 +129,21 @@ struct ElixorPlayerView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { revealControls() }
+        .onChange(of: controller.error) { error in
+            guard error != nil else { return }
+            waitingForAutomaticFallback = true
+            attemptAutomaticFallback()
+        }
+        .onChange(of: streams.map(\.id)) { _ in
+            if waitingForAutomaticFallback {
+                attemptAutomaticFallback()
+            }
+        }
+        .onChange(of: controller.loadedFileCount) { _ in
+            guard automaticFallbackPendingLoad else { return }
+            automaticFallbackPendingLoad = false
+            showFallbackNotice("Source switched automatically")
+        }
         .onChange(of: controller.position) { position in
             guard resumePosition <= 15 || didApplyResumePosition else { return }
             if let historyTitle {
@@ -140,6 +164,7 @@ struct ElixorPlayerView: View {
         }
         .onDisappear {
             hideControlsTask?.cancel()
+            fallbackNoticeTask?.cancel()
             if let historyTitle,
                resumePosition <= 15 || didApplyResumePosition {
                 watchHistory.recordProgress(
@@ -150,6 +175,39 @@ struct ElixorPlayerView: View {
                 )
             }
             controller.stop()
+        }
+    }
+
+    private func attemptAutomaticFallback() {
+        guard waitingForAutomaticFallback else { return }
+
+        let nextSource = streams
+            .filter { !attemptedSourceURLs.contains($0.url.absoluteString) }
+            .sorted { $0.qualityRank > $1.qualityRank }
+            .first
+
+        guard let nextSource else {
+            // Provider discovery may still be running. Retry when new sources arrive.
+            return
+        }
+
+        attemptedSourceURLs.insert(nextSource.url.absoluteString)
+        waitingForAutomaticFallback = false
+        automaticFallbackPendingLoad = true
+        activeURL = nextSource.url
+        activeSourceLabel = "\(nextSource.providerName) — \(nextSource.streamName)"
+        showFallbackNotice("Source failed — trying another")
+        controller.load(url: nextSource.url)
+        revealControls()
+    }
+
+    private func showFallbackNotice(_ message: String) {
+        fallbackNoticeTask?.cancel()
+        fallbackNotice = message
+        fallbackNoticeTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_700_000_000)
+            guard !Task.isCancelled else { return }
+            fallbackNotice = nil
         }
     }
 
@@ -568,6 +626,17 @@ struct ElixorPlayerView: View {
                         .background(.white.opacity(0.16), in: Capsule())
                 }
                 .padding(.horizontal, 16).padding(.top, 12)
+
+                if let fallbackNotice {
+                    Text(fallbackNotice)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.72), in: Capsule())
+                        .padding(.top, 14)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
 
                 Spacer(minLength: 0)
 
