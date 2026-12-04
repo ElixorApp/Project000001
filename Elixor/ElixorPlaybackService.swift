@@ -27,7 +27,7 @@ final class ElixorPlaybackService {
     private init() {}
 
     private let maximumCandidates = 5
-    private let readinessAttempts = 6
+    private let readinessAttempts = 4
 
     // MARK: - Main Playback Search
 
@@ -402,8 +402,9 @@ final class ElixorPlaybackService {
         // Wait for TorBox to expose its files.
         for attempt in 1...readinessAttempts {
 
+            // Poll quickly after a cached torrent is added instead of waiting six full seconds.
             try await Task.sleep(
-                nanoseconds: 1_000_000_000
+                nanoseconds: 500_000_000
             )
 
             print(
