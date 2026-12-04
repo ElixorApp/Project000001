@@ -69,10 +69,10 @@ struct ElixorDiscoveryView: View {
                             }
 
                             if selectedHomeFilter == "For You",
-                               let seed = recommendationSeed,
+                               !recommendationSeeds.isEmpty,
                                !personalizedRecommendations.isEmpty {
                                 posterRow(
-                                    title: "Because You Watched \(seed.displayTitle)",
+                                    title: "Picked For You",
                                     items: personalizedRecommendations
                                 )
                             }
@@ -589,39 +589,85 @@ struct ElixorDiscoveryView: View {
         )
     }
 
-    private var recommendationSeed: TMDBTitle? {
-        watchHistory.recentlyWatched.first?.title
+    private var recommendationSeeds: [TMDBTitle] {
+        var seen = Set<String>()
+        return watchHistory.recentlyWatched.compactMap { entry in
+            let title = entry.title
+            let key = "\(title.mediaType)-\(title.id)"
+            guard seen.insert(key).inserted else { return nil }
+            return title
+        }.prefix(5).map { $0 }
     }
 
     private var recommendationSeedKey: String {
-        guard let seed = recommendationSeed else { return "none" }
-        return "\(seed.mediaType)-\(seed.id)"
+        let seeds = recommendationSeeds
+            .map { "\($0.mediaType)-\($0.id)" }
+            .joined(separator: ",")
+        return "\(selectedHomeFilter)|\(seeds)"
     }
 
     @MainActor
     private func loadPersonalizedRecommendations() async {
         personalizedRecommendations = []
 
-        guard selectedHomeFilter == "For You",
-              let seed = recommendationSeed else { return }
+        let seeds = recommendationSeeds
+        guard selectedHomeFilter == "For You", !seeds.isEmpty else { return }
 
-        let seedKey = "\(seed.mediaType)-\(seed.id)"
-        do {
-            let results = try await TMDBService.shared.fetchRecommendations(for: seed)
-            guard !Task.isCancelled,
-                  recommendationSeedKey == seedKey else { return }
+        let taskKey = recommendationSeedKey
+        let watchedKeys = Set(watchHistory.recentlyWatched.map {
+            "\($0.title.mediaType)-\($0.title.id)"
+        })
+        let savedKeys = Set(myListStore.lists.flatMap(\.titles).map {
+            "\($0.mediaType)-\($0.id)"
+        })
 
-            var seen = Set<String>()
-            personalizedRecommendations = results.filter { item in
-                let key = "\(item.mediaType)-\(item.id)"
-                return key != seedKey && seen.insert(key).inserted
-            }.prefix(12).map { $0 }
-        } catch {
-            guard !Task.isCancelled,
-                  recommendationSeedKey == seedKey else { return }
-            personalizedRecommendations = []
-            print("Elixor personalized recommendations error: \(error.localizedDescription)")
+        var candidates: [String: TMDBTitle] = [:]
+        var matchCounts: [String: Int] = [:]
+        var weightedScores: [String: Int] = [:]
+        var popularityTotals: [String: Double] = [:]
+
+        // Blend recommendations from several distinct recent titles. More recent
+        // seeds receive a little extra weight, while repeat matches reveal overlap
+        // between the viewer's different interests.
+        for (index, seed) in seeds.enumerated() {
+            guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+
+            do {
+                let results = try await TMDBService.shared.fetchRecommendations(for: seed)
+                for item in results {
+                    let key = "\(item.mediaType)-\(item.id)"
+                    guard !watchedKeys.contains(key),
+                          !savedKeys.contains(key) else { continue }
+
+                    candidates[key] = item
+                    matchCounts[key, default: 0] += 1
+                    weightedScores[key, default: 0] += seeds.count - index
+                    popularityTotals[key, default: 0] += item.popularity ?? 0
+                }
+            } catch {
+                print("Elixor recommendations seed error (\(seed.displayTitle)): \(error.localizedDescription)")
+            }
         }
+
+        guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+
+        personalizedRecommendations = candidates.keys
+            .sorted { lhs, rhs in
+                let leftScore = weightedScores[lhs, default: 0]
+                let rightScore = weightedScores[rhs, default: 0]
+                if leftScore != rightScore { return leftScore > rightScore }
+
+                let leftMatches = matchCounts[lhs, default: 0]
+                let rightMatches = matchCounts[rhs, default: 0]
+                if leftMatches != rightMatches { return leftMatches > rightMatches }
+
+                let leftPopularity = popularityTotals[lhs, default: 0] / Double(max(1, leftMatches))
+                let rightPopularity = popularityTotals[rhs, default: 0] / Double(max(1, rightMatches))
+                return leftPopularity > rightPopularity
+            }
+            .compactMap { candidates[$0] }
+            .prefix(12)
+            .map { $0 }
     }
 
     private func posterRow(title: String, items: [TMDBTitle], ranked: Bool = false) -> some View {
