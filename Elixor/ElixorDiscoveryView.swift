@@ -1018,7 +1018,7 @@ struct ElixorTitleDetailView: View {
                     let hasResumePoint = effectiveResumeEpisode != nil
                         ? (effectiveResumeEpisode?.resumePosition ?? 0) > 15
                         : effectiveResumePosition > 15
-                    Text(isPreparingPlayback ? "Finding your stream..." : (hasResumePoint ? "Resume Episode" : "Play"))
+                    Text(isPreparingPlayback ? "Finding your stream..." : (hasResumePoint ? (effectiveResumeEpisode != nil ? "Resume Episode" : "Resume") : "Play"))
                 }
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.black)
