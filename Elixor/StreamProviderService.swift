@@ -904,6 +904,36 @@ final class StreamProviderService {
                     stringValue(value(in: item, path: "name")) ??
                     provider.name
 
+                // Keep the provider's fallback title in the validation text even
+                // when a configured name field masks it (e.g. name="Meteor",
+                // title="No results"). Some PureFire scrapers return a valid
+                // resolver URL alongside that placeholder metadata.
+                let validationName = [
+                    nameValue,
+                    fallbackName,
+                    sizeValue
+                ]
+                .compactMap { $0 }
+                .joined(separator: " — ")
+                .lowercased()
+
+                let placeholderPhrases = [
+                    "no results",
+                    "no streams found",
+                    "no stream found",
+                    "no playable streams",
+                    "no sources found"
+                ]
+
+                guard !placeholderPhrases.contains(where: {
+                    validationName.contains($0)
+                }) else {
+                    ElixorDiagnostics.shared.log(
+                        "PROVIDER_PLACEHOLDER_IGNORED provider=\\(provider.name) stream=\\(validationName)"
+                    )
+                    return nil
+                }
+
                 let displayName = [
                     nameValue ?? fallbackName,
                     sizeValue
