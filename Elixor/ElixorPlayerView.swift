@@ -45,8 +45,10 @@ struct ElixorPlayerView: View {
     @State private var scrubValue: Double = 0
     @State private var controlsVisible = true
     @State private var hideControlsTask: Task<Void, Never>?
-    @State private var nextEpisodeCountdown = 10
+    @State private var nextEpisodeCountdown = 60
     @State private var nextEpisodeTask: Task<Void, Never>?
+    @State private var shouldShowNextEpisodeCard = false
+    @State private var nextEpisodeWasCancelled = false
     let nextEpisode: TMDBEpisode?
     let onPlayNextEpisode: (() -> Void)?
 
@@ -147,10 +149,13 @@ struct ElixorPlayerView: View {
         .preferredColorScheme(.dark)
         .onAppear { revealControls() }
         .onChange(of: controller.didReachEnd) { reachedEnd in
-            if reachedEnd { beginNextEpisodeCountdownIfReady() }
+            if reachedEnd && !nextEpisodeWasCancelled { beginNextEpisodeCountdownIfReady() }
         }
         .onChange(of: nextEpisode?.id) { _ in
-            if controller.didReachEnd { beginNextEpisodeCountdownIfReady() }
+            let remaining = max(0, controller.duration - controller.position)
+            if controller.didReachEnd || remaining <= 60 {
+                beginNextEpisodeCountdownIfReady()
+            }
         }
         .onChange(of: controller.error) { error in
             guard error != nil else { return }
@@ -178,6 +183,10 @@ struct ElixorPlayerView: View {
                     episodeNumber: historyEpisodeNumber,
                     episodeName: historyEpisodeName
                 )
+            }
+            let remaining = max(0, controller.duration - position)
+            if remaining <= 60 && !controller.didReachEnd {
+                beginNextEpisodeCountdownIfReady()
             }
         }
         .onChange(of: controller.duration) { duration in
@@ -705,7 +714,7 @@ struct ElixorPlayerView: View {
                 .padding(.horizontal, 18).padding(.bottom, 12)
             }
 
-            if controller.didReachEnd, let nextEpisode {
+            if shouldShowNextEpisodeCard, let nextEpisode {
                 nextEpisodeCard(nextEpisode)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(10)
@@ -755,17 +764,23 @@ struct ElixorPlayerView: View {
     }
 
     private func beginNextEpisodeCountdownIfReady() {
-        guard controller.didReachEnd, nextEpisode != nil, nextEpisodeTask == nil else { return }
+        guard nextEpisode != nil,
+              nextEpisodeTask == nil,
+              !shouldShowNextEpisodeCard,
+              !nextEpisodeWasCancelled else { return }
+        shouldShowNextEpisodeCard = true
         hideControlsTask?.cancel()
         controlsVisible = true
-        nextEpisodeCountdown = 10
+        nextEpisodeCountdown = max(0, Int(ceil(controller.duration - controller.position)))
         nextEpisodeTask = Task { @MainActor in
-            while nextEpisodeCountdown > 0 && !Task.isCancelled {
+            while !Task.isCancelled && !controller.didReachEnd {
+                if !controller.paused {
+                    let remaining = max(0, controller.duration - controller.position)
+                    nextEpisodeCountdown = Int(ceil(remaining))
+                }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard !Task.isCancelled else { return }
-                nextEpisodeCountdown -= 1
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !nextEpisodeWasCancelled else { return }
             onPlayNextEpisode?()
         }
     }
@@ -792,7 +807,7 @@ struct ElixorPlayerView: View {
                         .font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.65))
                     Text(episode.name)
                         .font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(2)
-                    Text("Starting in \(nextEpisodeCountdown)s")
+                    Text(nextEpisodeWasCancelled ? "Autoplay canceled" : "Starting in \(nextEpisodeCountdown)s")
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.65))
                 }
                 Spacer(minLength: 0)
@@ -810,6 +825,7 @@ struct ElixorPlayerView: View {
                 Button {
                     nextEpisodeTask?.cancel()
                     nextEpisodeTask = nil
+                    nextEpisodeWasCancelled = true
                 } label: {
                     Text("Cancel")
                         .font(.system(size: 13, weight: .semibold))
