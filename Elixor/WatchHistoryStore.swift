@@ -45,7 +45,17 @@ final class WatchHistoryStore: ObservableObject {
     }
 
     var continueWatching: [ElixorWatchHistoryEntry] {
-        entries.filter { !$0.isCompleted && $0.position >= 10 }
+        // Show one resume card per movie/show. For TV, keep only the most
+        // recently watched episode so a series never fills the row with episodes.
+        var latestByTitle: [String: ElixorWatchHistoryEntry] = [:]
+        for entry in entries.sorted(by: { $0.lastPlayedAt > $1.lastPlayedAt }) {
+            let key = "\(entry.profileID.uuidString)-\(entry.title.mediaType)-\(entry.title.id)"
+            if latestByTitle[key] == nil {
+                latestByTitle[key] = entry
+            }
+        }
+        return latestByTitle.values
+            .filter { !$0.isCompleted && $0.position >= 10 }
             .sorted { $0.lastPlayedAt > $1.lastPlayedAt }
     }
 
