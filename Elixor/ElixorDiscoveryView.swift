@@ -23,6 +23,8 @@ struct ElixorDiscoveryView: View {
     @State private var holidayTitles: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
     @ObservedObject private var myListStore = MyListStore.shared
+    @ObservedObject private var watchHistory = WatchHistoryStore.shared
+    @State private var selectedResumePosition: Double = 0
     @State private var selectedTitle: TMDBTitle?
     @State private var selectedCollection: DiscoveryCollection?
     @State private var isLoading = true
@@ -53,6 +55,10 @@ struct ElixorDiscoveryView: View {
                         } else {
                             if selectedHomeFilter == "For You", let featured = trending.first {
                                 featuredCard(featured)
+                            }
+
+                            if !watchHistory.continueWatching.isEmpty {
+                                continueWatchingRow
                             }
 
                             if selectedHomeFilter == "For You" {
@@ -98,10 +104,11 @@ struct ElixorDiscoveryView: View {
             DiscoveryCollectionView(title: collection.title, items: collection.items)
         }
         .task {
+            watchHistory.syncProfile()
             await loadDiscovery()
         }
         .fullScreenCover(item: $selectedTitle) { title in
-            ElixorTitleDetailView(title: title)
+            ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition)
         }
         .preferredColorScheme(.dark)
     }
@@ -330,6 +337,80 @@ struct ElixorDiscoveryView: View {
         .padding(25)
     }
 
+    private var continueWatchingRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Continue Watching")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(watchHistory.continueWatching.count) titles")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.48))
+            }
+            .padding(.horizontal, 20)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 13) {
+                    ForEach(watchHistory.continueWatching) { entry in
+                        Button {
+                            selectedResumePosition = entry.position
+                            selectedTitle = entry.title
+                        } label: {
+                            VStack(alignment: .leading, spacing: 7) {
+                                ZStack(alignment: .bottomLeading) {
+                                    Group {
+                                        if let url = entry.title.posterURL {
+                                            AsyncImage(url: url) { phase in
+                                                if let image = phase.image {
+                                                    image.resizable().scaledToFill()
+                                                } else {
+                                                    RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08))
+                                                }
+                                            }
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08))
+                                        }
+                                    }
+                                    .frame(width: 122, height: 174)
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    LinearGradient(
+                                        colors: [.clear, .black.opacity(0.78)],
+                                        startPoint: .center,
+                                        endPoint: .bottom
+                                    )
+                                    .frame(height: 75)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(10)
+                                        .background(.black.opacity(0.55), in: Circle())
+                                        .padding(9)
+                                }
+                                ProgressView(value: entry.progress)
+                                    .tint(accent)
+                                    .frame(width: 122)
+                                Text(entry.title.displayTitle)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                    .frame(width: 122, alignment: .leading)
+                                Text("\(Int(entry.progress * 100))% watched")
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.48))
+                                    .frame(width: 122, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
     private func featuredCard(_ item: TMDBTitle) -> some View {
         VStack(alignment: .leading, spacing: 13) {
             ZStack(alignment: .bottomLeading) {
@@ -366,7 +447,10 @@ struct ElixorDiscoveryView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.82))
                     HStack(spacing: 10) {
-                        Button { selectedTitle = item } label: {
+                        Button {
+                            selectedResumePosition = 0
+                            selectedTitle = item
+                        } label: {
                             Label("Play", systemImage: "play.fill")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(.black)
@@ -483,6 +567,7 @@ struct ElixorDiscoveryView: View {
 
     private func posterCard(_ item: TMDBTitle, width: CGFloat?, rank: Int? = nil) -> some View {
         Button {
+            selectedResumePosition = 0
             selectedTitle = item
         } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -625,7 +710,9 @@ struct ElixorTitleDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var currentTitle: TMDBTitle
+    private let resumePosition: Double
     @ObservedObject private var myListStore = MyListStore.shared
+    @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @State private var details: TMDBTitleDetails?
     @State private var cast: [TMDBCastMember] = []
     @State private var recommendations: [TMDBTitle] = []
@@ -640,8 +727,13 @@ struct ElixorTitleDetailView: View {
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
     private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
 
-    init(title: TMDBTitle) {
+    init(title: TMDBTitle, resumePosition: Double = 0) {
         _currentTitle = State(initialValue: title)
+        self.resumePosition = resumePosition
+    }
+
+    private var effectiveResumePosition: Double {
+        resumePosition > 15 ? resumePosition : watchHistory.resumePosition(for: currentTitle)
     }
 
     var body: some View {
@@ -703,7 +795,9 @@ struct ElixorTitleDetailView: View {
                 ElixorPlayerView(
                     url: streamURL,
                     title: currentTitle.displayTitle,
-                    streams: $availableStreams
+                    streams: $availableStreams,
+                    historyTitle: currentTitle,
+                    resumePosition: effectiveResumePosition
                 )
             }
         }
@@ -851,7 +945,7 @@ struct ElixorTitleDetailView: View {
                         Image(systemName: "play.fill")
                     }
 
-                    Text(isPreparingPlayback ? "Finding your stream..." : "Play")
+                    Text(isPreparingPlayback ? "Finding your stream..." : (effectiveResumePosition > 15 ? "Resume" : "Play"))
                 }
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.black)

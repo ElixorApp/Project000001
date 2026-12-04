@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MyListView: View {
     @ObservedObject private var store = MyListStore.shared
+    @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @State private var showingCreateList = false
     @State private var editingList: ElixorSavedList?
     @State private var listNameInput = ""
@@ -15,6 +16,7 @@ struct MyListView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 19) {
                     header
+                    recentlyWatchedSection
 
                     Button {
                         listNameInput = ""
@@ -62,6 +64,7 @@ struct MyListView: View {
             }
             .background(Color.black.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .onAppear { watchHistory.syncProfile() }
             .alert("Create list", isPresented: $showingCreateList) {
                 TextField("List name", text: $listNameInput)
                 Button("Create") {
@@ -109,6 +112,77 @@ struct MyListView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var recentlyWatchedSection: some View {
+        if !watchHistory.recentlyWatched.isEmpty {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack {
+                    Text("Recently Watched")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Text("\(watchHistory.recentlyWatched.count)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(watchHistory.recentlyWatched.prefix(6)) { entry in
+                    HStack(spacing: 10) {
+                        NavigationLink {
+                            ElixorTitleDetailView(
+                                title: entry.title,
+                                resumePosition: entry.resumePosition
+                            )
+                        } label: {
+                            HStack(spacing: 11) {
+                                Group {
+                                    if let url = entry.title.posterURL {
+                                        AsyncImage(url: url) { phase in
+                                            if let image = phase.image { image.resizable().scaledToFill() }
+                                            else { RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)) }
+                                        }
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08))
+                                    }
+                                }
+                                .frame(width: 48, height: 68)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(entry.title.displayTitle)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(2)
+                                    Text(entry.isCompleted ? "Watched" : "\(Int(entry.progress * 100))% watched")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(accent)
+                                    if !entry.isCompleted {
+                                        ProgressView(value: entry.progress)
+                                            .tint(accent)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            watchHistory.remove(entry)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .frame(width: 34, height: 42)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(entry.title.displayTitle) from watch history")
+                    }
+                    .padding(9)
+                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+        }
     }
 
     private var header: some View {

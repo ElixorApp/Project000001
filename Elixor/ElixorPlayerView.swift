@@ -11,9 +11,13 @@ private struct ElixorLanguageOption: Identifiable {
 struct ElixorPlayerView: View {
     let url: URL
     let title: String
+    let historyTitle: TMDBTitle?
+    let resumePosition: Double
     @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var watchHistory = WatchHistoryStore.shared
+    @State private var didApplyResumePosition = false
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -34,9 +38,17 @@ struct ElixorPlayerView: View {
     @State private var controlsVisible = true
     @State private var hideControlsTask: Task<Void, Never>?
 
-    init(url: URL, title: String, streams: Binding<[ElixorStreamCandidate]>) {
+    init(
+        url: URL,
+        title: String,
+        streams: Binding<[ElixorStreamCandidate]>,
+        historyTitle: TMDBTitle? = nil,
+        resumePosition: Double = 0
+    ) {
         self.url = url
         self.title = title
+        self.historyTitle = historyTitle
+        self.resumePosition = resumePosition
         self._streams = streams
         let initial = streams.wrappedValue.first { $0.url == url }
         _activeURL = State(initialValue: url)
@@ -108,8 +120,33 @@ struct ElixorPlayerView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { revealControls() }
+        .onChange(of: controller.position) { position in
+            if let historyTitle {
+                watchHistory.recordProgress(
+                    for: historyTitle,
+                    position: position,
+                    duration: controller.duration
+                )
+            }
+        }
+        .onChange(of: controller.duration) { duration in
+            guard duration > 0, !didApplyResumePosition, resumePosition > 15 else { return }
+            didApplyResumePosition = true
+            let target = min(resumePosition, max(0, duration - 5))
+            if target > 10 {
+                controller.seek(to: target)
+            }
+        }
         .onDisappear {
             hideControlsTask?.cancel()
+            if let historyTitle {
+                watchHistory.recordProgress(
+                    for: historyTitle,
+                    position: controller.position,
+                    duration: controller.duration,
+                    force: true
+                )
+            }
             controller.stop()
         }
     }
