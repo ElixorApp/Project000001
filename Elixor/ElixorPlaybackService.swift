@@ -120,6 +120,13 @@ final class ElixorPlaybackService {
             let directStreams = batch.compactMap {
                 addon, stream -> ElixorStreamCandidate? in
 
+                guard !stream.isPlaceholderResult else {
+                    ElixorDiagnostics.shared.log(
+                        "PROVIDER_PLACEHOLDER_IGNORED provider=\\(addon.name) stream=\\(stream.displayName)"
+                    )
+                    return nil
+                }
+
                 guard let url = stream.directURL else {
                     return nil
                 }
@@ -151,6 +158,13 @@ final class ElixorPlaybackService {
 
             let newCandidates = batch.compactMap {
                 addon, stream -> ElixorTorrentCandidate? in
+
+                guard !stream.isPlaceholderResult else {
+                    ElixorDiagnostics.shared.log(
+                        "PROVIDER_PLACEHOLDER_IGNORED provider=\\(addon.name) stream=\\(stream.displayName)"
+                    )
+                    return nil
+                }
 
                 guard let hash = stream.normalizedInfoHash else {
                     return nil
