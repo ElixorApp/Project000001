@@ -129,6 +129,8 @@ jobs:
         run: xcodegen generate
 
       - name: Build iOS app
+        env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
         run: |
           xcodebuild \
             -project Elixor.xcodeproj \
@@ -136,6 +138,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            "INFOPLIST_KEY_TMDBReadAccessToken=${TMDB_READ_ACCESS_TOKEN}" \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Verify final app links the custom FFmpeg runtime APIs
