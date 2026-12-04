@@ -1,6 +1,7 @@
 name: Build Elixor for iOS
 
 # Rebuild after profile navigation UI update
+# Rebuild with repository-level TMDB token secret injection enabled
 # Includes active-profile settings refresh
 
 on:
