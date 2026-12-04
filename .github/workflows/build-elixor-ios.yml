@@ -133,14 +133,37 @@ jobs:
         env:
           TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
         run: |
+          set -euo pipefail
+          if [ -z "${TMDB_READ_ACCESS_TOKEN:-}" ]; then
+            echo "ERROR: TMDB_READ_ACCESS_TOKEN repository secret is empty or unavailable."
+            exit 1
+          fi
           xcodebuild \
             -project Elixor.xcodeproj \
             -scheme Elixor \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
-            "INFOPLIST_KEY_TMDBReadAccessToken=${TMDB_READ_ACCESS_TOKEN}" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Inject and verify TMDB token in app bundle
+        env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          INFO_PLIST="build/Build/Products/Release-iphoneos/Elixor.app/Info.plist"
+          test -f "$INFO_PLIST"
+          if [ -z "${TMDB_READ_ACCESS_TOKEN:-}" ]; then
+            echo "ERROR: TMDB_READ_ACCESS_TOKEN repository secret is empty or unavailable."
+            exit 1
+          fi
+          /usr/libexec/PlistBuddy -c "Add :TMDBReadAccessToken string $TMDB_READ_ACCESS_TOKEN" "$INFO_PLIST"
+          INJECTED_TOKEN=$(/usr/libexec/PlistBuddy -c "Print :TMDBReadAccessToken" "$INFO_PLIST")
+          if [ -z "$INJECTED_TOKEN" ] || [ "$INJECTED_TOKEN" != "$TMDB_READ_ACCESS_TOKEN" ]; then
+            echo "ERROR: TMDB token injection verification failed."
+            exit 1
+          fi
+          echo "PASS: TMDB Read Access Token is present in the app bundle."
 
       - name: Verify final app links the custom FFmpeg runtime APIs
         run: |
