@@ -483,26 +483,58 @@ final class ElixorPlaybackService {
         if let seasonNumber, let episodeNumber {
             let season = String(format: "%02d", seasonNumber)
             let episode = String(format: "%02d", episodeNumber)
+
+            // Prefer explicit season/episode notation for conventional TV releases.
             let patterns = [
                 #"(?i)(?:s|season\s*)0*"# + season + #"[ ._-]*e(?:p(?:isode)?)?0*"# + episode + #"(?:\D|$)"#,
                 #"(?i)\b"# + String(seasonNumber) + #"x0*"# + episode + #"(?:\D|$)"#
             ]
+
             for pattern in patterns {
                 if let regex = try? NSRegularExpression(pattern: pattern),
                    let match = videoFiles.first(where: {
-                       let range = NSRange($0.displayName.startIndex..., in: $0.displayName)
-                       return regex.firstMatch(in: $0.displayName, range: range) != nil
-                   }) {
+                        let range = NSRange($0.displayName.startIndex..., in: $0.displayName)
+                        return regex.firstMatch(in: $0.displayName, range: range) != nil
+                    }) {
                     print("ELIXOR: Matched requested S\(season)E\(episode) file: \(match.displayName)")
                     ElixorDiagnostics.shared.log("TORBOX_FILE_MATCH requested=S\(season)E\(episode) selected=\(match.displayName)")
                     return match
                 }
             }
 
-            // For episode requests, never trust a provider's fileIndex against a
-            // TorBox file list: those identifiers can refer to different orderings.
-            // A single-video torrent is unambiguous; a multi-video pack must name
-            // the requested episode explicitly.
+            // Anime commonly uses absolute numbering: "Naruto Shippuuden 001",
+            // "Naruto.Shippuden.E001", or "[001]". Season 1 episode N maps safely
+            // to absolute episode N. Later seasons are not guessed because their
+            // absolute-number offset depends on the show's TMDB season mapping.
+            if seasonNumber == 1 {
+                let absoluteEpisodePattern =
+                    #"(?i)(?:^|[\s._\-\[\(\{])(?:e|ep|episode)?0*"# +
+                    String(episodeNumber) +
+                    #"(?:[\s._\-\]\)\}]|$)"#
+
+                // Do not mistake a multi-episode pack named "001-079" for episode 001.
+                let rangePattern =
+                    #"(?i)(?:^|[\s._\-\[\(\{])(?:e|ep|episode)?0*"# +
+                    String(episodeNumber) +
+                    #"\s*[-~–]\s*0*\d{1,3}(?:\D|$)"#
+
+                if let absoluteRegex = try? NSRegularExpression(pattern: absoluteEpisodePattern),
+                   let rangeRegex = try? NSRegularExpression(pattern: rangePattern),
+                   let match = videoFiles.first(where: { file in
+                        let name = file.displayName
+                        let range = NSRange(name.startIndex..., in: name)
+                        return absoluteRegex.firstMatch(in: name, range: range) != nil
+                            && rangeRegex.firstMatch(in: name, range: range) == nil
+                    }) {
+                    print("ELIXOR: Matched anime absolute episode S\(season)E\(episode): \(match.displayName)")
+                    ElixorDiagnostics.shared.log("TORBOX_ANIME_ABSOLUTE_MATCH requested=S\(season)E\(episode) selected=\(match.displayName)")
+                    return match
+                }
+            }
+
+            // Never trust a provider's fileIndex against a TorBox file list: those
+            // identifiers can refer to different orderings. A multi-file pack must
+            // name the requested episode explicitly.
             if videoFiles.count == 1 {
                 ElixorDiagnostics.shared.log("TORBOX_SINGLE_FILE_ACCEPT requested=S\(season)E\(episode) selected=\(videoFiles[0].displayName)")
                 return videoFiles[0]
@@ -513,7 +545,6 @@ final class ElixorPlaybackService {
             ElixorDiagnostics.shared.log("TORBOX_FILE_REJECT requested=S\(season)E\(episode) files=\(availableNames)")
             return nil
         }
-
         if let fileIndex, fileIndex >= 0 {
             if let exactMatch = videoFiles.first(where: { $0.id == fileIndex }) {
                 return exactMatch
