@@ -55,6 +55,7 @@ struct ElixorPlayerView: View {
     @State private var creditsSegment: IntroDBTimeSegment?
     @State private var isIntroSkipVisible = false
     @State private var isCreditsSkipVisible = false
+    @State private var didSkipCredits = false
     @State private var introLookupStarted = false
     @State private var introLookupTask: Task<Void, Never>?
     let nextEpisode: TMDBEpisode?
@@ -114,6 +115,7 @@ struct ElixorPlayerView: View {
             if isIntroSkipVisible || isCreditsSkipVisible {
                 Button {
                     if isCreditsSkipVisible {
+                        didSkipCredits = true
                         ElixorDiagnostics.shared.log("CREDITS_SKIP_TAP current=\(String(format: "%.1f", controller.position)) duration=\(String(format: "%.1f", controller.duration)) next=\(nextEpisode?.displayCode ?? "none") requested=\(didRequestNextEpisode)")
                         if nextEpisode != nil {
                             // Credits skip is an explicit handoff, not a seek to the
@@ -290,6 +292,7 @@ struct ElixorPlayerView: View {
             creditsSegment = nil
             isIntroSkipVisible = false
             isCreditsSkipVisible = false
+            didSkipCredits = false
             nextEpisodeTask?.cancel()
             nextEpisodeTask = nil
             shouldShowNextEpisodeCard = false
@@ -924,7 +927,7 @@ struct ElixorPlayerView: View {
 
         // Tiny community timestamp matches are usually false positives, not useful intros.
         let showIntro = contains(introSegment, minimumDuration: 30)
-        let showCredits = !showIntro && contains(creditsSegment)
+        let showCredits = !showIntro && !didSkipCredits && !didRequestNextEpisode && contains(creditsSegment)
         if showIntro || showCredits {
             print("ELIXOR SKIP: position=\(String(format: "%.1f", position)) intro=\(showIntro) credits=\(showCredits)")
         }
