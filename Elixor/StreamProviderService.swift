@@ -189,12 +189,18 @@ final class StreamProviderService {
 
     // MARK: Saved Providers
 
-    private let recommendedSourcesSeedKey = "com.elixor.streamAddons.recommendedSeeded.v1"
+    private let recommendedSourcesSeedKey = "com.elixor.streamAddons.recommendedSeeded.v2"
 
     /// A small curated starter set. These are public Stremio manifests that
     /// return stream metadata/hashes; Elixor still resolves torrent hashes
     /// through the user's configured TorBox account.
     private static let recommendedSources: [StreamAddon] = [
+        StreamAddon(
+            id: UUID(uuidString: "D1C8A6B1-42D8-4D52-9B6B-0B1A7A2C1001")!,
+            name: "PureFire (4 scrapers)",
+            manifestURL: "https://raw.githubusercontent.com/codebutter-bit/scraper/refs/heads/main/PureFire.json",
+            format: "purefire"
+        ),
         StreamAddon(
             id: UUID(uuidString: "D1C8A6B1-42D8-4D52-9B6B-0B1A7A2C1002")!,
             name: "MediaFusion",
