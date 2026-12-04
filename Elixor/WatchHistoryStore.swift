@@ -55,12 +55,51 @@ final class WatchHistoryStore: ObservableObject {
             }
         }
         return latestByTitle.values
-            .filter { !$0.isCompleted && $0.position >= 10 }
+            // Episode starts are recorded as soon as a playable stream is selected.
+            // Keep a new episode visible even before it reaches the 10-second progress threshold.
+            .filter { !$0.isCompleted && ($0.position >= 10 || $0.isEpisode) }
             .sorted { $0.lastPlayedAt > $1.lastPlayedAt }
     }
 
     var recentlyWatched: [ElixorWatchHistoryEntry] {
         entries.sorted { $0.lastPlayedAt > $1.lastPlayedAt }
+    }
+
+    /// Records a TV episode as started once a playable stream has actually been selected.
+    /// This prevents a completed previous episode from hiding the show in Continue Watching
+    /// while the new episode is still below the normal progress-save threshold.
+    func recordPlaybackStarted(
+        for title: TMDBTitle,
+        seasonNumber: Int,
+        episodeNumber: Int,
+        episodeName: String? = nil
+    ) {
+        syncProfile()
+        let existingIndex = entries.firstIndex {
+            $0.title.id == title.id && $0.title.mediaType == title.mediaType &&
+            $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber
+        }
+        let existing = existingIndex.map { entries[$0] }
+        let now = Date()
+        let entry = ElixorWatchHistoryEntry(
+            title: title,
+            position: existing?.isCompleted == true ? 0 : (existing?.position ?? 0),
+            duration: existing?.duration ?? 0,
+            lastPlayedAt: now,
+            profileID: loadedProfileID,
+            isCompleted: false,
+            seasonNumber: seasonNumber,
+            episodeNumber: episodeNumber,
+            episodeName: episodeName ?? existing?.episodeName
+        )
+        if let existingIndex {
+            entries[existingIndex] = entry
+        } else {
+            entries.insert(entry, at: 0)
+        }
+        entries.sort { $0.lastPlayedAt > $1.lastPlayedAt }
+        if entries.count > 100 { entries = Array(entries.prefix(100)) }
+        persistEntries()
     }
 
     func syncProfile() {
