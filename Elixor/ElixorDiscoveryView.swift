@@ -988,7 +988,11 @@ struct ElixorTitleDetailView: View {
         VStack(spacing: 10) {
             Button {
                 Task {
-                    await playCurrentTitle()
+                    if let resumeEpisode {
+                        await playSavedEpisode(resumeEpisode)
+                    } else {
+                        await playCurrentTitle()
+                    }
                 }
             } label: {
                 HStack(spacing: 9) {
@@ -999,7 +1003,10 @@ struct ElixorTitleDetailView: View {
                         Image(systemName: "play.fill")
                     }
 
-                    Text(isPreparingPlayback ? "Finding your stream..." : (effectiveResumePosition > 15 ? "Resume" : "Play"))
+                    let hasResumePoint = resumeEpisode != nil
+                        ? (resumeEpisode?.resumePosition ?? 0) > 15
+                        : effectiveResumePosition > 15
+                    Text(isPreparingPlayback ? "Finding your stream..." : (hasResumePoint ? "Resume Episode" : "Play"))
                 }
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.black)
@@ -1370,10 +1377,33 @@ struct ElixorTitleDetailView: View {
     }
 
     @MainActor
-    private func playEpisode(_ episode: TMDBEpisode) async {
+    private func playSavedEpisode(_ entry: ElixorWatchHistoryEntry) async {
+        guard !isPreparingPlayback,
+              let seasonNumber = entry.seasonNumber,
+              let episodeNumber = entry.episodeNumber else { return }
+
+        isPreparingPlayback = true
+        defer { isPreparingPlayback = false }
+
+        if selectedSeasonNumber != seasonNumber || episodes.isEmpty {
+            await loadSeason(seasonNumber)
+        }
+
+        guard let episode = episodes.first(where: {
+            $0.season_number == seasonNumber && $0.episode_number == episodeNumber
+        }) else {
+            playbackError = "Elixor couldn't find S\\(String(format: "%02d", seasonNumber))E\\(String(format: "%02d", episodeNumber)) in the show's episode list. Try opening that season and selecting the episode directly."
+            return
+        }
+
+        await playEpisode(episode, resumePositionOverride: entry.resumePosition)
+    }
+
+    @MainActor
+    private func playEpisode(_ episode: TMDBEpisode, resumePositionOverride: Double? = nil) async {
         guard loadingEpisodeID == nil else { return }
         loadingEpisodeID = episode.id
-        selectedEpisodeResumePosition = watchHistory.resumePosition(for: currentTitle, seasonNumber: episode.season_number, episodeNumber: episode.episode_number)
+        selectedEpisodeResumePosition = resumePositionOverride ?? watchHistory.resumePosition(for: currentTitle, seasonNumber: episode.season_number, episodeNumber: episode.episode_number)
         activeEpisodeSeasonNumber = episode.season_number
         activeEpisodeNumber = episode.episode_number
         activeEpisodeName = episode.name
@@ -1481,8 +1511,7 @@ struct ElixorTitleDetailView: View {
                     if let episode = episodes.first(where: {
                         $0.season_number == seasonNumber && $0.episode_number == episodeNumber
                     }) {
-                        selectedEpisodeResumePosition = resumeEpisode.position
-                        await playEpisode(episode)
+                        await playEpisode(episode, resumePositionOverride: resumeEpisode.resumePosition)
                     }
                 }
             }
