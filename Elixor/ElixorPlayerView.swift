@@ -233,11 +233,9 @@ struct ElixorPlayerView: View {
         .onChange(of: controller.loadedFileCount) { count in
             if count > 0 {
                 if isEpisodeHandoffLoading {
-                    isEpisodeHandoffLoading = false
-                    didRequestNextEpisode = false
-                    nextEpisodeWasCancelled = false
-                    shouldShowNextEpisodeCard = false
-                    ElixorDiagnostics.shared.log("PLAYER_HANDOFF_READY loadedFiles=\(count)")
+                    // Do not unlock autoplay merely because MPV reports a loaded file;
+                    // the previous episode can still be reporting its final position.
+                    ElixorDiagnostics.shared.log("PLAYER_HANDOFF_FILE_LOADED loadedFiles=\(count)")
                 }
                 startIntroLookupIfNeeded()
             }
@@ -247,6 +245,14 @@ struct ElixorPlayerView: View {
         }
         .onChange(of: controller.position) { position in
             updateSkipSegmentVisibility(for: position)
+            if isEpisodeHandoffLoading && controller.duration > 0 && position < 5 {
+                isEpisodeHandoffLoading = false
+                didRequestNextEpisode = false
+                nextEpisodeWasCancelled = false
+                shouldShowNextEpisodeCard = false
+                ElixorDiagnostics.shared.log("PLAYER_HANDOFF_READY position=\(String(format: "%.1f", position))")
+            }
+            guard !isEpisodeHandoffLoading else { return }
             guard resumePosition <= 15 || didApplyResumePosition else { return }
             if let historyTitle {
                 watchHistory.recordProgress(
