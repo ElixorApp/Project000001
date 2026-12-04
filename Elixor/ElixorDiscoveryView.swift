@@ -1402,8 +1402,8 @@ struct ElixorTitleDetailView: View {
     }
 
     @MainActor
-    private func loadSeason(_ seasonNumber: Int) async {
-        guard selectedSeasonNumber != seasonNumber || episodes.isEmpty else { return }
+    private func loadSeason(_ seasonNumber: Int, force: Bool = false) async {
+        guard force || selectedSeasonNumber != seasonNumber || episodes.isEmpty else { return }
         selectedSeasonNumber = seasonNumber
         episodes = []
         isLoadingEpisodes = true
@@ -1429,8 +1429,13 @@ struct ElixorTitleDetailView: View {
         isPreparingPlayback = true
         defer { isPreparingPlayback = false }
 
-        if selectedSeasonNumber != seasonNumber || episodes.isEmpty {
-            await loadSeason(seasonNumber)
+        let savedEpisodeIsLoaded = episodes.contains {
+            $0.season_number == seasonNumber && $0.episode_number == episodeNumber
+        }
+        if selectedSeasonNumber != seasonNumber || !savedEpisodeIsLoaded {
+            // Recents can outlive the in-memory season cache. Reload the exact
+            // season rather than trusting a stale episode array from another view.
+            await loadSeason(seasonNumber, force: true)
         }
 
         guard let episode = episodes.first(where: {
