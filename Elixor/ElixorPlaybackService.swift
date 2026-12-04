@@ -84,6 +84,7 @@ final class ElixorPlaybackService {
 
         if let seasonNumber, let episodeNumber {
             print("ELIXOR: Episode request S\(String(format: "%02d", seasonNumber))E\(String(format: "%02d", episodeNumber))")
+            ElixorDiagnostics.shared.log("STREAM_SEARCH_REQUEST title=\(title.displayTitle) season=\(seasonNumber) episode=\(episodeNumber)")
         }
 
         // MARK: Parallel Provider Search
@@ -486,20 +487,23 @@ final class ElixorPlaybackService {
                        return regex.firstMatch(in: $0.displayName, range: range) != nil
                    }) {
                     print("ELIXOR: Matched requested S\(season)E\(episode) file: \(match.displayName)")
+                    ElixorDiagnostics.shared.log("TORBOX_FILE_MATCH requested=S\(season)E\(episode) selected=\(match.displayName)")
                     return match
                 }
             }
 
-            // A provider's file index is useful only when no filename match exists.
-            if let fileIndex, fileIndex >= 0,
-               let indexed = videoFiles.first(where: { $0.id == fileIndex }) {
-                let name = indexed.displayName.lowercased()
-                let hasDifferentEpisode = name.range(of: #"(?i)s\d{1,2}[ ._-]*e\d{1,3}"#, options: .regularExpression) != nil
-                    || name.range(of: #"(?i)\b\d{1,2}x\d{1,3}\b"#, options: .regularExpression) != nil
-                if !hasDifferentEpisode { return indexed }
+            // For episode requests, never trust a provider's fileIndex against a
+            // TorBox file list: those identifiers can refer to different orderings.
+            // A single-video torrent is unambiguous; a multi-video pack must name
+            // the requested episode explicitly.
+            if videoFiles.count == 1 {
+                ElixorDiagnostics.shared.log("TORBOX_SINGLE_FILE_ACCEPT requested=S\(season)E\(episode) selected=\(videoFiles[0].displayName)")
+                return videoFiles[0]
             }
 
-            print("ELIXOR: No filename match for requested S\(season)E\(episode); rejecting season-pack candidate")
+            let availableNames = videoFiles.prefix(12).map(\.displayName).joined(separator: " | ")
+            print("ELIXOR: No filename match for requested S\(season)E\(episode); rejecting multi-file candidate")
+            ElixorDiagnostics.shared.log("TORBOX_FILE_REJECT requested=S\(season)E\(episode) files=\(availableNames)")
             return nil
         }
 

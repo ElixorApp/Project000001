@@ -773,6 +773,7 @@ struct ElixorTitleDetailView: View {
     @State private var activeEpisodeSeasonNumber: Int?
     @State private var activeEpisodeNumber: Int?
     @State private var activeEpisodeName: String?
+    @State private var playbackRequestID = UUID()
     @State private var nextEpisodeForPlayback: TMDBEpisode?
     @State private var didAutoResumeEpisode = false
     @State private var isLoading = true
@@ -879,8 +880,8 @@ struct ElixorTitleDetailView: View {
                     historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
                     historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
                     nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
-                    onPlayNextEpisode: playerDisplayTitle == nil ? nil : {
-                        Task { await playNextEpisodeFromPlayer() }
+                    onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
+                        Task { await playEpisode(episode) }
                     }
                 )
             }
@@ -1446,6 +1447,9 @@ struct ElixorTitleDetailView: View {
     private func playEpisode(_ episode: TMDBEpisode, resumePositionOverride: Double? = nil) async {
         guard loadingEpisodeID == nil else { return }
         loadingEpisodeID = episode.id
+        let requestID = UUID()
+        playbackRequestID = requestID
+        ElixorDiagnostics.shared.log("EPISODE_REQUEST title=\(currentTitle.displayTitle) season=\(episode.season_number) episode=\(episode.episode_number) code=\(episode.displayCode)")
         selectedEpisodeResumePosition = resumePositionOverride ?? watchHistory.resumePosition(for: currentTitle, seasonNumber: episode.season_number, episodeNumber: episode.episode_number)
         activeEpisodeSeasonNumber = episode.season_number
         activeEpisodeNumber = episode.episode_number
@@ -1460,6 +1464,7 @@ struct ElixorTitleDetailView: View {
             guard activeEpisodeSeasonNumber == requestedSeason,
                   activeEpisodeNumber == requestedEpisode else { return }
             nextEpisodeForPlayback = foundNextEpisode
+            ElixorDiagnostics.shared.log("NEXT_EPISODE_LOOKUP current=S\(requestedSeason)E\(requestedEpisode) next=\(foundNextEpisode?.displayCode ?? "none")")
         }
         playerDisplayTitle = "\(currentTitle.displayTitle) · \(episode.displayCode) · \(episode.name)"
         playbackError = nil
@@ -1476,6 +1481,11 @@ struct ElixorTitleDetailView: View {
             seasonNumber: episode.season_number,
             episodeNumber: episode.episode_number
         ) { stream in
+            guard playbackRequestID == requestID else {
+                ElixorDiagnostics.shared.log("STALE_STREAM_IGNORED requested=\(episode.displayCode) source=\(stream.streamName)")
+                return
+            }
+            ElixorDiagnostics.shared.log("EPISODE_STREAM_SELECTED requested=\(episode.displayCode) source=\(stream.streamName)")
             if !availableStreams.contains(where: { $0.id == stream.id }) {
                 availableStreams.append(stream)
             }
@@ -1486,7 +1496,9 @@ struct ElixorTitleDetailView: View {
             }
         }
 
+        guard playbackRequestID == requestID else { return }
         if streams.isEmpty && streamURL == nil {
+            ElixorDiagnostics.shared.log("EPISODE_STREAMS_EMPTY requested=\(episode.displayCode)")
             playbackError = "No playable sources were found for \(episode.displayCode). Check your enabled providers."
             playerDisplayTitle = nil
         }
@@ -1521,13 +1533,6 @@ struct ElixorTitleDetailView: View {
             }
         }
         return nil
-    }
-
-    @MainActor
-    private func playNextEpisodeFromPlayer() async {
-        guard let nextEpisode = nextEpisodeForPlayback else { return }
-        // Keep the full-screen player mounted while the next source is resolved.
-        await playEpisode(nextEpisode)
     }
 
     @MainActor

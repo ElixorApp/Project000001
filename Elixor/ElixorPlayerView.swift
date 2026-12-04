@@ -57,7 +57,7 @@ struct ElixorPlayerView: View {
     @State private var introLookupStarted = false
     @State private var introLookupTask: Task<Void, Never>?
     let nextEpisode: TMDBEpisode?
-    let onPlayNextEpisode: (() -> Void)?
+    let onPlayNextEpisode: ((TMDBEpisode) -> Void)?
 
     init(
         url: URL,
@@ -69,7 +69,7 @@ struct ElixorPlayerView: View {
         historyEpisodeNumber: Int? = nil,
         historyEpisodeName: String? = nil,
         nextEpisode: TMDBEpisode? = nil,
-        onPlayNextEpisode: (() -> Void)? = nil
+        onPlayNextEpisode: ((TMDBEpisode) -> Void)? = nil
     ) {
         self.url = url
         self.title = title
@@ -202,11 +202,11 @@ struct ElixorPlayerView: View {
             }
         }
         .onChange(of: controller.didReachEnd) { reachedEnd in
-            if reachedEnd && !nextEpisodeWasCancelled { beginNextEpisodeCountdownIfReady() }
+            if reachedEnd && !nextEpisodeWasCancelled && !didRequestNextEpisode { beginNextEpisodeCountdownIfReady() }
         }
         .onChange(of: nextEpisode?.id) { _ in
             let remaining = max(0, controller.duration - controller.position)
-            if controller.didReachEnd || remaining <= 60 {
+            if !didRequestNextEpisode && (controller.didReachEnd || remaining <= 60) {
                 beginNextEpisodeCountdownIfReady()
             }
         }
@@ -242,7 +242,7 @@ struct ElixorPlayerView: View {
                 )
             }
             let remaining = max(0, controller.duration - position)
-            if remaining <= 60 && !controller.didReachEnd {
+            if remaining <= 60 && !controller.didReachEnd && !didRequestNextEpisode {
                 beginNextEpisodeCountdownIfReady()
             }
         }
@@ -256,6 +256,7 @@ struct ElixorPlayerView: View {
         }
         .onChange(of: url) { newURL in
             // Episode handoff: keep the player mounted and replace its media in place.
+            ElixorDiagnostics.shared.log("PLAYER_MEDIA_HANDOFF urlChanged=true")
             activeURL = newURL
             attemptedSourceURLs = [newURL.absoluteString]
             waitingForAutomaticFallback = false
@@ -907,6 +908,7 @@ struct ElixorPlayerView: View {
 
     private func beginNextEpisodeCountdownIfReady() {
         guard nextEpisode != nil,
+              !didRequestNextEpisode,
               nextEpisodeTask == nil,
               !shouldShowNextEpisodeCard,
               !nextEpisodeWasCancelled else { return }
@@ -935,7 +937,7 @@ struct ElixorPlayerView: View {
         shouldShowNextEpisodeCard = false
         isCreditsSkipVisible = false
         isIntroSkipVisible = false
-        onPlayNextEpisode?()
+        onPlayNextEpisode?(targetEpisode)
     }
 
     private func nextEpisodeCard(_ episode: TMDBEpisode) -> some View {
