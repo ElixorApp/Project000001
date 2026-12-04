@@ -116,6 +116,7 @@ struct ElixorPlayerView: View {
                         ? introSegment?.endSeconds
                         : creditsSegment?.endSeconds
                     if isCreditsSkipVisible, nextEpisode != nil {
+                        ElixorDiagnostics.shared.log("CREDITS_SKIP_AND_NEXT current=\(historySeasonNumber.map(String.init) ?? "?")x\(historyEpisodeNumber.map(String.init) ?? "?") next=\(nextEpisode?.displayCode ?? "none")")
                         if let target = creditsSegment?.endSeconds {
                             controller.seek(to: target + 0.25)
                         }
@@ -932,6 +933,7 @@ struct ElixorPlayerView: View {
     private func requestNextEpisode() {
         guard !didRequestNextEpisode, nextEpisode != nil else { return }
         didRequestNextEpisode = true
+        ElixorDiagnostics.shared.log("NEXT_EPISODE_HANDOFF target=\(targetEpisode.displayCode)")
         nextEpisodeTask?.cancel()
         nextEpisodeTask = nil
         shouldShowNextEpisodeCard = false
