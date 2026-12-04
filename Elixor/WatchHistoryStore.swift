@@ -8,8 +8,19 @@ struct ElixorWatchHistoryEntry: Codable, Identifiable {
     var lastPlayedAt: Date
     var profileID: UUID
     var isCompleted: Bool
+    var seasonNumber: Int? = nil
+    var episodeNumber: Int? = nil
+    var episodeName: String? = nil
 
-    var id: String { "\(profileID.uuidString)-\(title.mediaType)-\(title.id)" }
+    var isEpisode: Bool { seasonNumber != nil && episodeNumber != nil }
+    var episodeCode: String? {
+        guard let seasonNumber, let episodeNumber else { return nil }
+        return "S\(String(format: "%02d", seasonNumber))E\(String(format: "%02d", episodeNumber))"
+    }
+    var id: String {
+        let base = "\(profileID.uuidString)-\(title.mediaType)-\(title.id)"
+        return isEpisode ? "\(base)-\(seasonNumber ?? 0)-\(episodeNumber ?? 0)" : base
+    }
     var progress: Double {
         guard duration > 0 else { return 0 }
         return min(1, max(0, position / duration))
@@ -50,10 +61,14 @@ final class WatchHistoryStore: ObservableObject {
         loadEntries()
     }
 
-    func resumePosition(for title: TMDBTitle) -> Double {
+    func resumePosition(for title: TMDBTitle, seasonNumber: Int? = nil, episodeNumber: Int? = nil) -> Double {
         syncProfile()
         return entries.first {
-            $0.title.id == title.id && $0.title.mediaType == title.mediaType && !$0.isCompleted
+            $0.title.id == title.id &&
+            $0.title.mediaType == title.mediaType &&
+            $0.seasonNumber == seasonNumber &&
+            $0.episodeNumber == episodeNumber &&
+            !$0.isCompleted
         }?.position ?? 0
     }
 
@@ -61,6 +76,9 @@ final class WatchHistoryStore: ObservableObject {
         for title: TMDBTitle,
         position rawPosition: Double,
         duration rawDuration: Double,
+        seasonNumber: Int? = nil,
+        episodeNumber: Int? = nil,
+        episodeName: String? = nil,
         force: Bool = false
     ) {
         syncProfile()
@@ -71,10 +89,11 @@ final class WatchHistoryStore: ObservableObject {
         // Do not replace a saved resume point with MPV's initial zero before
         // the media has loaded and exposed a real duration.
         guard position >= 10 || duration > 0 else { return }
-        let key = "\(title.mediaType)-\(title.id)"
+        let key = "\(title.mediaType)-\(title.id)-\(seasonNumber ?? 0)-\(episodeNumber ?? 0)"
         let now = Date()
         let existingIndex = entries.firstIndex {
-            $0.title.id == title.id && $0.title.mediaType == title.mediaType
+            $0.title.id == title.id && $0.title.mediaType == title.mediaType &&
+            $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber
         }
 
         guard position >= 10 || existingIndex != nil else { return }
@@ -90,7 +109,10 @@ final class WatchHistoryStore: ObservableObject {
             duration: duration,
             lastPlayedAt: now,
             profileID: loadedProfileID,
-            isCompleted: completed
+            isCompleted: completed,
+            seasonNumber: seasonNumber,
+            episodeNumber: episodeNumber,
+            episodeName: episodeName
         )
 
         if let existingIndex {

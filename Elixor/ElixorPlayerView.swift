@@ -13,6 +13,9 @@ struct ElixorPlayerView: View {
     let title: String
     let historyTitle: TMDBTitle?
     let resumePosition: Double
+    let historySeasonNumber: Int?
+    let historyEpisodeNumber: Int?
+    let historyEpisodeName: String?
     @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
@@ -48,12 +51,18 @@ struct ElixorPlayerView: View {
         title: String,
         streams: Binding<[ElixorStreamCandidate]>,
         historyTitle: TMDBTitle? = nil,
-        resumePosition: Double = 0
+        resumePosition: Double = 0,
+        historySeasonNumber: Int? = nil,
+        historyEpisodeNumber: Int? = nil,
+        historyEpisodeName: String? = nil
     ) {
         self.url = url
         self.title = title
         self.historyTitle = historyTitle
         self.resumePosition = resumePosition
+        self.historySeasonNumber = historySeasonNumber
+        self.historyEpisodeNumber = historyEpisodeNumber
+        self.historyEpisodeName = historyEpisodeName
         self._streams = streams
         let initial = streams.wrappedValue.first { $0.url == url }
         _activeURL = State(initialValue: url)
@@ -150,7 +159,10 @@ struct ElixorPlayerView: View {
                 watchHistory.recordProgress(
                     for: historyTitle,
                     position: position,
-                    duration: controller.duration
+                    duration: controller.duration,
+                    seasonNumber: historySeasonNumber,
+                    episodeNumber: historyEpisodeNumber,
+                    episodeName: historyEpisodeName
                 )
             }
         }
@@ -171,6 +183,9 @@ struct ElixorPlayerView: View {
                     for: historyTitle,
                     position: controller.position,
                     duration: controller.duration,
+                    seasonNumber: historySeasonNumber,
+                    episodeNumber: historyEpisodeNumber,
+                    episodeName: historyEpisodeName,
                     force: true
                 )
             }

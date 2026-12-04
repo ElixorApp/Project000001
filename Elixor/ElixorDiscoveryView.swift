@@ -27,6 +27,7 @@ struct ElixorDiscoveryView: View {
     @ObservedObject private var myListStore = MyListStore.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @State private var selectedResumePosition: Double = 0
+    @State private var selectedResumeEpisode: ElixorWatchHistoryEntry?
     @State private var selectedTitle: TMDBTitle?
     @State private var selectedCollection: DiscoveryCollection?
     @State private var isLoading = true
@@ -116,7 +117,7 @@ struct ElixorDiscoveryView: View {
             await loadDiscovery()
         }
         .fullScreenCover(item: $selectedTitle) { title in
-            ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition)
+            ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition, resumeEpisode: selectedResumeEpisode)
         }
         .preferredColorScheme(.dark)
     }
@@ -364,7 +365,8 @@ struct ElixorDiscoveryView: View {
                 HStack(alignment: .top, spacing: 13) {
                     ForEach(watchHistory.continueWatching) { entry in
                         Button {
-                            selectedResumePosition = entry.position
+                            selectedResumePosition = entry.isEpisode ? 0 : entry.position
+                            selectedResumeEpisode = entry.isEpisode ? entry : nil
                             selectedTitle = entry.title
                         } label: {
                             VStack(alignment: .leading, spacing: 7) {
@@ -407,6 +409,13 @@ struct ElixorDiscoveryView: View {
                                     .foregroundStyle(.white)
                                     .lineLimit(2)
                                     .frame(width: 122, alignment: .leading)
+                                if let code = entry.episodeCode {
+                                    Text("\(code) · \(entry.episodeName ?? "Episode")")
+                                        .font(.system(size: 9, weight: .medium))
+                                        .foregroundStyle(accent)
+                                        .lineLimit(2)
+                                        .frame(width: 122, alignment: .leading)
+                                }
                                 Text("\(Int(entry.progress * 100))% watched")
                                     .font(.system(size: 9, weight: .medium))
                                     .foregroundStyle(.white.opacity(0.48))
@@ -734,6 +743,8 @@ struct ElixorTitleDetailView: View {
 
     @State private var currentTitle: TMDBTitle
     private let resumePosition: Double
+    private let resumeEpisode: ElixorWatchHistoryEntry?
+    @State private var selectedEpisodeResumePosition: Double = 0
     @ObservedObject private var myListStore = MyListStore.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @State private var details: TMDBTitleDetails?
@@ -746,6 +757,10 @@ struct ElixorTitleDetailView: View {
     @State private var isLoadingEpisodes = false
     @State private var loadingEpisodeID: Int?
     @State private var playerDisplayTitle: String?
+    @State private var activeEpisodeSeasonNumber: Int?
+    @State private var activeEpisodeNumber: Int?
+    @State private var activeEpisodeName: String?
+    @State private var didAutoResumeEpisode = false
     @State private var isLoading = true
 
     @State private var isPreparingPlayback = false
@@ -757,9 +772,11 @@ struct ElixorTitleDetailView: View {
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
     private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
 
-    init(title: TMDBTitle, resumePosition: Double = 0) {
+    init(title: TMDBTitle, resumePosition: Double = 0, resumeEpisode: ElixorWatchHistoryEntry? = nil) {
         _currentTitle = State(initialValue: title)
         self.resumePosition = resumePosition
+        self.resumeEpisode = resumeEpisode
+        _selectedEpisodeResumePosition = State(initialValue: resumeEpisode?.position ?? 0)
     }
 
     private var effectiveResumePosition: Double {
@@ -831,7 +848,10 @@ struct ElixorTitleDetailView: View {
                     title: playerDisplayTitle ?? currentTitle.displayTitle,
                     streams: $availableStreams,
                     historyTitle: currentTitle,
-                    resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : 0
+                    resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
+                    historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
+                    historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
+                    historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName
                 )
             }
         }
@@ -1353,6 +1373,10 @@ struct ElixorTitleDetailView: View {
     private func playEpisode(_ episode: TMDBEpisode) async {
         guard loadingEpisodeID == nil else { return }
         loadingEpisodeID = episode.id
+        selectedEpisodeResumePosition = watchHistory.resumePosition(for: currentTitle, seasonNumber: episode.season_number, episodeNumber: episode.episode_number)
+        activeEpisodeSeasonNumber = episode.season_number
+        activeEpisodeNumber = episode.episode_number
+        activeEpisodeName = episode.name
         playerDisplayTitle = "\(currentTitle.displayTitle) · \(episode.displayCode) · \(episode.name)"
         playbackError = nil
         availableStreams = []
@@ -1446,6 +1470,20 @@ struct ElixorTitleDetailView: View {
                 let initialSeason = seasons.first(where: { $0.season_number == 1 }) ?? seasons.first
                 if let initialSeason {
                     await loadSeason(initialSeason.season_number)
+                }
+                if let resumeEpisode, !didAutoResumeEpisode,
+                   let seasonNumber = resumeEpisode.seasonNumber,
+                   let episodeNumber = resumeEpisode.episodeNumber {
+                    didAutoResumeEpisode = true
+                    if selectedSeasonNumber != seasonNumber {
+                        await loadSeason(seasonNumber)
+                    }
+                    if let episode = episodes.first(where: {
+                        $0.season_number == seasonNumber && $0.episode_number == episodeNumber
+                    }) {
+                        selectedEpisodeResumePosition = resumeEpisode.position
+                        await playEpisode(episode)
+                    }
                 }
             }
 
