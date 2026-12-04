@@ -9,6 +9,9 @@ struct ElixorDiscoveryView: View {
     @State private var shows: [TMDBTitle] = []
     @State private var searchResults: [TMDBTitle] = []
     @State private var searchText = ""
+    @State private var isSearching = false
+    @State private var searchError: String?
+    @State private var searchTask: Task<Void, Never>?
     @State private var selectedHomeFilter = "For You"
     @State private var isCategoryMenuPresented = false
     @State private var selectedGenre: (name: String, movieID: Int, tvID: Int)?
@@ -115,6 +118,10 @@ struct ElixorDiscoveryView: View {
         .task {
             watchHistory.syncProfile()
             await loadDiscovery()
+        }
+        .onDisappear {
+            searchTask?.cancel()
+            searchTask = nil
         }
         .fullScreenCover(item: $selectedTitle) { title in
             ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition, resumeEpisode: selectedResumeEpisode)
@@ -261,15 +268,17 @@ struct ElixorDiscoveryView: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .onChange(of: searchText) { newValue in
-                    Task {
-                        await performSearch(newValue)
-                    }
+                    scheduleSearch(newValue)
                 }
 
             if !searchText.isEmpty {
                 Button {
+                    searchTask?.cancel()
+                    searchTask = nil
                     searchText = ""
                     searchResults = []
+                    searchError = nil
+                    isSearching = false
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.gray)
@@ -290,8 +299,25 @@ struct ElixorDiscoveryView: View {
                 .foregroundStyle(.gray)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 35)
+        } else if isSearching {
+            VStack(spacing: 10) {
+                ProgressView().tint(accent)
+                Text("Finding your next favorite…")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.gray)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 35)
+        } else if searchError != nil {
+            Text("Search couldn't load. Check your connection and try again.")
+                .font(.system(size: 13))
+                .foregroundStyle(.gray)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 30)
+                .padding(.top, 35)
         } else if searchResults.isEmpty {
-            Text("No results yet")
+            Text("No results found for “\\(searchText)”")
                 .font(.system(size: 14))
                 .foregroundStyle(.gray)
                 .frame(maxWidth: .infinity)
@@ -722,16 +748,41 @@ struct ElixorDiscoveryView: View {
     }
 
     @MainActor
-    private func performSearch(_ query: String) async {
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    private func scheduleSearch(_ rawQuery: String) {
+        searchTask?.cancel()
+
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
             searchResults = []
+            searchError = nil
+            isSearching = false
             return
         }
 
-        do {
-            searchResults = try await TMDBService.shared.searchTitles(query)
-        } catch {
-            errorMessage = error.localizedDescription
+        isSearching = true
+        searchError = nil
+        searchTask = Task { @MainActor in
+            do {
+                // Wait until typing pauses so each keystroke does not trigger a TMDB request.
+                try await Task.sleep(nanoseconds: 350_000_000)
+                guard !Task.isCancelled else { return }
+
+                let results = try await TMDBService.shared.searchTitles(query)
+                guard !Task.isCancelled,
+                      searchText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+
+                searchResults = results
+                isSearching = false
+                searchTask = nil
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled,
+                      searchText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+                searchError = error.localizedDescription
+                isSearching = false
+                searchTask = nil
+            }
         }
     }
 }
