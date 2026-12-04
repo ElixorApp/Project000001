@@ -1483,6 +1483,14 @@ struct ElixorTitleDetailView: View {
             }
             if !didSelectInitialStream {
                 didSelectInitialStream = true
+                // Persist the newly selected episode immediately so Continue Watching
+                // updates during in-place autoplay handoffs, before 10 seconds elapse.
+                watchHistory.recordPlaybackStarted(
+                    for: currentTitle,
+                    seasonNumber: episode.season_number,
+                    episodeNumber: episode.episode_number,
+                    episodeName: episode.name
+                )
                 streamURL = stream.url
                 showPlayer = true
             }
