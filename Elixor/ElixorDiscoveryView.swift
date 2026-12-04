@@ -603,7 +603,14 @@ struct ElixorDiscoveryView: View {
         let seeds = recommendationSeeds
             .map { "\($0.mediaType)-\($0.id)" }
             .joined(separator: ",")
-        return "\(selectedHomeFilter)|\(seeds)"
+        let watched = Set(watchHistory.recentlyWatched.map {
+            "\($0.title.mediaType)-\($0.title.id)"
+        }).sorted().joined(separator: ",")
+        let saved = Set(myListStore.lists.flatMap(\.titles).map {
+            "\($0.mediaType)-\($0.id)"
+        }).sorted().joined(separator: ",")
+        // Restart the feed whenever watch history or any saved collection changes.
+        return "\(selectedHomeFilter)|\(seeds)|W:\(watched)|S:\(saved)"
     }
 
     @MainActor
@@ -621,27 +628,35 @@ struct ElixorDiscoveryView: View {
             "\($0.mediaType)-\($0.id)"
         })
 
+        // Keep each seed's ranked results separate first. The previous weighted
+        // score let the newest seed dominate, so the row looked like one-title recs.
         var candidates: [String: TMDBTitle] = [:]
         var matchCounts: [String: Int] = [:]
-        var weightedScores: [String: Int] = [:]
+        var rankTotals: [String: Int] = [:]
         var popularityTotals: [String: Double] = [:]
+        var firstSeenOrder: [String] = []
 
-        // Blend recommendations from several distinct recent titles. More recent
-        // seeds receive a little extra weight, while repeat matches reveal overlap
-        // between the viewer's different interests.
-        for (index, seed) in seeds.enumerated() {
+        for seed in seeds {
             guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
 
             do {
                 let results = try await TMDBService.shared.fetchRecommendations(for: seed)
+                var seenForSeed = Set<String>()
+
                 for item in results {
                     let key = "\(item.mediaType)-\(item.id)"
                     guard !watchedKeys.contains(key),
-                          !savedKeys.contains(key) else { continue }
+                          !savedKeys.contains(key),
+                          seenForSeed.insert(key).inserted else { continue }
 
-                    candidates[key] = item
+                    if candidates[key] == nil {
+                        candidates[key] = item
+                        firstSeenOrder.append(key)
+                    }
                     matchCounts[key, default: 0] += 1
-                    weightedScores[key, default: 0] += seeds.count - index
+                    rankTotals[key, default: 0] += results.firstIndex(where: {
+                        $0.id == item.id && $0.mediaType == item.mediaType
+                    }) ?? 0
                     popularityTotals[key, default: 0] += item.popularity ?? 0
                 }
             } catch {
@@ -651,20 +666,25 @@ struct ElixorDiscoveryView: View {
 
         guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
 
-        personalizedRecommendations = candidates.keys
-            .sorted { lhs, rhs in
-                let leftScore = weightedScores[lhs, default: 0]
-                let rightScore = weightedScores[rhs, default: 0]
-                if leftScore != rightScore { return leftScore > rightScore }
+        // Multi-seed agreement wins. Otherwise average rank naturally interleaves
+        // the separate recommendation lists instead of filling the row from seed #1.
+        let orderIndex = Dictionary(uniqueKeysWithValues: firstSeenOrder.enumerated().map { ($1, $0) })
+        let orderedKeys = firstSeenOrder.sorted { lhs, rhs in
+            let leftMatches = matchCounts[lhs, default: 0]
+            let rightMatches = matchCounts[rhs, default: 0]
+            if leftMatches != rightMatches { return leftMatches > rightMatches }
 
-                let leftMatches = matchCounts[lhs, default: 0]
-                let rightMatches = matchCounts[rhs, default: 0]
-                if leftMatches != rightMatches { return leftMatches > rightMatches }
+            let leftRank = Double(rankTotals[lhs, default: 0]) / Double(max(1, leftMatches))
+            let rightRank = Double(rankTotals[rhs, default: 0]) / Double(max(1, rightMatches))
+            if leftRank != rightRank { return leftRank < rightRank }
 
-                let leftPopularity = popularityTotals[lhs, default: 0] / Double(max(1, leftMatches))
-                let rightPopularity = popularityTotals[rhs, default: 0] / Double(max(1, rightMatches))
-                return leftPopularity > rightPopularity
-            }
+            let leftPopularity = popularityTotals[lhs, default: 0] / Double(max(1, leftMatches))
+            let rightPopularity = popularityTotals[rhs, default: 0] / Double(max(1, rightMatches))
+            if leftPopularity != rightPopularity { return leftPopularity > rightPopularity }
+            return orderIndex[lhs, default: 0] < orderIndex[rhs, default: 0]
+        }
+
+        personalizedRecommendations = orderedKeys
             .compactMap { candidates[$0] }
             .prefix(12)
             .map { $0 }
