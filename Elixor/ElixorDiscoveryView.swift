@@ -661,16 +661,27 @@ struct ElixorDiscoveryView: View {
         var rankTotals: [String: Double] = [:]
         var popularityTotals: [String: Double] = [:]
         var firstSeenOrder: [String] = []
-
-        // Learn genre affinity across the whole watch history, not just the
-        // latest title. Stronger viewing feedback gives that seed more influence.
+        var animeCandidateKeys = Set<String>()
         var genreAffinityTotals: [Int: Double] = [:]
         var genreAffinityCounts: [Int: Int] = [:]
 
+        func addCandidate(_ item: TMDBTitle, weight: Double, rank: Int, anime: Bool = false) {
+            let key = "\(item.mediaType)-\(item.id)"
+            guard !watchedKeys.contains(key), !savedKeys.contains(key) else { return }
+            if candidates[key] == nil {
+                candidates[key] = item
+                firstSeenOrder.append(key)
+            }
+            matchWeights[key, default: 0] += weight
+            rankTotals[key, default: 0] += Double(rank) * weight
+            popularityTotals[key, default: 0] += (item.popularity ?? 0) * weight
+            if anime { animeCandidateKeys.insert(key) }
+        }
+
+        // Build a weighted profile from recent viewing, resolving missing TMDB genres.
         for seed in seeds {
             guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
             let seedWeight = watchHistory.recommendationWeight(for: seed)
-
             var seedGenreIDs = seed.genre_ids ?? []
             if seedGenreIDs.isEmpty {
                 do {
@@ -680,7 +691,6 @@ struct ElixorDiscoveryView: View {
                     print("Elixor genre profile error (\(seed.displayTitle)): \(error.localizedDescription)")
                 }
             }
-
             for genreID in Set(seedGenreIDs) {
                 genreAffinityTotals[genreID, default: 0] += seedWeight
                 genreAffinityCounts[genreID, default: 0] += 1
@@ -688,21 +698,8 @@ struct ElixorDiscoveryView: View {
 
             do {
                 let results = try await TMDBService.shared.fetchRecommendations(for: seed)
-                var seenForSeed = Set<String>()
-
                 for (rank, item) in results.enumerated() {
-                    let key = "\(item.mediaType)-\(item.id)"
-                    guard !watchedKeys.contains(key),
-                          !savedKeys.contains(key),
-                          seenForSeed.insert(key).inserted else { continue }
-
-                    if candidates[key] == nil {
-                        candidates[key] = item
-                        firstSeenOrder.append(key)
-                    }
-                    matchWeights[key, default: 0] += seedWeight
-                    rankTotals[key, default: 0] += Double(rank) * seedWeight
-                    popularityTotals[key, default: 0] += (item.popularity ?? 0) * seedWeight
+                    addCandidate(item, weight: seedWeight, rank: rank)
                 }
             } catch {
                 print("Elixor recommendations seed error (\(seed.displayTitle)): \(error.localizedDescription)")
@@ -711,14 +708,73 @@ struct ElixorDiscoveryView: View {
 
         guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
 
-        // Average the learned affinity across a candidate's genres. A modest
-        // bonus lets cross-franchise genre matches rise without overpowering
-        // agreement between multiple recommendation seeds.
+        // Recommendations endpoints are not enough: discover new titles from
+        // learned genres in BOTH movies and TV, so interests can cross formats.
+        let discoveredGenres = genreAffinityTotals.keys.sorted {
+            let left = genreAffinityTotals[$0, default: 0] / Double(max(1, genreAffinityCounts[$0, default: 1]))
+            let right = genreAffinityTotals[$1, default: 0] / Double(max(1, genreAffinityCounts[$1, default: 1]))
+            return left > right
+        }.prefix(4)
+
+        for genreID in discoveredGenres {
+            guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+            let profileWeight = genreAffinityTotals[genreID, default: 0] /
+                Double(max(1, genreAffinityCounts[genreID, default: 1]))
+            for mediaType in ["movie", "tv"] {
+                do {
+                    let response = try await TMDBService.shared.fetchByGenrePage(
+                        genreID,
+                        mediaType: mediaType,
+                        page: 1
+                    )
+                    for (rank, item) in response.results.prefix(30).enumerated() {
+                        addCandidate(item, weight: 0.55 + profileWeight * 0.25, rank: rank)
+                    }
+                } catch {
+                    print("Elixor genre discovery error genre=\(genreID) media=\(mediaType): \(error.localizedDescription)")
+                }
+            }
+
+            // TMDB classifies anime under Animation rather than a dedicated Anime genre.
+            // Add Japanese-language animation explicitly when Animation is in the profile.
+            if genreID == 16 {
+                do {
+                    let response = try await TMDBService.shared.fetchByGenrePage(
+                        16,
+                        mediaType: "tv",
+                        page: 1,
+                        originCountry: "JP",
+                        originalLanguage: "ja"
+                    )
+                    for (rank, item) in response.results.prefix(30).enumerated() {
+                        addCandidate(item, weight: 1.35 + profileWeight * 0.25, rank: rank, anime: true)
+                    }
+                } catch {
+                    print("Elixor anime discovery error: \(error.localizedDescription)")
+                }
+                do {
+                    let response = try await TMDBService.shared.fetchByGenrePage(
+                        16,
+                        mediaType: "movie",
+                        page: 1,
+                        originCountry: "JP",
+                        originalLanguage: "ja"
+                    )
+                    for (rank, item) in response.results.prefix(30).enumerated() {
+                        addCandidate(item, weight: 1.25 + profileWeight * 0.25, rank: rank, anime: true)
+                    }
+                } catch {
+                    print("Elixor anime movie discovery error: \(error.localizedDescription)")
+                }
+            }
+        }
+
+        guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+
         func genreAffinityScore(for key: String) -> Double {
             guard let item = candidates[key],
                   let genreIDs = item.genre_ids,
                   !genreIDs.isEmpty else { return 0 }
-
             let scores = genreIDs.compactMap { genreID -> Double? in
                 guard let total = genreAffinityTotals[genreID],
                       let count = genreAffinityCounts[genreID],
@@ -733,24 +789,32 @@ struct ElixorDiscoveryView: View {
         let orderedKeys = firstSeenOrder.sorted { lhs, rhs in
             let leftMatches = matchWeights[lhs, default: 0]
             let rightMatches = matchWeights[rhs, default: 0]
-            let leftScore = leftMatches + genreAffinityScore(for: lhs) * 0.75
-            let rightScore = rightMatches + genreAffinityScore(for: rhs) * 0.75
+            let leftScore = leftMatches + genreAffinityScore(for: lhs) * 0.85
+            let rightScore = rightMatches + genreAffinityScore(for: rhs) * 0.85
             if abs(leftScore - rightScore) > 0.0001 { return leftScore > rightScore }
-
             let leftRank = rankTotals[lhs, default: 0] / max(0.25, leftMatches)
             let rightRank = rankTotals[rhs, default: 0] / max(0.25, rightMatches)
             if leftRank != rightRank { return leftRank < rightRank }
-
             let leftPopularity = popularityTotals[lhs, default: 0] / max(0.25, leftMatches)
             let rightPopularity = popularityTotals[rhs, default: 0] / max(0.25, rightMatches)
             if leftPopularity != rightPopularity { return leftPopularity > rightPopularity }
             return orderIndex[lhs, default: 0] < orderIndex[rhs, default: 0]
         }
 
-        personalizedRecommendations = orderedKeys
-            .compactMap { candidates[$0] }
-            .prefix(12)
-            .map { $0 }
+        // If the profile includes Animation, reserve room for a few Japanese
+        // animation discoveries so the superhero recommendation pool cannot bury them.
+        var selectedKeys = Array(orderedKeys.prefix(12))
+        if genreAffinityTotals[16] != nil {
+            let animeKeys = orderedKeys.filter { animeCandidateKeys.contains($0) }
+            for animeKey in animeKeys.prefix(3) where !selectedKeys.contains(animeKey) {
+                if let replaceIndex = selectedKeys.lastIndex(where: { !animeCandidateKeys.contains($0) }) {
+                    selectedKeys[replaceIndex] = animeKey
+                } else if selectedKeys.count < 12 {
+                    selectedKeys.append(animeKey)
+                }
+            }
+        }
+        personalizedRecommendations = selectedKeys.compactMap { candidates[$0] }
     }
 
     private func posterRow(title: String, items: [TMDBTitle], ranked: Bool = false) -> some View {

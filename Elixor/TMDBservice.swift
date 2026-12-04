@@ -403,16 +403,25 @@ final class TMDBService {
     func fetchByGenrePage(
         _ genreID: Int,
         mediaType: String,
-        page: Int
+        page: Int,
+        originCountry: String? = nil,
+        originalLanguage: String? = nil
     ) async throws -> TMDBPagedResponse {
-        try await request(
+        var queryItems = [
+            URLQueryItem(name: "with_genres", value: String(genreID)),
+            URLQueryItem(name: "sort_by", value: "popularity.desc"),
+            URLQueryItem(name: "include_adult", value: "false"),
+            URLQueryItem(name: "page", value: String(page))
+        ]
+        if let originCountry, !originCountry.isEmpty {
+            queryItems.append(URLQueryItem(name: "with_origin_country", value: originCountry))
+        }
+        if let originalLanguage, !originalLanguage.isEmpty {
+            queryItems.append(URLQueryItem(name: "with_original_language", value: originalLanguage))
+        }
+        return try await request(
             path: "/discover/\(mediaType)",
-            queryItems: [
-                URLQueryItem(name: "with_genres", value: String(genreID)),
-                URLQueryItem(name: "sort_by", value: "popularity.desc"),
-                URLQueryItem(name: "include_adult", value: "false"),
-                URLQueryItem(name: "page", value: String(page))
-            ]
+            queryItems: queryItems
         )
     }
 

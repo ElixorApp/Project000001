@@ -217,12 +217,13 @@ final class WatchHistoryStore: ObservableObject {
         }
 
         guard position >= 10 || existingIndex != nil else { return }
-        if !force, let lastWrite = lastWriteByTitle[key],
+        // A seek to the end is an explicit completion signal. Never let the
+        // routine 8-second progress-write throttle discard that state change.
+        let completed = duration > 0 && position >= duration - max(60, duration * 0.03)
+        if !force && !completed, let lastWrite = lastWriteByTitle[key],
            now.timeIntervalSince(lastWrite) < 8 {
             return
         }
-
-        let completed = duration > 0 && position >= duration - max(60, duration * 0.03)
         let wasCompleted = existingIndex.map { entries[$0].isCompleted } ?? false
         if completed && !wasCompleted {
             updateFeedback(for: title) { $0.completions += 1 }
