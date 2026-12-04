@@ -54,6 +54,7 @@ struct ElixorPlayerView: View {
     @State private var isIntroSkipVisible = false
     @State private var isCreditsSkipVisible = false
     @State private var introLookupStarted = false
+    @State private var introLookupTask: Task<Void, Never>?
     let nextEpisode: TMDBEpisode?
     let onPlayNextEpisode: (() -> Void)?
 
@@ -185,9 +186,9 @@ struct ElixorPlayerView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             revealControls()
-            guard !introLookupStarted else { return }
-            introLookupStarted = true
-            Task { await loadIntroSegment() }
+            if controller.loadedFileCount > 0 {
+                startIntroLookupIfNeeded()
+            }
         }
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled { beginNextEpisodeCountdownIfReady() }
@@ -208,7 +209,10 @@ struct ElixorPlayerView: View {
                 attemptAutomaticFallback()
             }
         }
-        .onChange(of: controller.loadedFileCount) { _ in
+        .onChange(of: controller.loadedFileCount) { count in
+            if count > 0 {
+                startIntroLookupIfNeeded()
+            }
             guard automaticFallbackPendingLoad else { return }
             automaticFallbackPendingLoad = false
             showFallbackNotice("Source switched automatically")
@@ -243,6 +247,7 @@ struct ElixorPlayerView: View {
             hideControlsTask?.cancel()
             fallbackNoticeTask?.cancel()
             nextEpisodeTask?.cancel()
+            introLookupTask?.cancel()
             if let historyTitle,
                resumePosition <= 15 || didApplyResumePosition {
                 watchHistory.recordProgress(
@@ -808,6 +813,21 @@ struct ElixorPlayerView: View {
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
     }
 
+    private func startIntroLookupIfNeeded() {
+        guard !introLookupStarted,
+              historyTitle?.isTV == true,
+              historySeasonNumber != nil,
+              historyEpisodeNumber != nil else { return }
+        introLookupStarted = true
+        introLookupTask?.cancel()
+        introLookupTask = Task { @MainActor in
+            // Let the stream establish playback before making timestamp requests.
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            await loadIntroSegment()
+        }
+    }
+
     private func loadIntroSegment() async {
         guard let historyTitle,
               historyTitle.isTV,
@@ -923,6 +943,8 @@ struct ElixorPlayerView: View {
                     nextEpisodeTask?.cancel()
                     nextEpisodeTask = nil
                     nextEpisodeWasCancelled = true
+                    shouldShowNextEpisodeCard = false
+                    revealControls()
                 } label: {
                     Text("Cancel")
                         .font(.system(size: 9, weight: .semibold))
