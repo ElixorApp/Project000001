@@ -132,7 +132,8 @@ struct MyListView: View {
                         NavigationLink {
                             ElixorTitleDetailView(
                                 title: entry.title,
-                                resumePosition: entry.resumePosition
+                                resumePosition: entry.isEpisode ? 0 : entry.resumePosition,
+                                resumeEpisode: entry.isEpisode ? entry : nil
                             )
                         } label: {
                             HStack(spacing: 11) {
