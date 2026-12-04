@@ -1371,6 +1371,7 @@ struct ElixorTitleDetailView: View {
         guard !isPreparingPlayback else { return }
 
         isPreparingPlayback = true
+        playerDisplayTitle = nil
         playbackError = nil
         availableStreams = []
         streamURL = nil
