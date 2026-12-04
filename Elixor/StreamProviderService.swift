@@ -725,7 +725,13 @@ final class StreamProviderService {
             return []
         }
 
-        if pattern.contains("%season") || pattern.contains("%episode") {
+        let contentParts = contentID.split(separator: ":", omittingEmptySubsequences: false)
+        let imdbID = String(contentParts.first ?? "")
+        let season = contentParts.count > 1 ? String(contentParts[1]) : nil
+        let episode = contentParts.count > 2 ? String(contentParts[2]) : nil
+
+        if (pattern.contains("%season") || pattern.contains("%episode")),
+           season == nil || episode == nil {
             print("Elixor: \(provider.name) needs a TV season and episode.")
             return []
         }

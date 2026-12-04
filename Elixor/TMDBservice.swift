@@ -111,7 +111,7 @@ struct TMDBSeasonSummary: Decodable, Identifiable {
 
     var posterURL: URL? {
         guard let poster_path else { return nil }
-        return URL(string: "https://image.tmdb.org/t/p/w342\\(poster_path)")
+        return URL(string: "https://image.tmdb.org/t/p/w342\(poster_path)")
     }
 }
 
@@ -136,7 +136,7 @@ struct TMDBEpisode: Decodable, Identifiable {
 
     var stillURL: URL? {
         guard let still_path else { return nil }
-        return URL(string: "https://image.tmdb.org/t/p/w500\\(still_path)")
+        return URL(string: "https://image.tmdb.org/t/p/w500\(still_path)")
     }
 
     var displayCode: String {
@@ -145,7 +145,7 @@ struct TMDBEpisode: Decodable, Identifiable {
 
     var displayRuntime: String {
         guard let runtime, runtime > 0 else { return "" }
-        return "\\(runtime) min"
+        return "\(runtime) min"
     }
 
     var rating: String {
@@ -414,7 +414,7 @@ final class TMDBService {
     }
 
     func fetchTVSeason(showID: Int, seasonNumber: Int) async throws -> TMDBSeasonDetails {
-        try await request(path: "/tv/\\(showID)/season/\\(seasonNumber)")
+        try await request(path: "/tv/\(showID)/season/\(seasonNumber)")
     }
 
     // MARK: IMDb ID Lookup

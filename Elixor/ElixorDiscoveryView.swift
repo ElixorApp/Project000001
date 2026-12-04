@@ -1044,7 +1044,7 @@ struct ElixorTitleDetailView: View {
                             Button {
                                 Task { await loadSeason(season.season_number) }
                             } label: {
-                                Text(season.name.isEmpty ? "Season \\(season.season_number)" : season.name)
+                                Text(season.name.isEmpty ? "Season \(season.season_number)" : season.name)
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(selectedSeasonNumber == season.season_number ? .black : .white)
                                     .padding(.horizontal, 15)
@@ -1102,7 +1102,7 @@ struct ElixorTitleDetailView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 9))
 
                                     VStack(alignment: .leading, spacing: 5) {
-                                        Text("\\(episode.displayCode)  ·  \\(episode.name)")
+                                        Text("\(episode.displayCode)  ·  \(episode.name)")
                                             .font(.system(size: 12, weight: .bold))
                                             .foregroundStyle(.white)
                                             .lineLimit(2)
@@ -1332,7 +1332,7 @@ struct ElixorTitleDetailView: View {
             )
             episodes = season.episodes.sorted { $0.episode_number < $1.episode_number }
         } catch {
-            print("Elixor season load error: \\(error.localizedDescription)")
+            print("Elixor season load error: \(error.localizedDescription)")
         }
     }
 
@@ -1340,7 +1340,7 @@ struct ElixorTitleDetailView: View {
     private func playEpisode(_ episode: TMDBEpisode) async {
         guard loadingEpisodeID == nil else { return }
         loadingEpisodeID = episode.id
-        playerDisplayTitle = "\\(currentTitle.displayTitle) · \\(episode.displayCode) · \\(episode.name)"
+        playerDisplayTitle = "\(currentTitle.displayTitle) · \(episode.displayCode) · \(episode.name)"
         playbackError = nil
         availableStreams = []
         streamURL = nil
@@ -1361,7 +1361,7 @@ struct ElixorTitleDetailView: View {
         }
 
         if streams.isEmpty && streamURL == nil {
-            playbackError = "No playable sources were found for \\(episode.displayCode). Check your enabled providers."
+            playbackError = "No playable sources were found for \(episode.displayCode). Check your enabled providers."
             playerDisplayTitle = nil
         }
     }
