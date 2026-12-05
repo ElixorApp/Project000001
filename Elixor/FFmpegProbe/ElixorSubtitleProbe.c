@@ -43,19 +43,33 @@ static int known_pgs_segment_type(uint8_t type) {
 
 /* Recognize either Matroska's raw PGS segment framing or a Blu-ray PG envelope.
    This validates packet framing only; it does not claim the segment is decodable. */
+/* Matroska stores PGS subtitle packets as a concatenation of Blu-ray
+   Presentation Graphics segments. A packet is therefore usually NOT one
+   segment whose declared length equals the whole AVPacket size. Walk every
+   segment and require the complete packet to be consumed. */
 static const char *pgs_framing(const uint8_t *data, int size) {
     if (!data || size < 3) return "too_short";
-    if (size >= 13 && data[0] == 0x50 && data[1] == 0x47) {
-        int declared = ((int)data[11] << 8) | data[12];
-        if (known_pgs_segment_type(data[10]) && declared == size - 13) return "blu_ray_pg_valid";
-        if (known_pgs_segment_type(data[10])) return "blu_ray_pg_length_mismatch";
+
+    int offset = 0;
+    int segments = 0;
+    while (offset < size) {
+        if (size - offset < 3)
+            return segments ? "trailing_bytes" : "truncated_header";
+
+        uint8_t type = data[offset];
+        if (!known_pgs_segment_type(type))
+            return segments ? "unknown_segment_after_valid" : "unknown_prefix";
+
+        int declared = ((int)data[offset + 1] << 8) | data[offset + 2];
+        int remaining = size - offset - 3;
+        if (declared > remaining)
+            return "truncated_segment";
+
+        offset += 3 + declared;
+        segments++;
     }
-    if (known_pgs_segment_type(data[0])) {
-        int declared = ((int)data[1] << 8) | data[2];
-        if (declared == size - 3) return "matroska_segment_valid";
-        return "matroska_segment_length_mismatch";
-    }
-    return "unknown_prefix";
+
+    return segments > 0 ? "matroska_pgs_segments_valid" : "empty";
 }
 
 static void packet_prefix_hex(const uint8_t *data, int size, char *out, size_t out_size) {
