@@ -95,7 +95,7 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
                     int64_t target_ts = av_rescale_q(target_us, AV_TIME_BASE_Q, video->time_base);
                     int64_t before = format->pb ? format->pb->bytes_read : 0;
                     budget.phase_start_bytes = before;
-                    budget.phase_max_bytes = 2 * 1024 * 1024;
+                    budget.phase_max_bytes = 8 * 1024 * 1024;
                     int seek_result = avformat_seek_file(format, video_index, INT64_MIN,
                                                          target_ts, target_ts, AVSEEK_FLAG_BACKWARD);
                     int packets = 0, subtitle_packets = 0;
