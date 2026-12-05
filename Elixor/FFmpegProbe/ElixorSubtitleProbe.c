@@ -286,6 +286,7 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
         stream_index < 0 || start_seconds < 0 || window_seconds <= 0 ||
         window_seconds > 120 || max_bytes < 65536 || timeout_ms < 1000)
         return av_strdup("PGS EXTRACTION: invalid arguments.");
+
     int64_t started = av_gettime_relative();
     ElixorProbeBudget budget = { NULL, max_bytes,
         started + (int64_t)timeout_ms * 1000, 0, 0 };
@@ -294,64 +295,138 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
     budget.format = format;
     format->interrupt_callback.callback = probe_interrupt;
     format->interrupt_callback.opaque = &budget;
+
     AVDictionary *opts = NULL;
     av_dict_set(&opts, "probesize", "1048576", 0);
     av_dict_set(&opts, "analyzeduration", "0", 0);
     av_dict_set(&opts, "rw_timeout", "5000000", 0);
     int result = avformat_open_input(&format, url, NULL, &opts);
     av_dict_free(&opts);
+
     FILE *out = NULL;
-    int packets_written = 0, segments_written = 0;
+    int packets_written = 0;
+    int packets_before_window = 0;
     int64_t payload_written = 0;
+    double first_written_seconds = -1.0;
+    double last_written_seconds = -1.0;
+    int video_index = -1;
     char reason[64] = "open_failed";
+
     if (result >= 0 && stream_index < (int)format->nb_streams &&
         format->streams[stream_index]->codecpar->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE) {
-        AVStream *st = format->streams[stream_index];
-        int64_t target = av_rescale_q((int64_t)(start_seconds * AV_TIME_BASE),
-                                      AV_TIME_BASE_Q, st->time_base);
-        int64_t end = av_rescale_q((int64_t)((start_seconds + window_seconds) * AV_TIME_BASE),
-                                   AV_TIME_BASE_Q, st->time_base);
-        result = avformat_seek_file(format, stream_index, INT64_MIN, target, target,
-                                    AVSEEK_FLAG_BACKWARD);
-        if (result >= 0) {
-            out = fopen(output_path, "wb");
-            if (out) {
-                AVPacket *packet = av_packet_alloc();
-                if (packet) {
-                    reason[0] = 0;
-                    while (!probe_interrupt(&budget)) {
-                        result = av_read_frame(format, packet);
-                        if (result < 0) { snprintf(reason, sizeof(reason), "%s",
-                            result == AVERROR_EOF ? "eof" : stop_reason(&budget)); break; }
-                        if (packet->stream_index == stream_index) {
-                            int64_t packet_time = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
-                            if (packet_time != AV_NOPTS_VALUE && packet_time > end) {
-                                av_packet_unref(packet); snprintf(reason, sizeof(reason), "window_complete"); break;
+        AVStream *subtitle = format->streams[stream_index];
+        for (unsigned int i = 0; i < format->nb_streams; i++) {
+            if (format->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+                video_index = (int)i;
+                break;
+            }
+        }
+
+        if (video_index < 0) {
+            snprintf(reason, sizeof(reason), "video_stream_unavailable");
+        } else {
+            AVStream *video = format->streams[video_index];
+
+            /* Matroska seeks are indexed by video keyframes. Seek in the VIDEO
+               stream time base, then filter subtitle packets in their own
+               stream time base. Seeking directly on a sparse PGS stream can
+               fail to find a resync point and silently fall back to the file's
+               earliest indexed point. */
+            int64_t video_target = av_rescale_q(
+                (int64_t)(start_seconds * AV_TIME_BASE),
+                AV_TIME_BASE_Q, video->time_base
+            );
+            int64_t subtitle_start = av_rescale_q(
+                (int64_t)(start_seconds * AV_TIME_BASE),
+                AV_TIME_BASE_Q, subtitle->time_base
+            );
+            int64_t subtitle_end = av_rescale_q(
+                (int64_t)((start_seconds + window_seconds) * AV_TIME_BASE),
+                AV_TIME_BASE_Q, subtitle->time_base
+            );
+
+            result = avformat_seek_file(format, video_index, INT64_MIN,
+                                         video_target, video_target,
+                                         AVSEEK_FLAG_BACKWARD);
+            if (result < 0) {
+                snprintf(reason, sizeof(reason), "video_keyframe_seek_failed");
+            } else {
+                out = fopen(output_path, "wb");
+                if (!out) {
+                    snprintf(reason, sizeof(reason), "file_open_error");
+                } else {
+                    AVPacket *packet = av_packet_alloc();
+                    if (!packet) {
+                        snprintf(reason, sizeof(reason), "packet_allocation_error");
+                    } else {
+                        reason[0] = 0;
+                        while (!probe_interrupt(&budget)) {
+                            result = av_read_frame(format, packet);
+                            if (result < 0) {
+                                snprintf(reason, sizeof(reason), "%s",
+                                    result == AVERROR_EOF ? "eof" : stop_reason(&budget));
+                                break;
                             }
-                            if (packet->size > 0) {
-                                int wr = write_sup_packet(out, packet, st->time_base);
-                                if (wr < 0) { snprintf(reason, sizeof(reason), "invalid_pgs_or_write_error"); av_packet_unref(packet); break; }
-                                packets_written++;
-                                payload_written += packet->size;
+
+                            if (packet->stream_index == stream_index) {
+                                int64_t packet_time = packet->pts != AV_NOPTS_VALUE
+                                    ? packet->pts : packet->dts;
+                                if (packet_time != AV_NOPTS_VALUE) {
+                                    if (packet_time > subtitle_end) {
+                                        av_packet_unref(packet);
+                                        snprintf(reason, sizeof(reason), "window_complete");
+                                        break;
+                                    }
+                                    if (packet_time < subtitle_start) {
+                                        packets_before_window++;
+                                        av_packet_unref(packet);
+                                        continue;
+                                    }
+                                    if (packet->size > 0) {
+                                        int wr = write_sup_packet(out, packet, subtitle->time_base);
+                                        if (wr < 0) {
+                                            snprintf(reason, sizeof(reason), "invalid_pgs_or_write_error");
+                                            av_packet_unref(packet);
+                                            break;
+                                        }
+                                        double seconds = packet_time * av_q2d(subtitle->time_base);
+                                        if (first_written_seconds < 0.0)
+                                            first_written_seconds = seconds;
+                                        last_written_seconds = seconds;
+                                        packets_written++;
+                                        payload_written += packet->size;
+                                    }
+                                }
                             }
+                            av_packet_unref(packet);
                         }
-                        av_packet_unref(packet);
+
+                        if (!reason[0])
+                            snprintf(reason, sizeof(reason), "%s", stop_reason(&budget));
+                        av_packet_free(&packet);
                     }
-                    av_packet_free(&packet);
-                    if (!reason[0]) snprintf(reason, sizeof(reason), "%s", stop_reason(&budget));
-                } else snprintf(reason, sizeof(reason), "packet_allocation_error");
-                if (fclose(out) != 0) snprintf(reason, sizeof(reason), "file_close_error");
-            } else snprintf(reason, sizeof(reason), "file_open_error");
-        } else snprintf(reason, sizeof(reason), "seek_failed");
-    } else if (result >= 0) snprintf(reason, sizeof(reason), "stream_not_pgs_or_out_of_range");
+
+                    if (fclose(out) != 0)
+                        snprintf(reason, sizeof(reason), "file_close_error");
+                }
+            }
+        }
+    } else if (result >= 0) {
+        snprintf(reason, sizeof(reason), "stream_not_pgs_or_out_of_range");
+    }
+
     int64_t bytes = format && format->pb ? format->pb->bytes_read : 0;
     int64_t elapsed = (av_gettime_relative() - started) / 1000;
-    char report[512];
+    char report[768];
     snprintf(report, sizeof(report),
-        "PGS EXTRACTION: reason=%s; stream=%d; packets=%d; raw_payload_bytes=%" PRId64
-        "; avio_bytes=%" PRId64 "; budget=%" PRId64 "; elapsed_ms=%" PRId64
-        "; output=%s", reason, stream_index, packets_written, payload_written,
+        "PGS EXTRACTION: reason=%s; subtitle_stream=%d; video_seek_stream=%d; "
+        "packets_written=%d; packets_before_window=%d; raw_payload_bytes=%" PRId64
+        "; first_pts_seconds=%.3f; last_pts_seconds=%.3f; avio_bytes=%" PRId64
+        "; budget=%" PRId64 "; elapsed_ms=%" PRId64 "; output=%s",
+        reason, stream_index, video_index, packets_written, packets_before_window,
+        payload_written, first_written_seconds, last_written_seconds,
         bytes, max_bytes, elapsed, output_path);
+
     if (format) avformat_close_input(&format);
     return av_strdup(report);
 }
