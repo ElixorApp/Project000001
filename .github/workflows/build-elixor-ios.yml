@@ -101,9 +101,9 @@ jobs:
               if (framework_root / f"{name}.xcframework").is_dir():
                   patched.append(name)
                   return (
-                      ".binaryTarget(\\n"
-                      f'            name: "{name}",\\n'
-                      f'            path: "Frameworks/{name}.xcframework"\\n'
+                      ".binaryTarget(\n"
+                      f'            name: "{name}",\n'
+                      f'            path: "Frameworks/{name}.xcframework"\n'
                       "        )"
                   )
               return match.group(0)
