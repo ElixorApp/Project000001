@@ -12,10 +12,10 @@ int elixor_write_sup_packet(FILE *out,const uint8_t *data,int size,uint32_t pts,
     if (!out || !data || size <= 0) return -EINVAL;
     int offset=0;
     while(offset<size) {
-        if(size-offset<3) return AVERROR_INVALIDDATA;
+        if(size-offset<3) return -EINVAL;
         const uint8_t *p=data+offset;
         int length=((int)p[1]<<8)|p[2];
-        if(!known_segment(p[0]) || length>size-offset-3) return AVERROR_INVALIDDATA;
+        if(!known_segment(p[0]) || length>size-offset-3) return -EINVAL;
         if(fwrite("PG",1,2,out)!=2 || !write_be32(out,pts) || !write_be32(out,dts) ||
            fwrite(p,1,(size_t)(3+length),out)!=(size_t)(3+length)) return -EIO;
         offset+=3+length;
