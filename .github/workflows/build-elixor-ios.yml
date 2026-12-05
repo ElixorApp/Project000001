@@ -152,6 +152,40 @@ jobs:
               raise SystemExit("Missing FFmpeg headers: " + ", ".join(missing))
           print("PASS: bridge and generated FFmpeg headers staged.")
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("Vendor/MPVKit/Package.swift")
+          source = manifest.read_text()
+          product = '''        .library(
+                      name: "ElixorSubtitleProbe",
+                      targets: ["ElixorSubtitleProbe"]
+                  ),
+          '''
+          if 'name: "ElixorSubtitleProbe"' not in source:
+              needle = "    products: ["
+              if needle not in source:
+                  raise SystemExit("Could not locate MPVKit products array.")
+              source = source.replace(needle, needle + "\n" + product, 1)
+          target = '''        .target(
+                      name: "ElixorSubtitleProbe",
+                      dependencies: ["_FFmpeg"],
+                      path: "Sources/ElixorSubtitleProbe",
+                      publicHeadersPath: "include",
+                      cSettings: [
+                          .headerSearchPath("include/ffmpeg")
+                      ]
+                  ),
+          '''
+          if 'name: "ElixorSubtitleProbe"' not in source[source.find("    targets: ["):]:
+              needle = "    targets: ["
+              if needle not in source:
+                  raise SystemExit("Could not locate MPVKit targets array.")
+              source = source.replace(needle, needle + "\n" + target, 1)
+          manifest.write_text(source)
+          if source.count('name: "ElixorSubtitleProbe"') != 2:
+              raise SystemExit("Probe package product/target patch did not validate.")
+          print("PASS: injected ElixorSubtitleProbe product and C target into local MPVKit package.")
+          PY
 
       - name: Install XcodeGen
         run: brew install xcodegen
