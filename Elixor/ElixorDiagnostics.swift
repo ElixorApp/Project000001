@@ -60,7 +60,6 @@ final class ElixorDiagnostics: ObservableObject {
     private func buildCompactReport(source: [String], header: [String]) -> String {
         let timestampFormatter = ISO8601DateFormatter()
 
-        let source = entries
         guard !source.isEmpty else {
             return (header + ["", "No playback diagnostics have been recorded yet."]).joined(separator: "\n")
         }
@@ -120,11 +119,12 @@ final class ElixorDiagnostics: ObservableObject {
     private func schedulePersistence() {
         pendingPersistenceWorkItem?.cancel()
         let snapshot = entries
+        var workItem: DispatchWorkItem?
         let work = DispatchWorkItem { [weak self] in
-            guard !Thread.current.isCancelled else { return }
-            guard self != nil else { return }
-            UserDefaults.standard.set(snapshot, forKey: "ElixorPlaybackDiagnostics")
+            guard let self, let workItem, !workItem.isCancelled else { return }
+            UserDefaults.standard.set(snapshot, forKey: self.storageKey)
         }
+        workItem = work
         pendingPersistenceWorkItem = work
         persistenceQueue.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
