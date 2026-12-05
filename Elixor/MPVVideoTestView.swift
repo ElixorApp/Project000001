@@ -908,7 +908,6 @@ final class MPVVideoController: ObservableObject {
             return
         }
 
-        _ = mpv_set_property_string(context, "sub-visibility", primaryID == nil ? "no" : "yes")
         _ = mpv_set_property_string(context, "secondary-sub-visibility", "no")
         subtitleWarmStandbyConfiguredForCurrentFile = true
         log("SUBTITLE WARM STANDBY READY: primary=\(primaryID.map(String.init) ?? "none"), secondary=\(standby.id), codec=\(standby.codec), language=\(standby.language), visible=false")
