@@ -1076,6 +1076,8 @@ final class MPVVideoController: ObservableObject {
 
     func stop() {
         guard mpv != nil else { return }
+        subtitleRangeProbe?.cancel()
+        subtitleRangeProbe = nil
         isStopping = true
         if let context = mpv {
             mpv_set_wakeup_callback(context, nil, nil)
