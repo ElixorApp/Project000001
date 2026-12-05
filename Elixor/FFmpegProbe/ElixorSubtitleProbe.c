@@ -6,6 +6,7 @@
 #include <libavutil/time.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <errno.h>
 #include <string.h>
 
 typedef struct {
