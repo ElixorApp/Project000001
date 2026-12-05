@@ -122,6 +122,7 @@ final class MPVVideoController: ObservableObject {
     private var subtitleRangeProbe: SubtitleRangeProbe?
     private var activeStreamURL: URL?
     @Published private(set) var isSubtitleProbeRunning = false
+    @Published private(set) var subtitleProbeReport = ""
     private var videoFitMode = false
 
     func start(url: URL, layer: CAMetalLayer) {
@@ -618,10 +619,12 @@ final class MPVVideoController: ObservableObject {
             return
         }
         isSubtitleProbeRunning = true
-        log("SUBTITLE FFMPEG PROBE: starting read-only benchmark; hard limits are 8 MiB AVIO bytes and 12 seconds.")
+        subtitleProbeReport = "Probe running…"
+        log("SUBTITLE FFMPEG PROBE: starting read-only benchmark for active source host=\(url.host ?? "stream"); hard limits are 8 MiB AVIO bytes and 12 seconds.")
         ElixorSubtitleExtractionProbe.run(url: url) { [weak self] report in
             guard let self else { return }
             self.isSubtitleProbeRunning = false
+            self.subtitleProbeReport = report
             self.log(report)
         }
     }

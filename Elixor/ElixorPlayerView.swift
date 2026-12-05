@@ -442,11 +442,52 @@ struct ElixorPlayerView: View {
     }
 
     private func playerSettingsPanel(in size: CGSize) -> some View {
-        floatingSettingsPanel(title: "Player Settings", subtitle: "Playback and on-screen display", size: size) {
+        floatingSettingsPanel(title: "Player Settings", subtitle: "Playback, diagnostics and on-screen display", size: size) {
             VStack(alignment: .leading, spacing: 18) {
                 Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
                 Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
+
+                Divider().overlay(.white.opacity(0.12))
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("DEVELOPER DIAGNOSTICS")
+                        .font(.system(size: 10, weight: .bold)).tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.52))
+                    Text("Benchmarks FFmpeg subtitle-stream discovery against the source currently playing. Read-only; capped at 8 MiB of AVIO reads and 12 seconds.")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        controller.runSubtitleExtractionProbe()
+                    } label: {
+                        HStack(spacing: 9) {
+                            if controller.isSubtitleProbeRunning {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "waveform.path")
+                            }
+                            Text(controller.isSubtitleProbeRunning ? "Probing subtitle streams…" : "Run bounded subtitle probe")
+                            Spacer()
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(.blue.opacity(0.22), in: RoundedRectangle(cornerRadius: 11))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(controller.isSubtitleProbeRunning)
+                    if !controller.subtitleProbeReport.isEmpty {
+                        Text(controller.subtitleProbeReport)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.78))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("The result is also written to Playback Diagnostics. Keep this panel open until the probe finishes.")
+                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Divider().overlay(.white.opacity(0.12))
                 Text("These preferences are saved on this device.").font(.system(size: 10)).foregroundStyle(.white.opacity(0.52))
             }
         }
