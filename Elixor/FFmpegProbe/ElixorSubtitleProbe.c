@@ -249,6 +249,93 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
 /* Packet conversion is shared with the offline regression suite. */
 #include "ElixorPGSSUPWriter.h"
 
+
+/* Wrap validated Blu-ray SUP records in a Matroska file. MPV's external
+   subtitle loader opens a demuxable container; raw SUP support is not
+   consistently present in every embedded FFmpeg build. Matroska defines
+   PGS as S_HDMV/PGS, with each PGS segment in its own block. */
+static uint32_t read_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static int elixor_mux_sup_to_matroska(const char *sup_path, const char *mkv_path) {
+    FILE *input = fopen(sup_path, "rb");
+    if (!input) return AVERROR(errno ? errno : EIO);
+
+    AVFormatContext *output = NULL;
+    AVStream *stream = NULL;
+    AVPacket *packet = NULL;
+    int result = avformat_alloc_output_context2(&output, NULL, "matroska", mkv_path);
+    if (result < 0 || !output) {
+        result = result < 0 ? result : AVERROR_UNKNOWN;
+        goto cleanup;
+    }
+
+    stream = avformat_new_stream(output, NULL);
+    if (!stream) { result = AVERROR(ENOMEM); goto cleanup; }
+    stream->time_base = (AVRational){1, 90000};
+    stream->codecpar->codec_type = AVMEDIA_TYPE_SUBTITLE;
+    stream->codecpar->codec_id = AV_CODEC_ID_HDMV_PGS_SUBTITLE;
+
+    if (!(output->oformat->flags & AVFMT_NOFILE)) {
+        result = avio_open(&output->pb, mkv_path, AVIO_FLAG_WRITE);
+        if (result < 0) goto cleanup;
+    }
+    result = avformat_write_header(output, NULL);
+    if (result < 0) goto cleanup;
+
+    packet = av_packet_alloc();
+    if (!packet) { result = AVERROR(ENOMEM); goto cleanup; }
+
+    for (;;) {
+        uint8_t header[13];
+        size_t got = fread(header, 1, sizeof(header), input);
+        if (got == 0 && feof(input)) break;
+        if (got != sizeof(header) || header[0] != 'P' || header[1] != 'G') {
+            result = AVERROR_INVALIDDATA;
+            goto cleanup;
+        }
+        int segment_size = ((int)header[11] << 8) | header[12];
+        int payload_size = segment_size + 3;
+        if (payload_size < 3) { result = AVERROR_INVALIDDATA; goto cleanup; }
+
+        result = av_new_packet(packet, payload_size);
+        if (result < 0) goto cleanup;
+        packet->data[0] = header[10];
+        packet->data[1] = header[11];
+        packet->data[2] = header[12];
+        if (fread(packet->data + 3, 1, (size_t)segment_size, input) != (size_t)segment_size) {
+            result = AVERROR_INVALIDDATA;
+            av_packet_unref(packet);
+            goto cleanup;
+        }
+
+        packet->pts = (int64_t)read_be32(header + 2);
+        packet->dts = (int64_t)read_be32(header + 6);
+        packet->duration = 0;
+        packet->stream_index = stream->index;
+        packet->pos = -1;
+        result = av_interleaved_write_frame(output, packet);
+        av_packet_unref(packet);
+        if (result < 0) goto cleanup;
+    }
+
+    if (ferror(input)) { result = AVERROR(EIO); goto cleanup; }
+    result = av_write_trailer(output);
+
+cleanup:
+    av_packet_free(&packet);
+    if (output) {
+        if (output->pb && !(output->oformat->flags & AVFMT_NOFILE))
+            avio_closep(&output->pb);
+        avformat_free_context(output);
+    }
+    fclose(input);
+    return result;
+}
+
+
 /* Extract only a requested subtitle stream and short playback window.
    Returns a text report; caller owns and removes the output file. */
 char *elixor_extract_pgs_window(const char *url, int stream_index,
@@ -276,6 +363,8 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
     int result = avformat_open_input(&format, url, NULL, &opts);
     av_dict_free(&opts);
 
+    char raw_output_path[4096];
+    snprintf(raw_output_path, sizeof(raw_output_path), "%s.raw.sup", output_path);
     FILE *out = NULL;
     int packets_written = 0;
     int packets_before_window = 0;
@@ -324,7 +413,7 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
             if (result < 0) {
                 snprintf(reason, sizeof(reason), "video_keyframe_seek_failed");
             } else {
-                out = fopen(output_path, "wb");
+                out = fopen(raw_output_path, "wb");
                 if (!out) {
                     snprintf(reason, sizeof(reason), "file_open_error");
                 } else {
@@ -391,9 +480,16 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
     }
 
     int sup_records = 0, complete_display_sets = 0;
-    int sup_valid = elixor_validate_sup_file(output_path, &sup_records, &complete_display_sets);
-    if ((strcmp(reason, "window_complete") == 0 || strcmp(reason, "eof") == 0) && !sup_valid)
+    int sup_valid = elixor_validate_sup_file(raw_output_path, &sup_records, &complete_display_sets);
+    int window_finished = strcmp(reason, "window_complete") == 0 || strcmp(reason, "eof") == 0;
+    if (window_finished && !sup_valid) {
         snprintf(reason, sizeof(reason), "sup_validation_failed");
+    } else if (window_finished && sup_valid) {
+        int mux_result = elixor_mux_sup_to_matroska(raw_output_path, output_path);
+        if (mux_result < 0)
+            snprintf(reason, sizeof(reason), "matroska_mux_error_%d", mux_result);
+    }
+    remove(raw_output_path);
 
     int64_t bytes = format && format->pb ? format->pb->bytes_read : 0;
     int64_t elapsed = (av_gettime_relative() - started) / 1000;
@@ -408,7 +504,7 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
         "; sup_valid=%d; sup_records=%d; complete_display_sets=%d"
         "; first_pts_seconds=%.3f; last_pts_seconds=%.3f; requested_end_seconds=%.3f"
         "; duration_seconds=%.3f; avio_bytes=%" PRId64
-        "; budget=%" PRId64 "; elapsed_ms=%" PRId64 "; output=%s",
+        "; budget=%" PRId64 "; elapsed_ms=%" PRId64 "; container=matroska; output=%s",
         reason, stream_index, video_index, packets_written, packets_before_window,
         payload_written, sup_valid, sup_records, complete_display_sets,
         first_written_seconds, last_written_seconds, requested_end_seconds,
