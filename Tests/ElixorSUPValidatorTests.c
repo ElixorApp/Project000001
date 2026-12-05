@@ -17,7 +17,12 @@ static int validate_bytes(const char *path, int mode, int *records, int *sets) {
     if (mode == 1) { record(f,0x16,pcs,sizeof(pcs)); }
     if (mode == 2) { record(f,0x16,pcs,sizeof(pcs)); record(f,0x80,NULL,0); fputc(0x50,f); }
     if (mode == 3) { record(f,0x16,pcs,sizeof(pcs)); record(f,0x15,obj,sizeof(obj)); record(f,0x80,NULL,0); }
-    if (mode == 4) { record(f,0x16,pcs,sizeof(pcs)); record(f,0x80,obj,8); }
+    if (mode == 4) {
+        record(f,0x16,pcs,sizeof(pcs));
+        uint8_t truncated[13] = {'P','G',0,0,0,0,0,0,0,0,0x80,0,8};
+        assert(fwrite(truncated,1,sizeof(truncated),f)==sizeof(truncated));
+        assert(fwrite(obj,1,sizeof(obj),f)==sizeof(obj));
+    }
     fclose(f);
     return elixor_validate_sup_file(path,records,sets);
 }
