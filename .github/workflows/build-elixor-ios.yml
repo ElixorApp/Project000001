@@ -123,6 +123,36 @@ jobs:
           test -d Vendor/MPVKit/Frameworks/Libavcodec.xcframework
           test -d Vendor/MPVKit/Frameworks/Libavformat.xcframework
 
+      # Stage the app-owned C bridge and exact FFmpeg headers from the custom build.
+      - name: Stage Elixor FFmpeg subtitle probe
+        run: |
+          set -euo pipefail
+          TARGET="Vendor/MPVKit/Sources/ElixorSubtitleProbe"
+          mkdir -p "$TARGET/include"
+          cp Elixor/FFmpegProbe/ElixorSubtitleProbe.c "$TARGET/ElixorSubtitleProbe.c"
+          cp Elixor/FFmpegProbe/ElixorSubtitleProbe.h "$TARGET/include/ElixorSubtitleProbe.h"
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          artifact_root = Path("mpvkit-artifact")
+          candidates = list(artifact_root.rglob("include/libavformat/avformat.h"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected exactly one generated FFmpeg include tree; found {len(candidates)}")
+          source_include = candidates[0].parent.parent
+          destination = Path("Vendor/MPVKit/Sources/ElixorSubtitleProbe/include/ffmpeg")
+          destination.mkdir(parents=True, exist_ok=True)
+          shutil.copytree(source_include, destination, dirs_exist_ok=True)
+          required = [
+              destination / "libavformat/avformat.h",
+              destination / "libavcodec/avcodec.h",
+              destination / "libavutil/avutil.h",
+          ]
+          missing = [str(path) for path in required if not path.is_file()]
+          if missing:
+              raise SystemExit("Missing FFmpeg headers: " + ", ".join(missing))
+          print("PASS: bridge and generated FFmpeg headers staged.")
+          PY
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

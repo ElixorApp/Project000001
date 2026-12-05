@@ -23,6 +23,8 @@ targets:
     dependencies:
       - package: MPVKit
         product: MPVKit
+      - package: MPVKit
+        product: ElixorSubtitleProbe
     settings:
       base:
         # Preserve the existing app identity so upgrades retain the current container and LiveContainer slot.

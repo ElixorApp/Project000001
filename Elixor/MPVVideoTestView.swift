@@ -120,12 +120,15 @@ final class MPVVideoController: ObservableObject {
     private var manualSubtitleOverrideForCurrentFile = false
     private var subtitleWarmStandbyConfiguredForCurrentFile = false
     private var subtitleRangeProbe: SubtitleRangeProbe?
+    private var activeStreamURL: URL?
+    @Published private(set) var isSubtitleProbeRunning = false
     private var videoFitMode = false
 
     func start(url: URL, layer: CAMetalLayer) {
         guard mpv == nil else { return }
         isStopping = false
         didReachEnd = false
+        activeStreamURL = url
         outputLayer = layer
         status = "Creating MPV engine..."
         error = nil
@@ -574,6 +577,7 @@ final class MPVVideoController: ObservableObject {
 
     func load(url: URL) {
         guard mpv != nil else { return }
+        activeStreamURL = url
         didReachEnd = false
         lastObservedAudioTrackID = nil
         pendingAudioSwitch = nil
@@ -606,6 +610,20 @@ final class MPVVideoController: ObservableObject {
         }
         subtitleRangeProbe = probe
         probe.start()
+    }
+
+    func runSubtitleExtractionProbe() {
+        guard let url = activeStreamURL, !isSubtitleProbeRunning else {
+            log("SUBTITLE FFMPEG PROBE: skipped; no active source or probe already running.")
+            return
+        }
+        isSubtitleProbeRunning = true
+        log("SUBTITLE FFMPEG PROBE: starting read-only benchmark; hard limits are 8 MiB AVIO bytes and 12 seconds.")
+        ElixorSubtitleExtractionProbe.run(url: url) { [weak self] report in
+            guard let self else { return }
+            self.isSubtitleProbeRunning = false
+            self.log(report)
+        }
     }
 
     func pause() {
@@ -1277,6 +1295,16 @@ struct MPVVideoTestView: View {
                     Image(systemName: "goforward.10").font(.title2)
                 }
             }
+            Button {
+                controller.runSubtitleExtractionProbe()
+            } label: {
+                Label(
+                    controller.isSubtitleProbeRunning ? "Probing subtitle streams…" : "Run bounded subtitle probe",
+                    systemImage: "waveform.path"
+                )
+                .font(.caption)
+            }
+            .disabled(controller.isSubtitleProbeRunning)
             if !controller.logLines.isEmpty {
                 Text(controller.logLines.suffix(3).joined(separator: "\n"))
                     .font(.system(size: 9, design: .monospaced))
