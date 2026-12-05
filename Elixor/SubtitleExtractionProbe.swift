@@ -7,7 +7,7 @@ enum ElixorSubtitleExtractionProbe {
         DispatchQueue.global(qos: .utility).async {
             let report = url.absoluteString.withCString { pointer -> String in
                 guard let result = elixor_subtitle_probe_run(pointer, 8 * 1024 * 1024, 12_000) else {
-                    return "SUBTITLE FFMPEG PROBE: bridge returned no result."
+                    return "SUBTITLE SEEK PROBE: bridge returned no result."
                 }
                 defer { elixor_subtitle_probe_free(result) }
                 return String(cString: result)

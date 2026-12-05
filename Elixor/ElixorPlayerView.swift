@@ -453,7 +453,7 @@ struct ElixorPlayerView: View {
                     Text("DEVELOPER DIAGNOSTICS")
                         .font(.system(size: 10, weight: .bold)).tracking(1.2)
                         .foregroundStyle(.white.opacity(0.52))
-                    Text("Benchmarks FFmpeg subtitle-stream discovery against the source currently playing. Read-only; capped at 8 MiB of AVIO reads and 12 seconds.")
+                    Text("Tests indexed seeks for actual subtitle packets at 10%, 50%, and 90% of the active source. Read-only; capped at 8 MiB of AVIO reads, 2 MiB per seek, and 12 seconds.")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
                         .fixedSize(horizontal: false, vertical: true)
                     Button {
@@ -465,7 +465,7 @@ struct ElixorPlayerView: View {
                             } else {
                                 Image(systemName: "waveform.path")
                             }
-                            Text(controller.isSubtitleProbeRunning ? "Probing subtitle streams…" : "Run bounded subtitle probe")
+                            Text(controller.isSubtitleProbeRunning ? "Testing subtitle seeks…" : "Run subtitle seek benchmark")
                             Spacer()
                         }
                         .font(.system(size: 13, weight: .semibold))
