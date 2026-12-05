@@ -1,4 +1,5 @@
 #include "ElixorSubtitleProbe.h"
+#include "ElixorSUPValidator.h"
 #include <libavformat/avformat.h>
 #include <libavcodec/codec_desc.h>
 #include <libavutil/dict.h>
@@ -276,57 +277,6 @@ static int write_sup_packet(FILE *out, const AVPacket *packet, AVRational time_b
     return 0;
 }
 
-/* Validate the emitted Blu-ray SUP container independently of FFmpeg.
-   Require complete 13-byte record headers, known PGS segment types, exact
-   payload lengths, and at least one complete PCS-to-END display set. */
-static int validate_sup_file(const char *path, int *record_count, int *display_sets) {
-    *record_count = 0;
-    *display_sets = 0;
-    FILE *in = fopen(path, "rb");
-    if (!in) return 0;
-
-    int has_pcs = 0;
-    int valid = 1;
-    for (;;) {
-        uint8_t header[13];
-        size_t got = fread(header, 1, sizeof(header), in);
-        if (got == 0 && feof(in)) break;
-        if (got != sizeof(header) || header[0] != 'P' || header[1] != 'G') {
-            valid = 0;
-            break;
-        }
-
-        uint8_t type = header[10];
-        int length = ((int)header[11] << 8) | header[12];
-        if (!known_pgs_segment_type(type)) {
-            valid = 0;
-            break;
-        }
-
-        for (int remaining = length; remaining > 0;) {
-            uint8_t scratch[4096];
-            size_t chunk = (size_t)(remaining < (int)sizeof(scratch) ? remaining : (int)sizeof(scratch));
-            if (fread(scratch, 1, chunk, in) != chunk) {
-                valid = 0;
-                break;
-            }
-            remaining -= (int)chunk;
-        }
-        if (!valid) break;
-
-        (*record_count)++;
-        if (type == 0x16) has_pcs = 1;
-        if (type == 0x80 && has_pcs) {
-            (*display_sets)++;
-            has_pcs = 0;
-        }
-    }
-
-    if (ferror(in)) valid = 0;
-    fclose(in);
-    return valid && *record_count > 0 && *display_sets > 0;
-}
-
 /* Extract only a requested subtitle stream and short playback window.
    Returns a text report; caller owns and removes the output file. */
 char *elixor_extract_pgs_window(const char *url, int stream_index,
@@ -467,7 +417,7 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
     }
 
     int sup_records = 0, complete_display_sets = 0;
-    int sup_valid = validate_sup_file(output_path, &sup_records, &complete_display_sets);
+    int sup_valid = elixor_validate_sup_file(output_path, &sup_records, &complete_display_sets);
     if ((strcmp(reason, "window_complete") == 0 || strcmp(reason, "eof") == 0) && !sup_valid)
         snprintf(reason, sizeof(reason), "sup_validation_failed");
 
