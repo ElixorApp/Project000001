@@ -113,12 +113,14 @@ jobs:
           manifest.write_text(source)
           print("PASS: switched custom framework binary targets to local artifacts.")
 
-          # Stage the app-owned C bridge and headers inside the temporary MPVKit checkout.
+          # Stage the app-owned C bridge, SUP validator, and headers inside the temporary MPVKit checkout.
           target_dir = Path("Vendor/MPVKit/Sources/ElixorSubtitleProbe")
           include_dir = target_dir / "include"
           include_dir.mkdir(parents=True, exist_ok=True)
           shutil.copy2("Elixor/FFmpegProbe/ElixorSubtitleProbe.c", target_dir / "ElixorSubtitleProbe.c")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorSUPValidator.c", target_dir / "ElixorSUPValidator.c")
           shutil.copy2("Elixor/FFmpegProbe/ElixorSubtitleProbe.h", include_dir / "ElixorSubtitleProbe.h")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorSUPValidator.h", include_dir / "ElixorSUPValidator.h")
 
           candidates = list(artifact_root.rglob("include/libavformat/avformat.h"))
           if len(candidates) != 1:
@@ -179,6 +181,16 @@ jobs:
           grep -n -E 'name: "ElixorSubtitleProbe"' Vendor/MPVKit/Package.swift
           test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
           test -d Vendor/MPVKit/Frameworks/Libavformat.xcframework
+
+      - name: Run standalone SUP validator regression tests
+        run: |
+          set -euo pipefail
+          clang -std=c11 -Wall -Wextra -Werror \
+            -I Elixor/FFmpegProbe \
+            Elixor/FFmpegProbe/ElixorSUPValidator.c \
+            Tests/ElixorSUPValidatorTests.c \
+            -o /tmp/elixor-sup-validator-tests
+          /tmp/elixor-sup-validator-tests
 
       - name: Install XcodeGen
         run: brew install xcodegen
