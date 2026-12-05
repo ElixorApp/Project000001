@@ -19,6 +19,7 @@ final class ElixorDiagnostics: ObservableObject {
         if entries != storedEntries {
             UserDefaults.standard.set(entries, forKey: storageKey)
         }
+        refreshCompactReport()
     }
 
     private var deviceHeader: [String] {
@@ -39,10 +40,29 @@ final class ElixorDiagnostics: ObservableObject {
     }
 
     /// Small, paste-friendly report. Full diagnostics remain stored on device.
-    var compactReportText: String {
+    @Published private(set) var compactReportText = "Preparing playback report…"
+
+    private let persistenceQueue = DispatchQueue(label: "com.elixor.diagnostics.persistence", qos: .utility)
+    private var pendingPersistenceWorkItem: DispatchWorkItem?
+
+    private func refreshCompactReport() {
+        let snapshot = entries
+        let header = deviceHeader
+        DispatchQueue.global(qos: .utility).async {
+            let report = self.buildCompactReport(source: snapshot, header: header)
+            DispatchQueue.main.async {
+                guard self.entries == snapshot else { return }
+                self.compactReportText = report
+            }
+        }
+    }
+
+    private func buildCompactReport(source: [String], header: [String]) -> String {
+        let timestampFormatter = ISO8601DateFormatter()
+
         let source = entries
         guard !source.isEmpty else {
-            return (deviceHeader + ["", "No playback diagnostics have been recorded yet."]).joined(separator: "\n")
+            return (header + ["", "No playback diagnostics have been recorded yet."]).joined(separator: "\n")
         }
 
         let failures = source.indices.filter { Self.isFailure(source[$0]) }
@@ -56,14 +76,14 @@ final class ElixorDiagnostics: ObservableObject {
         // Preserve the 60 seconds before and 25 seconds after every failure/recovery point.
         // If a line has no parseable timestamp, retain a small neighboring index window.
         for failureIndex in failures {
-            guard let failureDate = Self.timestamp(in: source[failureIndex]) else {
+            guard let failureDate = Self.timestamp(in: source[failureIndex], formatter: timestampFormatter) else {
                 let lower = max(0, failureIndex - 12)
                 let upper = min(source.count - 1, failureIndex + 8)
                 if lower <= upper { for index in lower...upper { selected.insert(index) } }
                 continue
             }
             for index in source.indices {
-                guard let date = Self.timestamp(in: source[index]) else { continue }
+                guard let date = Self.timestamp(in: source[index], formatter: timestampFormatter) else { continue }
                 let delta = date.timeIntervalSince(failureDate)
                 if delta >= -60 && delta <= 25 { selected.insert(index) }
             }
@@ -79,7 +99,7 @@ final class ElixorDiagnostics: ObservableObject {
         }
 
         let summary = Self.makeSummary(from: source)
-        var body = deviceHeader + ["", "PLAYBACK SUMMARY"] + summary + ["", "RELEVANT EVENTS"]
+        var body = header + ["", "PLAYBACK SUMMARY"] + summary + ["", "RELEVANT EVENTS"]
         let availableLines = max(0, compactMaximumLines - body.count - 1)
         let limited = Array(filtered.suffix(availableLines))
         body.append(contentsOf: limited)
@@ -94,6 +114,19 @@ final class ElixorDiagnostics: ObservableObject {
             result += "\n[Report truncated at \(compactMaximumCharacters) characters]"
         }
         return result
+    
+    }
+
+    private func schedulePersistence() {
+        pendingPersistenceWorkItem?.cancel()
+        let snapshot = entries
+        let work = DispatchWorkItem { [weak self] in
+            guard !Thread.current.isCancelled else { return }
+            guard self != nil else { return }
+            UserDefaults.standard.set(snapshot, forKey: "ElixorPlaybackDiagnostics")
+        }
+        pendingPersistenceWorkItem = work
+        persistenceQueue.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
     func log(_ message: String) {
@@ -105,33 +138,39 @@ final class ElixorDiagnostics: ObservableObject {
             if self.entries.count > self.maximumEntries {
                 self.entries.removeFirst(self.entries.count - self.maximumEntries)
             }
-            UserDefaults.standard.set(self.entries, forKey: self.storageKey)
+            self.refreshCompactReport()
+            self.schedulePersistence()
         }
     }
 
-    func makeExportZip() -> URL? {
-        let metadata = (
-            deviceHeader + [
-                "Full log entries: \(entries.count)",
+    func makeExportZip(completion: @escaping (URL?) -> Void) {
+        let snapshot = entries
+        let header = deviceHeader
+        let compact = compactReportText
+        persistenceQueue.async {
+            let metadata = (header + [
+                "Full log entries: \\(snapshot.count)",
                 "Privacy: API keys, bearer tokens, and common URL credentials are redacted."
+            ]).joined(separator: "\\n")
+            let readme = "Elixor diagnostic export\\nIncludes a compact paste-friendly summary and the complete recent playback log. The full log remains available only when you choose to share this detailed ZIP.\\nNo video or audio media is included.\\n"
+            let full = (header + ["----------------------------------------"] + snapshot).joined(separator: "\\n")
+            let files: [(String, Data)] = [
+                ("manifest.txt", Data(metadata.utf8)),
+                ("compact-playback-report.txt", Data(compact.utf8)),
+                ("playback-diagnostics-full.txt", Data(full.utf8)),
+                ("README.txt", Data(readme.utf8))
             ]
-        ).joined(separator: "\n")
-        let readme = "Elixor diagnostic export\nIncludes a compact paste-friendly summary and the complete recent playback log. The full log remains available only when you choose to share this detailed ZIP.\nNo video or audio media is included.\n"
-        let files: [(String, Data)] = [
-            ("manifest.txt", Data(metadata.utf8)),
-            ("compact-playback-report.txt", Data(compactReportText.utf8)),
-            ("playback-diagnostics-full.txt", Data(exportText.utf8)),
-            ("README.txt", Data(readme.utf8))
-        ]
-        do {
-            let zipData = Self.makeStoredZip(files: files)
-            let filename = "Elixor-Detailed-Diagnostics-\(Int(Date().timeIntervalSince1970)).zip"
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-            try zipData.write(to: url, options: .atomic)
-            return url
-        } catch {
-            log("DIAGNOSTICS_ZIP_EXPORT_FAILED error=\(error.localizedDescription)")
-            return nil
+            let url: URL?
+            do {
+                let zipData = Self.makeStoredZip(files: files)
+                let filename = "Elixor-Detailed-Diagnostics-\\(Int(Date().timeIntervalSince1970)).zip"
+                let destination = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+                try zipData.write(to: destination, options: .atomic)
+                url = destination
+            } catch {
+                url = nil
+            }
+            DispatchQueue.main.async { completion(url) }
         }
     }
 
@@ -197,11 +236,11 @@ final class ElixorDiagnostics: ObservableObject {
         ].contains(where: value.contains)
     }
 
-    private static func timestamp(in line: String) -> Date? {
+    private static func timestamp(in line: String, formatter: ISO8601DateFormatter) -> Date? {
         guard let start = line.firstIndex(of: "["),
               let end = line[start...].firstIndex(of: "]") else { return nil }
         let raw = String(line[line.index(after: start)..<end])
-        return ISO8601DateFormatter().date(from: raw)
+        return formatter.date(from: raw)
     }
 
     private static func messageWithoutTimestamp(_ line: String) -> String {
@@ -290,7 +329,10 @@ final class ElixorDiagnostics: ObservableObject {
     func clear() {
         DispatchQueue.main.async {
             self.entries.removeAll()
-            UserDefaults.standard.removeObject(forKey: self.storageKey)
+            self.pendingPersistenceWorkItem?.cancel()
+            self.refreshCompactReport()
+            let key = self.storageKey
+            self.persistenceQueue.async { UserDefaults.standard.removeObject(forKey: key) }
         }
     }
 }
@@ -333,8 +375,10 @@ struct PlaybackDiagnosticsView: View {
             }
 
             Button {
-                exportURL = diagnostics.makeExportZip()
-                if exportURL == nil { showExportError = true }
+                diagnostics.makeExportZip { url in
+                    exportURL = url
+                    if url == nil { showExportError = true }
+                }
             } label: {
                 Label("Export Detailed ZIP (Optional)", systemImage: "archivebox")
                     .font(.system(size: 12, weight: .semibold))
