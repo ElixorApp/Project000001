@@ -21,7 +21,7 @@ enum ElixorSubtitleExtractionProbe {
 /// Produces a short, timestamped PGS SUP sidecar around the current playback position.
 enum ElixorPGSSidecarExtractor {
     private static func reportValue(_ key: String, in report: String) -> Double? {
-        guard let tail = report.components(separatedBy: "\\(key)=").dropFirst().first,
+        guard let tail = report.components(separatedBy: "\(key)=").dropFirst().first,
               let token = tail.split(separator: ";", maxSplits: 1).first else {
             return nil
         }
