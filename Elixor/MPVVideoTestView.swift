@@ -119,6 +119,7 @@ final class MPVVideoController: ObservableObject {
     private var lastSubtitleTelemetryAt: CFTimeInterval = 0
     private var manualSubtitleOverrideForCurrentFile = false
     private var subtitleWarmStandbyConfiguredForCurrentFile = false
+    private var subtitleRangeProbe: SubtitleRangeProbe?
     private var videoFitMode = false
 
     func start(url: URL, layer: CAMetalLayer) {
@@ -219,6 +220,7 @@ final class MPVVideoController: ObservableObject {
             return
         }
         log("MPV accepted the stream.")
+        startSubtitleRangeProbe(for: url)
     }
 
     private func logLinkedFFmpegCapabilities() {
@@ -590,7 +592,20 @@ final class MPVVideoController: ObservableObject {
             let message = errorDescription(result)
             DispatchQueue.main.async { self.error = message; self.status = "Playback error." }
             log("Source load failed: \(message)")
+        } else {
+            startSubtitleRangeProbe(for: url)
         }
+    }
+
+    private func startSubtitleRangeProbe(for url: URL) {
+        subtitleRangeProbe?.cancel()
+        log("SUBTITLE SOURCE PROBE: checking byte-range support with a one-byte request; response body will be cancelled at headers.")
+        let probe = SubtitleRangeProbe(url: url) { [weak self] message in
+            self?.log(message)
+            self?.subtitleRangeProbe = nil
+        }
+        subtitleRangeProbe = probe
+        probe.start()
     }
 
     func pause() {
