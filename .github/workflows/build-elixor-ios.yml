@@ -92,7 +92,7 @@ jobs:
           manifest = Path("Vendor/MPVKit/Package.swift")
           source = manifest.read_text()
           pattern = re.compile(
-              r'\\.binaryTarget\\(\\s*name: "([^"]+)",\\s*url: "[^"]+",\\s*checksum: "[^"]+"\\s*\\)',
+              r'\.binaryTarget\(\s*name: "([^"]+)",\s*url: "[^"]+",\s*checksum: "[^"]+"\s*\)',
               re.MULTILINE
           )
           patched = []
