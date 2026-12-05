@@ -64,7 +64,8 @@ enum ElixorPGSSidecarExtractor {
                 .first
                 .map { String($0.prefix { $0.isNumber }) }
                 .flatMap { Int($0) } ?? 0
-            let successful = usable > 13 && packetCount > 0 &&
+            let validSUP = report.contains("sup_valid=1")
+            let successful = usable > 13 && packetCount > 0 && validSUP &&
                 (completedWindow || eofAtMediaTail)
 
             DispatchQueue.main.async {
