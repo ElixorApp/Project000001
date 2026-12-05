@@ -871,38 +871,10 @@ final class MPVVideoController: ObservableObject {
             tracks.first(where: { $0.type == "sub" && $0.id == requestedID })
         }
 
-        // PGS tracks are extracted to a short external SUP sidecar first. The
-        // embedded track remains selected until MPV accepts the external file.
-        if let id, let track = requestedTrack,
-           track.codec.lowercased().contains("pgs"),
-           externalPGSByTrackID[id] == nil,
-           let streamIndex = track.ffIndex,
-           let sourceURL = activeStreamURL {
-            guard !pgsExtractionInProgress else {
-                log("PGS SIDECAR: another extraction is already running; keeping current subtitle.")
-                return
-            }
-            pgsExtractionInProgress = true
-            log("PGS SIDECAR: extracting track=\(id), ff_index=\(streamIndex), start=\(max(0, position - 3))s, window=30s.")
-            ElixorPGSSidecarExtractor.extract(url: sourceURL, streamIndex: streamIndex, position: position) { [weak self] sidecar, report in
-                guard let self else { return }
-                self.pgsExtractionInProgress = false
-                self.log(report)
-                guard let sidecar else {
-                    self.log("PGS SIDECAR FAILED: preserving embedded subtitle track.")
-                    return
-                }
-                let result = self.command(["sub-add", sidecar.path, "select", track.name])
-                if result >= 0 {
-                    self.externalPGSByTrackID[id] = sidecar
-                    self.log("PGS SIDECAR LOADED: external SUP selected for embedded track=\(id); embedded fallback retained.")
-                } else {
-                    try? FileManager.default.removeItem(at: sidecar)
-                    self.log("PGS SIDECAR LOAD FAILED: \(self.errorDescription(result)); embedded subtitle remains available.")
-                }
-            }
-            return
-        }
+        // Keep manual selection on MPV's known-good embedded-track path for now.
+        // The experimental SUP sidecar loader is not yet proven to update MPV's
+        // selected-track state reliably; do not intercept the user's tap until
+        // the external-track lifecycle and selection confirmation are complete.
 
         if id == currentActiveID {
             log("SUBTITLE SELECT SKIPPED: sid=\(value) is already visible.")
