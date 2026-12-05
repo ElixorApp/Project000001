@@ -36,8 +36,8 @@ enum ElixorPGSSidecarExtractor {
             let report = url.absoluteString.withCString { source in
                 output.path.withCString { destination -> String in
                     guard let result = elixor_extract_pgs_window(
-                        source, Int32(streamIndex), max(0, position - 3), 30,
-                        destination, 48 * 1024 * 1024, 25_000
+                        source, Int32(streamIndex), max(0, position - 3), 5,
+                        destination, 96 * 1024 * 1024, 30_000
                     ) else { return "PGS EXTRACTION: bridge returned no result." }
                     defer { elixor_subtitle_probe_free(result) }
                     return String(cString: result)
@@ -48,7 +48,7 @@ enum ElixorPGSSidecarExtractor {
             // A non-empty file is not proof of a complete sidecar. In particular,
             // byte/time-budget exits can leave a valid-looking but truncated SUP.
             // Only hand a sidecar to the player when FFmpeg reached the end of the
-            // requested window (or EOF near the file tail) and wrote real packets.
+            // requested short validation window (or EOF near the file tail).
             let completedWindow = report.contains("reason=window_complete")
             let reachedEOF = report.contains("reason=eof")
             let requestedEnd = reportValue("requested_end_seconds", in: report)
