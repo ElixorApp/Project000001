@@ -24,6 +24,10 @@ private func elixorAVIOFindProtocolName(_ url: UnsafePointer<CChar>) -> UnsafePo
 
 struct MPVVideoTrack: Identifiable, Equatable {
     let id: Int
+    /// FFmpeg demuxer stream index exposed by MPV track-list/<n>/ff-index.
+    /// This is the stable bridge needed to extract the matching embedded stream
+    /// without assuming MPV track IDs equal FFmpeg stream indices.
+    let ffIndex: Int?
     let type: String
     let title: String
     let language: String
@@ -489,6 +493,10 @@ final class MPVVideoController: ObservableObject {
                     : getFlag(context, "\(prefix)/selected")
                 found.append(MPVVideoTrack(
                     id: trackID,
+                    ffIndex: {
+                        let index = getInt(context, "\(prefix)/ff-index")
+                        return index >= 0 ? index : nil
+                    }(),
                     type: type,
                     title: getString(context, "\(prefix)/title") ?? "",
                     language: getString(context, "\(prefix)/lang") ?? "",
