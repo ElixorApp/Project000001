@@ -36,9 +36,25 @@ enum ElixorPGSSidecarExtractor {
                 }
             }
             let usable = (try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+
+            // A non-empty file is not proof of a complete sidecar. In particular,
+            // byte/time-budget exits can leave a valid-looking but truncated SUP.
+            // Only hand a sidecar to the player when FFmpeg reached the end of the
+            // requested window (or EOF near the file tail) and wrote real packets.
+            let completedWindow = report.contains("reason=window_complete")
+            let reachedEOF = report.contains("reason=eof")
+            let packetCount = report
+                .components(separatedBy: "packets_written=")
+                .dropFirst()
+                .first?
+                .prefix { $0.isNumber }
+                .flatMap { Int($0) } ?? 0
+            let successful = usable > 13 && packetCount > 0 && (completedWindow || reachedEOF)
+
             DispatchQueue.main.async {
-                completion(usable > 13 ? output : nil, report + "; file_bytes=\(usable)")
-                if usable <= 13 { try? FileManager.default.removeItem(at: output) }
+                completion(successful ? output : nil,
+                           report + "; file_bytes=\(usable); sidecar_accepted=\(successful)")
+                if !successful { try? FileManager.default.removeItem(at: output) }
             }
         }
     }
