@@ -124,7 +124,7 @@ jobs:
           if len(candidates) != 1:
               raise SystemExit(f"Expected exactly one generated FFmpeg include tree; found {len(candidates)}")
           source_include = candidates[0].parent.parent
-          ffmpeg_include = include_dir / "ffmpeg"
+          ffmpeg_include = target_dir / "ffmpeg_headers"
           shutil.copytree(source_include, ffmpeg_include, dirs_exist_ok=True)
           for relative in ("libavformat/avformat.h", "libavcodec/avcodec.h", "libavutil/avutil.h"):
               if not (ffmpeg_include / relative).is_file():
@@ -160,7 +160,7 @@ jobs:
                       path: "Sources/ElixorSubtitleProbe",
                       publicHeadersPath: "include",
                       cSettings: [
-                          .headerSearchPath("include/ffmpeg")
+                          .headerSearchPath("ffmpeg_headers")
                       ]
                   ),
           '''
@@ -175,7 +175,7 @@ jobs:
 
           test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/ElixorSubtitleProbe.c
           test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/include/ElixorSubtitleProbe.h
-          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/include/ffmpeg/libavformat/avformat.h
+          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/ffmpeg_headers/libavformat/avformat.h
           grep -n -E 'name: "ElixorSubtitleProbe"' Vendor/MPVKit/Package.swift
           test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
           test -d Vendor/MPVKit/Frameworks/Libavformat.xcframework
