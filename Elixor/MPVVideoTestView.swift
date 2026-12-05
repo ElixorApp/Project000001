@@ -450,6 +450,17 @@ final class MPVVideoController: ObservableObject {
         let isPaused = getFlag(context, "pause")
         let eofReached = getFlag(context, "eof-reached")
         logSubtitlePlaybackTelemetryIfNeeded(context, position: time, paused: isPaused)
+
+        // The visible subtitle can live in either MPV subtitle slot. Keep the
+        // other slot selected but hidden as a warm standby.
+        let primarySubtitleID = getString(context, "sid").flatMap(Int.init)
+        let secondarySubtitleID = getString(context, "secondary-sid").flatMap(Int.init)
+        let primarySubtitleVisible = getFlag(context, "sub-visibility")
+        let secondarySubtitleVisible = getFlag(context, "secondary-sub-visibility")
+        let activeSubtitleID = primarySubtitleVisible
+            ? primarySubtitleID
+            : (secondarySubtitleVisible ? secondarySubtitleID : nil)
+
         let count = max(0, min(getInt(context, "track-list/count"), 100))
         var found: [MPVVideoTrack] = []
         if count > 0 {
@@ -457,18 +468,18 @@ final class MPVVideoController: ObservableObject {
                 let prefix = "track-list/\(index)"
                 guard let type = getString(context, "\(prefix)/type") else { continue }
                 guard type == "audio" || type == "sub" else { continue }
-                let trackSelected = getFlag(context, "\(prefix)/selected")
-                let primarySelected = type == "sub"
-                    ? (trackSelected && getInt(context, "\(prefix)/main-selection") == 0)
-                    : trackSelected
+                let trackID = getInt(context, "\(prefix)/id")
+                let trackSelected = type == "sub"
+                    ? activeSubtitleID == trackID
+                    : getFlag(context, "\(prefix)/selected")
                 found.append(MPVVideoTrack(
-                    id: getInt(context, "\(prefix)/id"),
+                    id: trackID,
                     type: type,
                     title: getString(context, "\(prefix)/title") ?? "",
                     language: getString(context, "\(prefix)/lang") ?? "",
                     codec: getString(context, "\(prefix)/codec") ?? "",
                     channels: getString(context, "\(prefix)/demux-channels") ?? "",
-                    selected: primarySelected
+                    selected: trackSelected
                 ))
             }
         }
@@ -797,10 +808,15 @@ final class MPVVideoController: ObservableObject {
         let value = id.map(String.init) ?? "no"
         let currentPrimaryID = getString(mpv, "sid").flatMap(Int.init)
         let currentSecondaryID = getString(mpv, "secondary-sid").flatMap(Int.init)
+        let primaryVisible = getFlag(mpv, "sub-visibility")
+        let secondaryVisible = getFlag(mpv, "secondary-sub-visibility")
+        let currentActiveID = primaryVisible
+            ? currentPrimaryID
+            : (secondaryVisible ? currentSecondaryID : nil)
         let started = CACurrentMediaTime()
 
-        if id == currentPrimaryID {
-            log("SUBTITLE SELECT SKIPPED: sid=\(value) is already the primary track.")
+        if id == currentActiveID {
+            log("SUBTITLE SELECT SKIPPED: sid=\(value) is already visible.")
             return
         }
 
@@ -812,48 +828,47 @@ final class MPVVideoController: ObservableObject {
         pendingSubtitleSwitch = (trackID: id, startedAt: started, reason: source)
         subtitleTelemetryUntil = started + 3.5
         lastSubtitleTelemetryAt = 0
-        log("SUBTITLE SELECT BEGIN: sid=\(value), source=\(source), current_primary=\(currentPrimaryID.map(String.init) ?? "none"), warm_secondary=\(currentSecondaryID.map(String.init) ?? "none")")
+        log("SUBTITLE SELECT BEGIN: sid=\(value), source=\(source), primary_slot=\(currentPrimaryID.map(String.init) ?? "none"), secondary_slot=\(currentSecondaryID.map(String.init) ?? "none"), visible_slot=\(primaryVisible ? "primary" : (secondaryVisible ? "secondary" : "off"))")
         log("SUBTITLE PLAYBACK TELEMETRY WINDOW: 3500ms; sampling cache, seek, A/V clock, and frame-drop state.")
-
-        let visibility = mpv_set_property_string(mpv, "sub-visibility", id == nil ? "no" : "yes")
-        if visibility < 0 {
-            log("SUBTITLE VISIBILITY UPDATE FAILED: \(errorDescription(visibility))")
-        } else {
-            log("SUBTITLE VISIBILITY REQUESTED: \(id == nil ? "no" : "yes")")
-        }
 
         var result: CInt = 0
         if let id {
-            if id == currentSecondaryID {
-                // The requested track is already demuxed as the hidden standby.
-                // Promote it to primary, then retain the former primary as standby.
-                result = mpv_set_property_string(mpv, "sid", String(id))
+            if id == currentPrimaryID {
+                // This track is already selected in the primary slot. Just
+                // change visibility; do not touch demuxer track selection.
+                _ = mpv_set_property_string(mpv, "secondary-sub-visibility", "no")
+                result = mpv_set_property_string(mpv, "sub-visibility", "yes")
+                log("SUBTITLE WARM SWITCH: visible primary sid=\(id)")
+            } else if id == currentSecondaryID {
+                // The requested track is already selected in the secondary slot.
+                // Swap visibility only; both demuxer streams remain selected.
+                _ = mpv_set_property_string(mpv, "sub-visibility", "no")
+                result = mpv_set_property_string(mpv, "secondary-sub-visibility", "yes")
+                log("SUBTITLE WARM SWITCH: visible secondary sid=\(id)")
+            } else if primaryVisible || (!secondaryVisible && currentPrimaryID != nil) {
+                // The primary slot is visible (or is the default slot while Off).
+                // Replace the hidden secondary slot, then reveal it.
+                result = mpv_set_property_string(mpv, "secondary-sid", String(id))
                 if result >= 0 {
-                    let nextSecondary = currentPrimaryID.map(String.init) ?? "no"
-                    let secondaryResult = mpv_set_property_string(mpv, "secondary-sid", nextSecondary)
-                    if secondaryResult < 0 {
-                        log("SUBTITLE WARM STANDBY UPDATE FAILED: \(errorDescription(secondaryResult))")
-                    } else {
-                        log("SUBTITLE WARM STANDBY SWAP: primary=\(id), secondary=\(nextSecondary), secondary_visible=false")
-                    }
+                    _ = mpv_set_property_string(mpv, "sub-visibility", "no")
+                    result = mpv_set_property_string(mpv, "secondary-sub-visibility", "yes")
+                    log("SUBTITLE WARM STANDBY ROTATED: primary=\(currentPrimaryID.map(String.init) ?? "none"), visible_secondary=\(id)")
                 }
             } else {
-                // Keep the old primary selected in the secondary slot before
-                // loading a new track. The new track is fetched once; subsequent
-                // switches back to the previous track can be warm swaps.
-                if let currentPrimaryID, currentPrimaryID != id {
-                    let secondaryResult = mpv_set_property_string(mpv, "secondary-sid", String(currentPrimaryID))
-                    if secondaryResult < 0 {
-                        log("SUBTITLE WARM STANDBY UPDATE FAILED: \(errorDescription(secondaryResult))")
-                    } else {
-                        log("SUBTITLE WARM STANDBY RETAINED: sid=\(currentPrimaryID), hidden=true")
-                    }
-                }
+                // The secondary slot is visible. Replace the hidden primary slot.
                 result = mpv_set_property_string(mpv, "sid", String(id))
+                if result >= 0 {
+                    _ = mpv_set_property_string(mpv, "secondary-sub-visibility", "no")
+                    result = mpv_set_property_string(mpv, "sub-visibility", "yes")
+                    log("SUBTITLE WARM STANDBY ROTATED: visible_primary=\(id), secondary=\(currentSecondaryID.map(String.init) ?? "none")")
+                }
             }
         } else {
-            // Keep the hidden secondary stream warm while subtitles are off.
-            result = mpv_set_property_string(mpv, "sid", "no")
+            // Hide both slots but keep their streams selected. Re-enabling either
+            // warm track should not require a demuxer reload.
+            _ = mpv_set_property_string(mpv, "sub-visibility", "no")
+            result = mpv_set_property_string(mpv, "secondary-sub-visibility", "no")
+            log("SUBTITLE VISIBILITY REQUESTED: off; both warm tracks retained.")
         }
 
         let elapsed = (CACurrentMediaTime() - started) * 1000
@@ -893,6 +908,7 @@ final class MPVVideoController: ObservableObject {
             return
         }
 
+        _ = mpv_set_property_string(context, "sub-visibility", primaryID == nil ? "no" : "yes")
         _ = mpv_set_property_string(context, "secondary-sub-visibility", "no")
         subtitleWarmStandbyConfiguredForCurrentFile = true
         log("SUBTITLE WARM STANDBY READY: primary=\(primaryID.map(String.init) ?? "none"), secondary=\(standby.id), codec=\(standby.codec), language=\(standby.language), visible=false")
