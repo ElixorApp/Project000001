@@ -636,6 +636,58 @@ final class MPVVideoController: ObservableObject {
         }
     }
 
+    /// Experimental, opt-in test: extract a short PGS SUP sidecar from the
+    /// currently selected embedded track, then ask MPV to load it as an
+    /// external subtitle. The normal embedded selection path remains untouched.
+    func runPGSSidecarPlaybackTest() {
+        guard let url = activeStreamURL, let mpv,
+              !pgsExtractionInProgress else {
+            log("PGS SIDECAR TEST: skipped; no active source or extraction already running.")
+            return
+        }
+        guard let selected = tracks.first(where: {
+            $0.type == "sub" && $0.id == (getString(mpv, "sid").flatMap(Int.init)
+                ?? getString(mpv, "secondary-sid").flatMap(Int.init))
+        }), selected.codec.lowercased().contains("pgs"),
+           let ffIndex = selected.ffIndex else {
+            log("PGS SIDECAR TEST: select an embedded PGS subtitle first; FFmpeg stream index is unavailable.")
+            return
+        }
+
+        pgsExtractionInProgress = true
+        isSubtitleProbeRunning = true
+        subtitleProbeReport = "Extracting PGS sidecar…"
+        let position = getDouble(mpv, "time-pos")
+        log("PGS SIDECAR TEST BEGIN: sid=\(selected.id), ff_index=\(ffIndex), position=\(String(format: "%.3f", position)); embedded selection is not being changed.")
+
+        ElixorPGSSidecarExtractor.extract(
+            url: url, streamIndex: ffIndex, position: position
+        ) { [weak self] sidecar, report in
+            guard let self else {
+                if let sidecar { try? FileManager.default.removeItem(at: sidecar) }
+                return
+            }
+            self.pgsExtractionInProgress = false
+            self.isSubtitleProbeRunning = false
+            self.subtitleProbeReport = report
+            self.log(report)
+
+            guard let sidecar else {
+                self.log("PGS SIDECAR TEST STOPPED: extraction did not produce a validated complete window.")
+                return
+            }
+
+            // Keep the file for this playback session. A subsequent test can
+            // replace it; stop() cleans up all retained sidecars.
+            if let old = self.externalPGSByTrackID.removeValue(forKey: selected.id) {
+                try? FileManager.default.removeItem(at: old)
+            }
+            self.externalPGSByTrackID[selected.id] = sidecar
+            let result = self.command(["sub-add", sidecar.path, "select", "Elixor PGS sidecar", selected.language])
+            self.log("PGS SIDECAR MPV LOAD: result=\(self.errorDescription(result)); path=\(sidecar.lastPathComponent). Video demuxer/cache telemetry will determine whether this avoids the embedded-track flush.")
+        }
+    }
+
     func pause() {
         guard let mpv else { return }
         var value: Int32 = 1
@@ -1111,6 +1163,10 @@ final class MPVVideoController: ObservableObject {
         guard mpv != nil else { return }
         subtitleRangeProbe?.cancel()
         subtitleRangeProbe = nil
+        for (_, sidecar) in externalPGSByTrackID {
+            try? FileManager.default.removeItem(at: sidecar)
+        }
+        externalPGSByTrackID.removeAll()
         isStopping = true
         if let context = mpv {
             mpv_set_wakeup_callback(context, nil, nil)
@@ -1318,6 +1374,13 @@ struct MPVVideoTestView: View {
                     systemImage: "waveform.path"
                 )
                 .font(.caption)
+            }
+            .disabled(controller.isSubtitleProbeRunning)
+            Button {
+                controller.runPGSSidecarPlaybackTest()
+            } label: {
+                Label("Test extracted PGS sidecar", systemImage: "captions.bubble")
+                    .font(.caption)
             }
             .disabled(controller.isSubtitleProbeRunning)
             if !controller.logLines.isEmpty {
