@@ -66,25 +66,30 @@ jobs:
           from pathlib import Path
 
           manifest = Path("Vendor/MPVKit/Package.swift")
-          source = manifest.read_text()
+          lines = manifest.read_text().splitlines(keepends=True)
 
-          product = '''        .library(
+          product_index = next((i for i, line in enumerate(lines) if line == "    products: [\\n"), None)
+          targets_index = next((i for i, line in enumerate(lines) if line == "    targets: [\\n"), None)
+          if product_index is None or targets_index is None:
+              raise SystemExit("Could not locate top-level SwiftPM products/targets arrays.")
+
+          product_end = next((i for i in range(product_index + 1, targets_index) if lines[i].strip() == "],"), targets_index)
+          product_section = "".join(lines[product_index:product_end])
+          if 'name: "ElixorSubtitleProbe"' not in product_section:
+              product = '''        .library(
                       name: "ElixorSubtitleProbe",
                       targets: ["ElixorSubtitleProbe"]
                   ),
           '''
-          products_start = source.find("\\n    products: [")
-          if products_start < 0:
-              raise SystemExit("Could not locate top-level products array.")
-          products_end = source.find("\\n    targets: [", products_start)
-          if products_end < 0:
-              raise SystemExit("Could not locate top-level targets array.")
-          products_section = source[products_start:products_end]
-          if 'name: "ElixorSubtitleProbe"' not in products_section:
-              insertion = products_start + len("\\n    products: [")
-              source = source[:insertion] + "\\n" + product + source[insertion:]
+              lines[product_index + 1:product_index + 1] = product.splitlines(keepends=True)
+              targets_index = next(i for i, line in enumerate(lines) if line == "    targets: [\\n")
 
-          target = '''        .target(
+          targets_end = next((i for i in range(targets_index + 1, len(lines)) if lines[i].strip() == "],"), None)
+          if targets_end is None:
+              raise SystemExit("Could not locate end of top-level SwiftPM targets array.")
+          target_section = "".join(lines[targets_index:targets_end])
+          if 'name: "ElixorSubtitleProbe"' not in target_section:
+              target = '''        .target(
                       name: "ElixorSubtitleProbe",
                       dependencies: ["_FFmpeg"],
                       path: "Sources/ElixorSubtitleProbe",
@@ -94,17 +99,9 @@ jobs:
                       ]
                   ),
           '''
-          targets_start = source.find("\\n    targets: [")
-          if targets_start < 0:
-              raise SystemExit("Could not locate top-level targets array.")
-          targets_end = source.find("\\n    ]", targets_start)
-          if targets_end < 0:
-              raise SystemExit("Could not locate end of top-level targets array.")
-          targets_section = source[targets_start:targets_end]
-          if 'name: "ElixorSubtitleProbe"' not in targets_section:
-              insertion = targets_start + len("\\n    targets: [")
-              source = source[:insertion] + "\\n" + target + source[insertion:]
+              lines[targets_index + 1:targets_index + 1] = target.splitlines(keepends=True)
 
+          source = "".join(lines)
           manifest.write_text(source)
           if source.count('name: "ElixorSubtitleProbe"') != 2:
               raise SystemExit("Probe package product/target patch did not validate.")
