@@ -108,6 +108,8 @@ final class MPVVideoController: ObservableObject {
     private var lastObservedSubtitleTrackID: Int?
     private var pendingAudioSwitch: (trackID: Int, startedAt: CFTimeInterval, reason: String)?
     private var pendingSubtitleSwitch: (trackID: Int?, startedAt: CFTimeInterval, reason: String)?
+    private var subtitleTelemetryUntil: CFTimeInterval = 0
+    private var lastSubtitleTelemetryAt: CFTimeInterval = 0
     private var manualSubtitleOverrideForCurrentFile = false
     private var videoFitMode = false
 
@@ -256,6 +258,12 @@ final class MPVVideoController: ObservableObject {
             ("time-pos", MPV_FORMAT_DOUBLE),
             ("duration", MPV_FORMAT_DOUBLE),
             ("pause", MPV_FORMAT_FLAG),
+            ("paused-for-cache", MPV_FORMAT_FLAG),
+            ("cache-buffering-state", MPV_FORMAT_DOUBLE),
+            ("seeking", MPV_FORMAT_FLAG),
+            ("decoder-frame-drop-count", MPV_FORMAT_INT64),
+            ("frame-drop-count", MPV_FORMAT_INT64),
+            ("vo-delayed-frame-count", MPV_FORMAT_INT64),
             // With keep-open=yes, MPV holds the final frame instead of
             // unloading the file, so END_FILE may not be emitted. Observe
             // eof-reached to detect the completed playback state directly.
@@ -429,6 +437,7 @@ final class MPVVideoController: ObservableObject {
         let length = getDouble(context, "duration")
         let isPaused = getFlag(context, "pause")
         let eofReached = getFlag(context, "eof-reached")
+        logSubtitlePlaybackTelemetryIfNeeded(context, position: time, paused: isPaused)
         let count = max(0, min(getInt(context, "track-list/count"), 100))
         var found: [MPVVideoTrack] = []
         if count > 0 {
@@ -772,7 +781,10 @@ final class MPVVideoController: ObservableObject {
             log("MANUAL SUBTITLE OVERRIDE: sid=\(value); automatic preference selection locked until next file or preference change.")
         }
         pendingSubtitleSwitch = (trackID: id, startedAt: started, reason: source)
+        subtitleTelemetryUntil = started + 3.5
+        lastSubtitleTelemetryAt = 0
         log("SUBTITLE SELECT BEGIN: sid=\(value), source=\(source)")
+        log("SUBTITLE PLAYBACK TELEMETRY WINDOW: 3500ms; sampling cache, seek, A/V clock, and frame-drop state.")
         // Keep MPV's global subtitle visibility in sync with the explicit track choice.
         let visibility = mpv_set_property_string(mpv, "sub-visibility", id == nil ? "no" : "yes")
         if visibility < 0 {
@@ -788,6 +800,38 @@ final class MPVVideoController: ObservableObject {
             log("SUBTITLE SELECT RETURNED after \(String(format: "%.1f", elapsed)) ms; waiting for MPV track/render events.")
             logSubtitleRenderSnapshot("SELECT_RETURN")
         }
+    }
+
+
+    // Sample the playback pipeline briefly after a subtitle change. Track selection
+    // confirmation is not the same as the first video frame being presented again.
+    // These read-only samples distinguish cache stalls, seeks, decoder drops, and VO delays.
+    private func logSubtitlePlaybackTelemetryIfNeeded(
+        _ context: OpaquePointer,
+        position: Double,
+        paused: Bool
+    ) {
+        let now = CACurrentMediaTime()
+        guard now <= subtitleTelemetryUntil, now - lastSubtitleTelemetryAt >= 0.20 else { return }
+        lastSubtitleTelemetryAt = now
+
+        let elapsedMS = max(0, (now - (subtitleTelemetryUntil - 3.5)) * 1000)
+        let audioPTS = getDouble(context, "audio-pts")
+        let avSync = getDouble(context, "avsync")
+        let cachePercent = getDouble(context, "cache-buffering-state")
+        let pausedForCache = getFlag(context, "paused-for-cache")
+        let seeking = getFlag(context, "seeking")
+        let decoderDrops = getInt(context, "decoder-frame-drop-count")
+        let outputDrops = getInt(context, "frame-drop-count")
+        let delayedFrames = getInt(context, "vo-delayed-frame-count")
+
+        log(
+            "SUBTITLE PLAYBACK TELEMETRY: elapsed_ms=\(String(format: "%.0f", elapsedMS)), " +
+            "time_pos=\(String(format: "%.3f", position)), audio_pts=\(String(format: "%.3f", audioPTS)), " +
+            "pause=\(paused), paused_for_cache=\(pausedForCache), cache_pct=\(String(format: "%.1f", cachePercent)), " +
+            "seeking=\(seeking), avsync=\(String(format: "%.3f", avSync)), " +
+            "decoder_drops=\(decoderDrops), vo_drops=\(outputDrops), vo_delayed=\(delayedFrames)"
+        )
     }
 
     private func logSubtitleRenderSnapshot(_ context: String) {
