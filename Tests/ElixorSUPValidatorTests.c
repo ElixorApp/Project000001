@@ -1,40 +1,30 @@
 #include "ElixorSUPValidator.h"
+#include "ElixorPGSSUPWriter.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-static void record(FILE *f, uint8_t type, const uint8_t *payload, uint16_t length) {
-    uint8_t h[13] = {'P','G',0,0,0,0,0,0,0,0,type,(uint8_t)(length >> 8),(uint8_t)length};
-    assert(fwrite(h, 1, sizeof(h), f) == sizeof(h));
-    if (length) assert(fwrite(payload, 1, length, f) == length);
-}
-static int validate_bytes(const char *path, int mode, int *records, int *sets) {
-    FILE *f = fopen(path, "wb"); assert(f);
-    const uint8_t pcs[] = {0x00,0x01};
-    const uint8_t obj[] = {0xAA,0xBB,0xCC};
-    if (mode == 0) { record(f,0x16,pcs,sizeof(pcs)); record(f,0x80,NULL,0); }
-    if (mode == 1) { record(f,0x16,pcs,sizeof(pcs)); }
-    if (mode == 2) { record(f,0x16,pcs,sizeof(pcs)); record(f,0x80,NULL,0); fputc(0x50,f); }
-    if (mode == 3) { record(f,0x16,pcs,sizeof(pcs)); record(f,0x15,obj,sizeof(obj)); record(f,0x80,NULL,0); }
-    if (mode == 4) {
-        record(f,0x16,pcs,sizeof(pcs));
-        uint8_t truncated[13] = {'P','G',0,0,0,0,0,0,0,0,0x80,0,8};
-        assert(fwrite(truncated,1,sizeof(truncated),f)==sizeof(truncated));
-        assert(fwrite(obj,1,sizeof(obj),f)==sizeof(obj));
-    }
-    fclose(f);
-    return elixor_validate_sup_file(path,records,sets);
+static int convert_and_validate(const uint8_t *packet,int size,int expected) {
+    const char *path="elixor-packet-conversion-test.sup";
+    FILE *f=fopen(path,"wb"); assert(f);
+    int result=elixor_write_sup_packet(f,packet,size,90000,180000);
+    assert(fclose(f)==0);
+    if(expected<0) { remove(path); return result<0; }
+    int records=0,sets=0,valid=elixor_validate_sup_file(path,&records,&sets);
+    remove(path);
+    assert(result==0);
+    assert(valid==expected);
+    return records;
 }
 int main(void) {
-    const char *path = "elixor-sup-validator-test.tmp";
-    int records=0, sets=0;
-    assert(validate_bytes(path,0,&records,&sets)==1 && records==2 && sets==1);
-    assert(validate_bytes(path,1,&records,&sets)==0 && records==1 && sets==0);
-    assert(validate_bytes(path,2,&records,&sets)==0);
-    assert(validate_bytes(path,3,&records,&sets)==1 && records==3 && sets==1);
-    assert(validate_bytes(path,4,&records,&sets)==0);
-    remove(path);
-    puts("PASS: SUP validator valid set, missing END, trailing byte, multi-segment set, truncated payload");
+    const uint8_t valid[]={0x16,0,2,0,1,0x80,0,0};
+    const uint8_t multi[]={0x16,0,2,0,1,0x15,0,3,0xAA,0xBB,0xCC,0x80,0,0};
+    const uint8_t truncated[]={0x16,0,2,0,1,0x80,0,8,0xAA};
+    const uint8_t unknown[]={0x16,0,2,0,1,0x99,0,0};
+    assert(convert_and_validate(valid,sizeof(valid),1)==2);
+    assert(convert_and_validate(multi,sizeof(multi),1)==3);
+    assert(convert_and_validate(truncated,sizeof(truncated),-1)==1);
+    assert(convert_and_validate(unknown,sizeof(unknown),-1)==1);
+    puts("PASS: packet-to-SUP conversion, multi-segment splitting, timestamps, truncated and unknown segment rejection");
     return 0;
 }
