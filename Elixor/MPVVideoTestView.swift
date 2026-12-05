@@ -169,6 +169,12 @@ final class MPVVideoController: ObservableObject {
             ("ao", "audiounit"),
             ("audio-channels", "auto"),
             ("hwdec", "auto-safe"),
+            // Network subtitle-switch experiment: preserve a seekable demuxer backbuffer.
+            ("cache", "yes"),
+            ("demuxer-max-bytes", "100663296"),
+            ("demuxer-max-back-bytes", "33554432"),
+            ("demuxer-readahead-secs", "30"),
+            ("demuxer-seekable-cache", "yes"),
             ("force-window", "yes"),
             ("keep-open", "yes"),
             ("idle", "yes"),
@@ -217,6 +223,8 @@ final class MPVVideoController: ObservableObject {
 
         status = "MPV initialized. Loading video..."
         log("MPV initialized with gpu-next / Vulkan / MoltenVK.")
+        log("MPV CACHE CONFIG ACCEPTED: cache=yes; demuxer-max-bytes=100663296 (96 MiB); demuxer-max-back-bytes=33554432 (32 MiB); demuxer-readahead-secs=30; demuxer-seekable-cache=yes.");
+        log("MPV CACHE NOTE: options were accepted before initialization; cache percentage and duration are measured during playback.");
         log("Metal drawable size: \(Int(layer.drawableSize.width)) × \(Int(layer.drawableSize.height)).")
 
         applySubtitleSettings(SubtitlePreferences.shared.style)
