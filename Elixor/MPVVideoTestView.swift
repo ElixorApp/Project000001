@@ -446,17 +446,22 @@ final class MPVVideoController: ObservableObject {
                     if let prefix = message.prefix, let level = message.level, let text = message.text {
                         let prefixText = String(cString: prefix)
                         let levelText = String(cString: level).lowercased()
-                        let isVerbose = levelText == "v" || levelText == "verbose"
-                        if isVerbose {
-                            let normalizedPrefix = prefixText.lowercased()
-                            // Keep only demux/stream diagnostics during the short
-                            // subtitle-switch trace window; discard unrelated verbosity.
-                            guard normalizedPrefix.contains("demux") ||
-                                  normalizedPrefix.contains("lavf") ||
-                                  normalizedPrefix.contains("stream") else { continue }
+                        let normalizedPrefix = prefixText.lowercased()
+                        let traceActive = CACurrentMediaTime() <= subtitleTelemetryUntil
+                        let isDemuxRelated = normalizedPrefix.contains("demux") ||
+                            normalizedPrefix.contains("lavf") ||
+                            normalizedPrefix.contains("stream") ||
+                            normalizedPrefix.contains("cplayer")
+                        // Capture relevant MPV modules at every log level during
+                        // the controlled trace. The previous filter could omit
+                        // debug-level demux messages.
+                        if traceActive && isDemuxRelated {
+                            let line = "MPV TRACE [\(prefixText)] [\(levelText)]: \(String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))"
+                            log(line)
+                        } else if !traceActive && levelText != "v" && levelText != "verbose" {
+                            let line = "MPV [\(prefixText)] \(String(cString: level)): \(String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))"
+                            log(line)
                         }
-                        let line = "MPV [\(prefixText)] \(String(cString: level)): \(String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))"
-                        log(line)
                     }
                 }
             case MPV_EVENT_END_FILE:
@@ -962,8 +967,8 @@ final class MPVVideoController: ObservableObject {
         lastSubtitleTelemetryAt = 0
         subtitleVerboseLogGeneration += 1
         let verboseGeneration = subtitleVerboseLogGeneration
-        let verboseResult = mpv_request_log_messages(mpv, "v")
-        log("MPV DEMUX TRACE: enabled verbose MPV logging for 8 seconds; result=\(verboseResult).")
+        let verboseResult = mpv_request_log_messages(mpv, "debug")
+        log("MPV DEMUX TRACE: enabled debug MPV logging for 8 seconds; result=\(verboseResult).")
         DispatchQueue.main.asyncAfter(deadline: .now() + 8.5) { [weak self] in
             guard let self,
                   self.subtitleVerboseLogGeneration == verboseGeneration,
