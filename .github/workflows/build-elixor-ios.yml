@@ -119,8 +119,10 @@ jobs:
           include_dir.mkdir(parents=True, exist_ok=True)
           shutil.copy2("Elixor/FFmpegProbe/ElixorSubtitleProbe.c", target_dir / "ElixorSubtitleProbe.c")
           shutil.copy2("Elixor/FFmpegProbe/ElixorSUPValidator.c", target_dir / "ElixorSUPValidator.c")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorPGSSUPWriter.c", target_dir / "ElixorPGSSUPWriter.c")
           shutil.copy2("Elixor/FFmpegProbe/ElixorSubtitleProbe.h", include_dir / "ElixorSubtitleProbe.h")
           shutil.copy2("Elixor/FFmpegProbe/ElixorSUPValidator.h", include_dir / "ElixorSUPValidator.h")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorPGSSUPWriter.h", include_dir / "ElixorPGSSUPWriter.h")
 
           candidates = list(artifact_root.rglob("include/libavformat/avformat.h"))
           if len(candidates) != 1:
@@ -188,6 +190,7 @@ jobs:
           clang -std=c11 -Wall -Wextra -Werror \
             -I Elixor/FFmpegProbe \
             Elixor/FFmpegProbe/ElixorSUPValidator.c \
+            Elixor/FFmpegProbe/ElixorPGSSUPWriter.c \
             Tests/ElixorSUPValidatorTests.c \
             -o /tmp/elixor-sup-validator-tests
           /tmp/elixor-sup-validator-tests
