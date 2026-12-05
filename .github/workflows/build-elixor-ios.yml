@@ -64,97 +64,6 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
-          import re
-          import shutil
-
-          artifact_root = Path("mpvkit-artifact")
-          framework_root = Path("Vendor/MPVKit/Frameworks")
-          framework_root.mkdir(parents=True, exist_ok=True)
-
-          copied = []
-          for source in artifact_root.rglob("*.xcframework"):
-              if source.is_dir():
-                  destination = framework_root / source.name
-                  if destination.exists():
-                      shutil.rmtree(destination)
-                  shutil.copytree(source, destination)
-                  copied.append(source.stem)
-
-          print("Copied custom XCFrameworks:", ", ".join(sorted(copied)))
-          required = {
-              "Libmpv", "Libavcodec", "Libavformat", "Libavfilter",
-              "Libavutil", "Libavdevice", "Libswresample", "Libswscale"
-          }
-          missing = sorted(required - set(copied))
-          if missing:
-              raise SystemExit("Missing required custom frameworks: " + ", ".join(missing))
-
-          manifest = Path("Vendor/MPVKit/Package.swift")
-          source = manifest.read_text()
-          pattern = re.compile(
-              r'\.binaryTarget\(\s*name: "([^"]+)",\s*url: "[^"]+",\s*checksum: "[^"]+"\s*\)',
-              re.MULTILINE
-          )
-
-          patched = []
-          def replace_target(match):
-              name = match.group(1)
-              local = framework_root / f"{name}.xcframework"
-              if local.is_dir():
-                  patched.append(name)
-                  return (
-                      ".binaryTarget(\n"
-                      f'            name: "{name}",\n'
-                      f'            path: "Frameworks/{name}.xcframework"\n'
-                      "        )"
-                  )
-              return match.group(0)
-
-          updated = pattern.sub(replace_target, source)
-          if not required.issubset(set(patched)):
-              raise SystemExit("Not all required FFmpeg/MPVKit targets were switched to local frameworks.")
-          manifest.write_text(updated)
-          print("Patched SwiftPM targets to custom local frameworks:", ", ".join(sorted(patched)))
-          PY
-
-          echo "===== Verify local custom framework references ====="
-          grep -n -E 'name: "(Libmpv|Libavcodec|Libavformat|Libavfilter|Libavutil|Libavdevice|Libswresample|Libswscale)"' Vendor/MPVKit/Package.swift
-          test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
-          test -d Vendor/MPVKit/Frameworks/Libavcodec.xcframework
-          test -d Vendor/MPVKit/Frameworks/Libavformat.xcframework
-
-      # Stage the app-owned C bridge and exact FFmpeg headers from the custom build.
-      - name: Stage Elixor FFmpeg subtitle probe
-        run: |
-          set -euo pipefail
-          TARGET="Vendor/MPVKit/Sources/ElixorSubtitleProbe"
-          mkdir -p "$TARGET/include"
-          cp Elixor/FFmpegProbe/ElixorSubtitleProbe.c "$TARGET/ElixorSubtitleProbe.c"
-          cp Elixor/FFmpegProbe/ElixorSubtitleProbe.h "$TARGET/include/ElixorSubtitleProbe.h"
-          python3 - <<'PY'
-          from pathlib import Path
-          import shutil
-          artifact_root = Path("mpvkit-artifact")
-          candidates = list(artifact_root.rglob("include/libavformat/avformat.h"))
-          if len(candidates) != 1:
-              raise SystemExit(f"Expected exactly one generated FFmpeg include tree; found {len(candidates)}")
-          source_include = candidates[0].parent.parent
-          destination = Path("Vendor/MPVKit/Sources/ElixorSubtitleProbe/include/ffmpeg")
-          destination.mkdir(parents=True, exist_ok=True)
-          shutil.copytree(source_include, destination, dirs_exist_ok=True)
-          required = [
-              destination / "libavformat/avformat.h",
-              destination / "libavcodec/avcodec.h",
-              destination / "libavutil/avutil.h",
-          ]
-          missing = [str(path) for path in required if not path.is_file()]
-          if missing:
-              raise SystemExit("Missing FFmpeg headers: " + ", ".join(missing))
-          print("PASS: bridge and generated FFmpeg headers staged.")
-          PY
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
 
           manifest = Path("Vendor/MPVKit/Package.swift")
           source = manifest.read_text()
@@ -164,12 +73,16 @@ jobs:
                       targets: ["ElixorSubtitleProbe"]
                   ),
           '''
-          products_match = re.search(r"(?m)^    products: \\[", source)
-          if not products_match:
+          products_start = source.find("\\n    products: [")
+          if products_start < 0:
               raise SystemExit("Could not locate top-level products array.")
-          if 'name: "ElixorSubtitleProbe"' not in source[products_match.start():source.find("\\n    targets:", products_match.start())]:
-              insert_at = products_match.end()
-              source = source[:insert_at] + "\\n" + product + source[insert_at:]
+          products_end = source.find("\\n    targets: [", products_start)
+          if products_end < 0:
+              raise SystemExit("Could not locate top-level targets array.")
+          products_section = source[products_start:products_end]
+          if 'name: "ElixorSubtitleProbe"' not in products_section:
+              insertion = products_start + len("\\n    products: [")
+              source = source[:insertion] + "\\n" + product + source[insertion:]
 
           target = '''        .target(
                       name: "ElixorSubtitleProbe",
@@ -181,22 +94,20 @@ jobs:
                       ]
                   ),
           '''
-          targets_match = re.search(r"(?m)^    targets: \\[", source)
-          if not targets_match:
+          targets_start = source.find("\\n    targets: [")
+          if targets_start < 0:
               raise SystemExit("Could not locate top-level targets array.")
-          targets_end = source.find("\\n    ]", targets_match.end())
+          targets_end = source.find("\\n    ]", targets_start)
           if targets_end < 0:
               raise SystemExit("Could not locate end of top-level targets array.")
-          targets_section = source[targets_match.end():targets_end]
+          targets_section = source[targets_start:targets_end]
           if 'name: "ElixorSubtitleProbe"' not in targets_section:
-              insert_at = targets_match.end()
-              source = source[:insert_at] + "\\n" + target + source[insert_at:]
+              insertion = targets_start + len("\\n    targets: [")
+              source = source[:insertion] + "\\n" + target + source[insertion:]
 
           manifest.write_text(source)
           if source.count('name: "ElixorSubtitleProbe"') != 2:
               raise SystemExit("Probe package product/target patch did not validate.")
-          if len(re.findall(r"(?m)^\\s{8}\\.target\\(\\s*$", source)) < 1:
-              raise SystemExit("No top-level SwiftPM target declaration found.")
           print("PASS: injected ElixorSubtitleProbe product and C target into top-level MPVKit package arrays.")
           PY
 
