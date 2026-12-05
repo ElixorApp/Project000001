@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - elixor-2.0-foundation
+      - experiment/direct-embedded-subtitle-switch
     paths-ignore:
       - ".github/workflows/build-mpvkit.yml"
   workflow_run:
