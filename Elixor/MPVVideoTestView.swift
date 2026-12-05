@@ -174,10 +174,8 @@ final class MPVVideoController: ObservableObject {
             ("idle", "yes"),
             ("osd-level", "0"),
             ("sub-auto", "fuzzy"),
-            // Keep a second embedded subtitle stream selected but invisible. This
-            // lets MPV switch between the active and standby tracks without
-            // flushing and refetching the newly selected track's packets.
-            ("secondary-sub-visibility", "no"),
+            // Subtitle switching experiment: use MPV's single primary embedded
+            // subtitle slot. Do not preselect a hidden secondary track.
             ("alang", AudioPreferences.shared.preferences.mpvLanguageList),
             ("embeddedfonts", "yes")
         ]
@@ -556,8 +554,12 @@ final class MPVVideoController: ObservableObject {
         } else if !subtitlePrefs.enabled && subtitle != nil && !manualSubtitleOverrideForCurrentFile {
             selectSubtitle(nil, source: "automatic-preferences")
         }
-        if !subtitleWarmStandbyConfiguredForCurrentFile && !subtitleCandidates.isEmpty {
-            configureSubtitleWarmStandby(subtitleCandidates, context: context)
+        // Direct embedded-track mode: intentionally do not configure a hidden
+        // secondary subtitle track. This isolates normal sid switching from the
+        // dual-slot warm-standby path.
+        if !subtitleWarmStandbyConfiguredForCurrentFile {
+            subtitleWarmStandbyConfiguredForCurrentFile = true
+            log("SUBTITLE MODE: direct embedded sid selection; dual-slot warm standby disabled for this test.")
         }
         let audioCandidates = found.filter { $0.type == "audio" }
         let preferences = AudioPreferences.shared.preferences
@@ -911,12 +913,8 @@ final class MPVVideoController: ObservableObject {
         guard let mpv else { return }
         let value = id.map(String.init) ?? "no"
         let currentPrimaryID = getString(mpv, "sid").flatMap(Int.init)
-        let currentSecondaryID = getString(mpv, "secondary-sid").flatMap(Int.init)
         let primaryVisible = getFlag(mpv, "sub-visibility")
-        let secondaryVisible = getFlag(mpv, "secondary-sub-visibility")
-        let currentActiveID = primaryVisible
-            ? currentPrimaryID
-            : (secondaryVisible ? currentSecondaryID : nil)
+        let currentActiveID = primaryVisible ? currentPrimaryID : nil
         let started = CACurrentMediaTime()
         let requestedTrack = id.flatMap { requestedID in
             tracks.first(where: { $0.type == "sub" && $0.id == requestedID })
@@ -940,43 +938,25 @@ final class MPVVideoController: ObservableObject {
         pendingSubtitleWarmSwitch = nil
         subtitleTelemetryUntil = started + 8.0
         lastSubtitleTelemetryAt = 0
-        log("SUBTITLE SELECT BEGIN: sid=\(value), language=\(requestedTrack?.language ?? "unknown"), title=\(requestedTrack?.title ?? "unknown"), codec=\(requestedTrack?.codec ?? "unknown"), source=\(source), primary_slot=\(currentPrimaryID.map(String.init) ?? "none"), secondary_slot=\(currentSecondaryID.map(String.init) ?? "none"), visible_slot=\(primaryVisible ? "primary" : (secondaryVisible ? "secondary" : "off"))")
+        log("SUBTITLE SELECT BEGIN: sid=\(value), language=\(requestedTrack?.language ?? "unknown"), title=\(requestedTrack?.title ?? "unknown"), codec=\(requestedTrack?.codec ?? "unknown"), source=\(source), current_sid=\(currentPrimaryID.map(String.init) ?? "none"), mode=direct-primary-slot")
         log("SUBTITLE PLAYBACK TELEMETRY WINDOW: 8000ms; sampling cache, seek, A/V clock, and frame-drop state.")
 
         var result: CInt = 0
         if let id {
-            if id == currentPrimaryID {
-                _ = mpv_set_property_string(mpv, "secondary-sub-visibility", "no")
-                result = mpv_set_property_string(mpv, "sub-visibility", "yes")
-                log("SUBTITLE WARM SWITCH: visible primary sid=\(id)")
-            } else if id == currentSecondaryID {
-                _ = mpv_set_property_string(mpv, "sub-visibility", "no")
-                result = mpv_set_property_string(mpv, "secondary-sub-visibility", "yes")
-                log("SUBTITLE WARM SWITCH: visible secondary sid=\(id)")
-            } else {
-                // Load into the hidden slot first. The currently visible track
-                // remains visible until MPV confirms slot assignment and cache stability.
-                let targetSlot: String
-                if primaryVisible { targetSlot = "secondary" }
-                else if secondaryVisible { targetSlot = "primary" }
-                else if currentPrimaryID != nil { targetSlot = "secondary" }
-                else { targetSlot = "primary" }
-
-                let property = targetSlot == "secondary" ? "secondary-sid" : "sid"
-                result = mpv_set_property_string(mpv, property, String(id))
-                if result >= 0 {
-                    pendingSubtitleWarmSwitch = PendingSubtitleWarmSwitch(
-                        trackID: id, slot: targetSlot,
-                        requestedAt: started, stableCacheSamples: 0
-                    )
-                    log("SUBTITLE WARM STANDBY STAGED: sid=\(id), language=\(requestedTrack?.language ?? "unknown"), slot=\(targetSlot), old_visible_slot=\(primaryVisible ? "primary" : (secondaryVisible ? "secondary" : "off")); visibility unchanged until MPV/cache readiness.")
-                }
+            // Use MPV's normal embedded subtitle selector. No hidden standby
+            // slot, cache-readiness gate, or delayed visibility commit.
+            result = mpv_set_property_string(mpv, "sid", String(id))
+            if result >= 0 {
+                _ = mpv_set_property_string(mpv, "sub-visibility", "yes")
+                log("SUBTITLE DIRECT SWITCH: sid=\(id); primary embedded slot selected.")
             }
         } else {
             pendingSubtitleWarmSwitch = nil
-            _ = mpv_set_property_string(mpv, "sub-visibility", "no")
-            result = mpv_set_property_string(mpv, "secondary-sub-visibility", "no")
-            log("SUBTITLE VISIBILITY REQUESTED: off; both warm tracks retained.")
+            result = mpv_set_property_string(mpv, "sid", "no")
+            if result >= 0 {
+                _ = mpv_set_property_string(mpv, "sub-visibility", "no")
+                log("SUBTITLE DIRECT SWITCH: subtitles disabled; primary sid=no.")
+            }
         }
 
         let elapsed = (CACurrentMediaTime() - started) * 1000
