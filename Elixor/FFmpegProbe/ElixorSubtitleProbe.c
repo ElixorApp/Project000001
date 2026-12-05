@@ -246,36 +246,8 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
 }
 
 
-/* Write a bounded time window of one Matroska PGS stream as Blu-ray SUP.
-   Each raw Matroska PGS segment becomes its own 13-byte SUP record header:
-   "PG", PTS(90kHz), DTS(90kHz), segment type, payload length. */
-static int write_be32(FILE *f, uint32_t value) {
-    uint8_t b[4] = { (uint8_t)(value >> 24), (uint8_t)(value >> 16),
-                     (uint8_t)(value >> 8), (uint8_t)value };
-    return fwrite(b, 1, 4, f) == 4;
-}
-
-static int write_sup_packet(FILE *out, const AVPacket *packet, AVRational time_base) {
-    int offset = 0;
-    int64_t pts = packet->pts == AV_NOPTS_VALUE ? 0 :
-        av_rescale_q(packet->pts, time_base, (AVRational){1, 90000});
-    int64_t dts = packet->dts == AV_NOPTS_VALUE ? pts :
-        av_rescale_q(packet->dts, time_base, (AVRational){1, 90000});
-    while (offset < packet->size) {
-        if (packet->size - offset < 3) return AVERROR_INVALIDDATA;
-        const uint8_t *p = packet->data + offset;
-        int length = ((int)p[1] << 8) | p[2];
-        if (!known_pgs_segment_type(p[0]) || length > packet->size - offset - 3)
-            return AVERROR_INVALIDDATA;
-        if (fwrite("PG", 1, 2, out) != 2 ||
-            !write_be32(out, (uint32_t)pts) ||
-            !write_be32(out, (uint32_t)dts) ||
-            fwrite(p, 1, 3 + length, out) != (size_t)(3 + length))
-            return AVERROR(EIO);
-        offset += 3 + length;
-    }
-    return 0;
-}
+/* Packet conversion is shared with the offline regression suite. */
+#include "ElixorPGSSUPWriter.h"
 
 /* Extract only a requested subtitle stream and short playback window.
    Returns a text report; caller owns and removes the output file. */
@@ -384,7 +356,9 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                                         continue;
                                     }
                                     if (packet->size > 0) {
-                                        int wr = write_sup_packet(out, packet, subtitle->time_base);
+                                        int64_t pts90k = packet->pts == AV_NOPTS_VALUE ? 0 : av_rescale_q(packet->pts, subtitle->time_base, (AVRational){1, 90000});
+                                        int64_t dts90k = packet->dts == AV_NOPTS_VALUE ? pts90k : av_rescale_q(packet->dts, subtitle->time_base, (AVRational){1, 90000});
+                                        int wr = elixor_write_sup_packet(out, packet->data, packet->size, (uint32_t)pts90k, (uint32_t)dts90k);
                                         if (wr < 0) {
                                             snprintf(reason, sizeof(reason), "invalid_pgs_or_write_error");
                                             av_packet_unref(packet);
