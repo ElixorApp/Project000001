@@ -121,6 +121,7 @@ final class MPVVideoController: ObservableObject {
     private var pendingSubtitleWarmSwitch: PendingSubtitleWarmSwitch?
     private var subtitleTelemetryUntil: CFTimeInterval = 0
     private var lastSubtitleTelemetryAt: CFTimeInterval = 0
+    private var subtitleVerboseLogGeneration = 0
     private var manualSubtitleOverrideForCurrentFile = false
     private var subtitleWarmStandbyConfiguredForCurrentFile = false
     private var subtitleRangeProbe: SubtitleRangeProbe?
@@ -258,6 +259,8 @@ final class MPVVideoController: ObservableObject {
 
     private func logBuildCapabilities(_ context: OpaquePointer) {
         log("========== MPV BUILD CAPABILITIES ==========")
+
+        log("MPV RUNTIME VERSION: \(getOSDString(context, "mpv-version") ?? "unavailable")")
 
         if let protocols = getOSDString(context, "protocol-list") {
             let httpsAvailable = protocols.lowercased().contains("https")
@@ -441,7 +444,18 @@ final class MPVVideoController: ObservableObject {
                 if let data = event.pointee.data {
                     let message = UnsafePointer<mpv_event_log_message>(OpaquePointer(data)).pointee
                     if let prefix = message.prefix, let level = message.level, let text = message.text {
-                        let line = "MPV [\(String(cString: prefix))] \(String(cString: level)): \(String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))"
+                        let prefixText = String(cString: prefix)
+                        let levelText = String(cString: level).lowercased()
+                        let isVerbose = levelText == "v" || levelText == "verbose"
+                        if isVerbose {
+                            let normalizedPrefix = prefixText.lowercased()
+                            // Keep only demux/stream diagnostics during the short
+                            // subtitle-switch trace window; discard unrelated verbosity.
+                            guard normalizedPrefix.contains("demux") ||
+                                  normalizedPrefix.contains("lavf") ||
+                                  normalizedPrefix.contains("stream") else { continue }
+                        }
+                        let line = "MPV [\(prefixText)] \(String(cString: level)): \(String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))"
                         log(line)
                     }
                 }
@@ -946,7 +960,18 @@ final class MPVVideoController: ObservableObject {
         pendingSubtitleWarmSwitch = nil
         subtitleTelemetryUntil = started + 8.0
         lastSubtitleTelemetryAt = 0
-        log("SUBTITLE SELECT BEGIN: sid=\(value), language=\(requestedTrack?.language ?? "unknown"), title=\(requestedTrack?.title ?? "unknown"), codec=\(requestedTrack?.codec ?? "unknown"), source=\(source), current_sid=\(currentPrimaryID.map(String.init) ?? "none"), mode=direct-primary-slot")
+        subtitleVerboseLogGeneration += 1
+        let verboseGeneration = subtitleVerboseLogGeneration
+        let verboseResult = mpv_request_log_messages(mpv, "v")
+        log("MPV DEMUX TRACE: enabled verbose MPV logging for 8 seconds; result=\(verboseResult).")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.5) { [weak self] in
+            guard let self,
+                  self.subtitleVerboseLogGeneration == verboseGeneration,
+                  self.mpv == mpv else { return }
+            let restoreResult = mpv_request_log_messages(mpv, "info")
+            self.log("MPV DEMUX TRACE: restored info logging; result=\(restoreResult).")
+        }
+        log("SUBTITLE SELECT BEGIN: sid=\(value), language=\(requestedTrack?.language ?? "unknown"), title=\(requestedTrack?.title ?? "unknown"), codec=\(requestedTrack?.codec ?? "unknown"), ff_index=\(requestedTrack?.ffIndex.map(String.init) ?? "unknown"), source=\(source), current_sid=\(currentPrimaryID.map(String.init) ?? "none"), mode=direct-primary-slot")
         log("SUBTITLE PLAYBACK TELEMETRY WINDOW: 8000ms; sampling cache, seek, A/V clock, and frame-drop state.")
 
         var result: CInt = 0
