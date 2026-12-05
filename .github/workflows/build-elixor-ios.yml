@@ -68,8 +68,8 @@ jobs:
           manifest = Path("Vendor/MPVKit/Package.swift")
           lines = manifest.read_text().splitlines(keepends=True)
 
-          product_index = next((i for i, line in enumerate(lines) if line == "    products: [\\n"), None)
-          targets_index = next((i for i, line in enumerate(lines) if line == "    targets: [\\n"), None)
+          product_index = next((i for i, line in enumerate(lines) if line.strip() == "products: ["), None)
+          targets_index = next((i for i, line in enumerate(lines) if line.strip() == "targets: ["), None)
           if product_index is None or targets_index is None:
               raise SystemExit("Could not locate top-level SwiftPM products/targets arrays.")
 
