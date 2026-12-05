@@ -43,18 +43,24 @@ final class ElixorDiagnostics: ObservableObject {
     @Published private(set) var compactReportText = "Preparing playback report…"
 
     private let persistenceQueue = DispatchQueue(label: "com.elixor.diagnostics.persistence", qos: .utility)
+    private let reportQueue = DispatchQueue(label: "com.elixor.diagnostics.report", qos: .utility)
     private var pendingPersistenceWorkItem: DispatchWorkItem?
+    private var pendingReportWorkItem: DispatchWorkItem?
 
     private func refreshCompactReport() {
         let snapshot = entries
         let header = deviceHeader
-        DispatchQueue.global(qos: .utility).async {
+        pendingReportWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
             let report = self.buildCompactReport(source: snapshot, header: header)
             DispatchQueue.main.async {
                 guard self.entries == snapshot else { return }
                 self.compactReportText = report
             }
         }
+        pendingReportWorkItem = work
+        reportQueue.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     private func buildCompactReport(source: [String], header: [String]) -> String {
@@ -119,12 +125,10 @@ final class ElixorDiagnostics: ObservableObject {
     private func schedulePersistence() {
         pendingPersistenceWorkItem?.cancel()
         let snapshot = entries
-        var workItem: DispatchWorkItem?
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, let workItem, !workItem.isCancelled else { return }
-            UserDefaults.standard.set(snapshot, forKey: self.storageKey)
+        let key = storageKey
+        let work = DispatchWorkItem {
+            UserDefaults.standard.set(snapshot, forKey: key)
         }
-        workItem = work
         pendingPersistenceWorkItem = work
         persistenceQueue.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
@@ -146,8 +150,8 @@ final class ElixorDiagnostics: ObservableObject {
     func makeExportZip(completion: @escaping (URL?) -> Void) {
         let snapshot = entries
         let header = deviceHeader
-        let compact = compactReportText
         persistenceQueue.async {
+            let compact = self.buildCompactReport(source: snapshot, header: header)
             let metadata = (header + [
                 "Full log entries: \\(snapshot.count)",
                 "Privacy: API keys, bearer tokens, and common URL credentials are redacted."
@@ -330,6 +334,7 @@ final class ElixorDiagnostics: ObservableObject {
         DispatchQueue.main.async {
             self.entries.removeAll()
             self.pendingPersistenceWorkItem?.cancel()
+            self.pendingReportWorkItem?.cancel()
             self.refreshCompactReport()
             let key = self.storageKey
             self.persistenceQueue.async { UserDefaults.standard.removeObject(forKey: key) }
