@@ -243,4 +243,116 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
     return av_strdup(report);
 }
 
+
+/* Write a bounded time window of one Matroska PGS stream as Blu-ray SUP.
+   Each raw Matroska PGS segment becomes its own 13-byte SUP record header:
+   "PG", PTS(90kHz), DTS(90kHz), segment type, payload length. */
+static int write_be32(FILE *f, uint32_t value) {
+    uint8_t b[4] = { (uint8_t)(value >> 24), (uint8_t)(value >> 16),
+                     (uint8_t)(value >> 8), (uint8_t)value };
+    return fwrite(b, 1, 4, f) == 4;
+}
+
+static int write_sup_packet(FILE *out, const AVPacket *packet, AVRational time_base) {
+    int offset = 0;
+    int64_t pts = packet->pts == AV_NOPTS_VALUE ? 0 :
+        av_rescale_q(packet->pts, time_base, (AVRational){1, 90000});
+    int64_t dts = packet->dts == AV_NOPTS_VALUE ? pts :
+        av_rescale_q(packet->dts, time_base, (AVRational){1, 90000});
+    while (offset < packet->size) {
+        if (packet->size - offset < 3) return AVERROR_INVALIDDATA;
+        const uint8_t *p = packet->data + offset;
+        int length = ((int)p[1] << 8) | p[2];
+        if (!known_pgs_segment_type(p[0]) || length > packet->size - offset - 3)
+            return AVERROR_INVALIDDATA;
+        if (fwrite("PG", 1, 2, out) != 2 ||
+            !write_be32(out, (uint32_t)pts) ||
+            !write_be32(out, (uint32_t)dts) ||
+            fwrite(p, 1, 3 + length, out) != (size_t)(3 + length))
+            return AVERROR(EIO);
+        offset += 3 + length;
+    }
+    return 0;
+}
+
+/* Extract only a requested subtitle stream and short playback window.
+   Returns a text report; caller owns and removes the output file. */
+char *elixor_extract_pgs_window(const char *url, int stream_index,
+                                double start_seconds, double window_seconds,
+                                const char *output_path, int64_t max_bytes,
+                                int timeout_ms) {
+    if (!url || !url[0] || !output_path || !output_path[0] ||
+        stream_index < 0 || start_seconds < 0 || window_seconds <= 0 ||
+        window_seconds > 120 || max_bytes < 65536 || timeout_ms < 1000)
+        return av_strdup("PGS EXTRACTION: invalid arguments.");
+    int64_t started = av_gettime_relative();
+    ElixorProbeBudget budget = { NULL, max_bytes,
+        started + (int64_t)timeout_ms * 1000, 0, 0 };
+    AVFormatContext *format = avformat_alloc_context();
+    if (!format) return av_strdup("PGS EXTRACTION: allocation failed.");
+    budget.format = format;
+    format->interrupt_callback.callback = probe_interrupt;
+    format->interrupt_callback.opaque = &budget;
+    AVDictionary *opts = NULL;
+    av_dict_set(&opts, "probesize", "1048576", 0);
+    av_dict_set(&opts, "analyzeduration", "0", 0);
+    av_dict_set(&opts, "rw_timeout", "5000000", 0);
+    int result = avformat_open_input(&format, url, NULL, &opts);
+    av_dict_free(&opts);
+    FILE *out = NULL;
+    int packets_written = 0, segments_written = 0;
+    int64_t payload_written = 0;
+    char reason[64] = "open_failed";
+    if (result >= 0 && stream_index < (int)format->nb_streams &&
+        format->streams[stream_index]->codecpar->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE) {
+        AVStream *st = format->streams[stream_index];
+        int64_t target = av_rescale_q((int64_t)(start_seconds * AV_TIME_BASE),
+                                      AV_TIME_BASE_Q, st->time_base);
+        int64_t end = av_rescale_q((int64_t)((start_seconds + window_seconds) * AV_TIME_BASE),
+                                   AV_TIME_BASE_Q, st->time_base);
+        result = avformat_seek_file(format, stream_index, INT64_MIN, target, target,
+                                    AVSEEK_FLAG_BACKWARD);
+        if (result >= 0) {
+            out = fopen(output_path, "wb");
+            if (out) {
+                AVPacket *packet = av_packet_alloc();
+                if (packet) {
+                    reason[0] = 0;
+                    while (!probe_interrupt(&budget)) {
+                        result = av_read_frame(format, packet);
+                        if (result < 0) { snprintf(reason, sizeof(reason), "%s",
+                            result == AVERROR_EOF ? "eof" : stop_reason(&budget)); break; }
+                        if (packet->stream_index == stream_index) {
+                            int64_t packet_time = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
+                            if (packet_time != AV_NOPTS_VALUE && packet_time > end) {
+                                av_packet_unref(packet); snprintf(reason, sizeof(reason), "window_complete"); break;
+                            }
+                            if (packet->size > 0) {
+                                int wr = write_sup_packet(out, packet, st->time_base);
+                                if (wr < 0) { snprintf(reason, sizeof(reason), "invalid_pgs_or_write_error"); av_packet_unref(packet); break; }
+                                packets_written++;
+                                payload_written += packet->size;
+                            }
+                        }
+                        av_packet_unref(packet);
+                    }
+                    av_packet_free(&packet);
+                    if (!reason[0]) snprintf(reason, sizeof(reason), "%s", stop_reason(&budget));
+                } else snprintf(reason, sizeof(reason), "packet_allocation_error");
+                if (fclose(out) != 0) snprintf(reason, sizeof(reason), "file_close_error");
+            } else snprintf(reason, sizeof(reason), "file_open_error");
+        } else snprintf(reason, sizeof(reason), "seek_failed");
+    } else if (result >= 0) snprintf(reason, sizeof(reason), "stream_not_pgs_or_out_of_range");
+    int64_t bytes = format && format->pb ? format->pb->bytes_read : 0;
+    int64_t elapsed = (av_gettime_relative() - started) / 1000;
+    char report[512];
+    snprintf(report, sizeof(report),
+        "PGS EXTRACTION: reason=%s; stream=%d; packets=%d; raw_payload_bytes=%" PRId64
+        "; avio_bytes=%" PRId64 "; budget=%" PRId64 "; elapsed_ms=%" PRId64
+        "; output=%s", reason, stream_index, packets_written, payload_written,
+        bytes, max_bytes, elapsed, output_path);
+    if (format) avformat_close_input(&format);
+    return av_strdup(report);
+}
+
 void elixor_subtitle_probe_free(char *value) { av_free(value); }
