@@ -82,7 +82,7 @@ jobs:
                   ),
           '''
               lines[product_index + 1:product_index + 1] = product.splitlines(keepends=True)
-              targets_index = next(i for i, line in enumerate(lines) if line == "    targets: [\\n")
+              targets_index = next(i for i, line in enumerate(lines) if line.strip() == "targets: [")
 
           targets_end = next((i for i in range(targets_index + 1, len(lines)) if lines[i].strip() == "],"), None)
           if targets_end is None:
