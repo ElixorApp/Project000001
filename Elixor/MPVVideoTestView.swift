@@ -646,8 +646,7 @@ final class MPVVideoController: ObservableObject {
             return
         }
         guard let selected = tracks.first(where: {
-            $0.type == "sub" && $0.id == (getString(mpv, "sid").flatMap(Int.init)
-                ?? getString(mpv, "secondary-sid").flatMap(Int.init))
+            $0.type == "sub" && $0.selected
         }), selected.codec.lowercased().contains("pgs"),
            let ffIndex = selected.ffIndex else {
             log("PGS SIDECAR TEST: select an embedded PGS subtitle first; FFmpeg stream index is unavailable.")
