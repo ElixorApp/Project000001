@@ -417,15 +417,20 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
 
     int64_t bytes = format && format->pb ? format->pb->bytes_read : 0;
     int64_t elapsed = (av_gettime_relative() - started) / 1000;
-    char report[768];
+    double duration_seconds = (format && format->duration > 0 &&
+                               format->duration != AV_NOPTS_VALUE)
+        ? (double)format->duration / AV_TIME_BASE : -1.0;
+    double requested_end_seconds = start_seconds + window_seconds;
+    char report[896];
     snprintf(report, sizeof(report),
         "PGS EXTRACTION: reason=%s; subtitle_stream=%d; video_seek_stream=%d; "
         "packets_written=%d; packets_before_window=%d; raw_payload_bytes=%" PRId64
-        "; first_pts_seconds=%.3f; last_pts_seconds=%.3f; avio_bytes=%" PRId64
+        "; first_pts_seconds=%.3f; last_pts_seconds=%.3f; requested_end_seconds=%.3f"
+        "; duration_seconds=%.3f; avio_bytes=%" PRId64
         "; budget=%" PRId64 "; elapsed_ms=%" PRId64 "; output=%s",
         reason, stream_index, video_index, packets_written, packets_before_window,
         payload_written, first_written_seconds, last_written_seconds,
-        bytes, max_bytes, elapsed, output_path);
+        requested_end_seconds, duration_seconds, bytes, max_bytes, elapsed, output_path);
 
     if (format) avformat_close_input(&format);
     return av_strdup(report);
