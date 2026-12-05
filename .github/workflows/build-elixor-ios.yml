@@ -154,18 +154,23 @@ jobs:
           PY
           python3 - <<'PY'
           from pathlib import Path
+          import re
+
           manifest = Path("Vendor/MPVKit/Package.swift")
           source = manifest.read_text()
+
           product = '''        .library(
                       name: "ElixorSubtitleProbe",
                       targets: ["ElixorSubtitleProbe"]
                   ),
           '''
-          if 'name: "ElixorSubtitleProbe"' not in source:
-              needle = "    products: ["
-              if needle not in source:
-                  raise SystemExit("Could not locate MPVKit products array.")
-              source = source.replace(needle, needle + "\n" + product, 1)
+          products_match = re.search(r"(?m)^    products: \\[", source)
+          if not products_match:
+              raise SystemExit("Could not locate top-level products array.")
+          if 'name: "ElixorSubtitleProbe"' not in source[products_match.start():source.find("\\n    targets:", products_match.start())]:
+              insert_at = products_match.end()
+              source = source[:insert_at] + "\\n" + product + source[insert_at:]
+
           target = '''        .target(
                       name: "ElixorSubtitleProbe",
                       dependencies: ["_FFmpeg"],
@@ -176,15 +181,23 @@ jobs:
                       ]
                   ),
           '''
-          if 'name: "ElixorSubtitleProbe"' not in source[source.find("    targets: ["):]:
-              needle = "    targets: ["
-              if needle not in source:
-                  raise SystemExit("Could not locate MPVKit targets array.")
-              source = source.replace(needle, needle + "\n" + target, 1)
+          targets_match = re.search(r"(?m)^    targets: \\[", source)
+          if not targets_match:
+              raise SystemExit("Could not locate top-level targets array.")
+          targets_end = source.find("\\n    ]", targets_match.end())
+          if targets_end < 0:
+              raise SystemExit("Could not locate end of top-level targets array.")
+          targets_section = source[targets_match.end():targets_end]
+          if 'name: "ElixorSubtitleProbe"' not in targets_section:
+              insert_at = targets_match.end()
+              source = source[:insert_at] + "\\n" + target + source[insert_at:]
+
           manifest.write_text(source)
           if source.count('name: "ElixorSubtitleProbe"') != 2:
               raise SystemExit("Probe package product/target patch did not validate.")
-          print("PASS: injected ElixorSubtitleProbe product and C target into local MPVKit package.")
+          if len(re.findall(r"(?m)^\\s{8}\\.target\\(\\s*$", source)) < 1:
+              raise SystemExit("No top-level SwiftPM target declaration found.")
+          print("PASS: injected ElixorSubtitleProbe product and C target into top-level MPVKit package arrays.")
           PY
 
       - name: Install XcodeGen
