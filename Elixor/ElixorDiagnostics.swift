@@ -153,11 +153,11 @@ final class ElixorDiagnostics: ObservableObject {
         persistenceQueue.async {
             let compact = self.buildCompactReport(source: snapshot, header: header)
             let metadata = (header + [
-                "Full log entries: \\(snapshot.count)",
+                "Full log entries: \(snapshot.count)",
                 "Privacy: API keys, bearer tokens, and common URL credentials are redacted."
-            ]).joined(separator: "\\n")
-            let readme = "Elixor diagnostic export\\nIncludes a compact paste-friendly summary and the complete recent playback log. The full log remains available only when you choose to share this detailed ZIP.\\nNo video or audio media is included.\\n"
-            let full = (header + ["----------------------------------------"] + snapshot).joined(separator: "\\n")
+            ]).joined(separator: "\n")
+            let readme = "Elixor diagnostic export\nIncludes a compact paste-friendly summary and the complete recent playback log. The full log remains available only when you choose to share this detailed ZIP.\nNo video or audio media is included.\n"
+            let full = (header + ["----------------------------------------"] + snapshot).joined(separator: "\n")
             let files: [(String, Data)] = [
                 ("manifest.txt", Data(metadata.utf8)),
                 ("compact-playback-report.txt", Data(compact.utf8)),
@@ -167,7 +167,7 @@ final class ElixorDiagnostics: ObservableObject {
             let url: URL?
             do {
                 let zipData = Self.makeStoredZip(files: files)
-                let filename = "Elixor-Detailed-Diagnostics-\\(Int(Date().timeIntervalSince1970)).zip"
+                let filename = "Elixor-Detailed-Diagnostics-\(Int(Date().timeIntervalSince1970)).zip"
                 let destination = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
                 try zipData.write(to: destination, options: .atomic)
                 url = destination
