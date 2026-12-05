@@ -22,6 +22,8 @@ targets:
       - path: Elixor
         excludes:
           - FFmpegProbe/ElixorSubtitleProbe.c
+          - FFmpegProbe/ElixorSUPValidator.c
+          - FFmpegProbe/ElixorPGSSUPWriter.c
     dependencies:
       - package: MPVKit
         product: MPVKit
