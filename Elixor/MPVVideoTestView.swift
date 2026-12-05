@@ -107,6 +107,8 @@ final class MPVVideoController: ObservableObject {
     private var lastObservedAudioTrackID: Int?
     private var lastObservedSubtitleTrackID: Int?
     private var pendingAudioSwitch: (trackID: Int, startedAt: CFTimeInterval, reason: String)?
+    private var pendingSubtitleSwitch: (trackID: Int?, startedAt: CFTimeInterval, reason: String)?
+    private var manualSubtitleOverrideForCurrentFile = false
     private var videoFitMode = false
 
     func start(url: URL, layer: CAMetalLayer) {
@@ -368,6 +370,11 @@ final class MPVVideoController: ObservableObject {
                 lastAudioPreferenceSignature = ""
                 lastObservedAudioTrackID = nil
                 pendingAudioSwitch = nil
+                lastSubtitlePreferenceSignature = ""
+                lastObservedSubtitleTrackID = nil
+                pendingSubtitleSwitch = nil
+                manualSubtitleOverrideForCurrentFile = false
+                log("SUBTITLE STATE RESET: new file loaded; automatic preferences re-enabled.")
                 refresh(context)
                 logColorPipelineSnapshot(context)
                 logMetalOutputSnapshot("FILE_LOADED")
@@ -454,6 +461,11 @@ final class MPVVideoController: ObservableObject {
         }
         let subtitle = found.first(where: { $0.type == "sub" && $0.selected })?.id
         if subtitle != lastObservedSubtitleTrackID {
+            if let pending = pendingSubtitleSwitch, pending.trackID == subtitle {
+                let elapsed = max(0, (CACurrentMediaTime() - pending.startedAt) * 1000)
+                log("SUBTITLE TRACK SWITCH CONFIRMED: sid=\(subtitle.map(String.init) ?? "none"), reason=\(pending.reason), elapsed_ms=\(String(format: "%.1f", elapsed))")
+                pendingSubtitleSwitch = nil
+            }
             lastObservedSubtitleTrackID = subtitle
             if let subtitle, let activeTrack = found.first(where: { $0.type == "sub" && $0.id == subtitle }) {
                 log("SUBTITLE TRACK ACTIVE: sid=\(subtitle), codec=\(activeTrack.codec), language=\(activeTrack.language), title=\(activeTrack.title.isEmpty ? "untitled" : activeTrack.title)")
@@ -477,9 +489,14 @@ final class MPVVideoController: ObservableObject {
         ].joined(separator: "|")
         if !subtitleCandidates.isEmpty && subtitleSignature != lastSubtitlePreferenceSignature {
             lastSubtitlePreferenceSignature = subtitleSignature
-            selectPreferredSubtitleTrack(subtitleCandidates, preferences: subtitlePrefs, currentID: subtitle)
-        } else if !subtitlePrefs.enabled && subtitle != nil {
-            selectSubtitle(nil)
+            if manualSubtitleOverrideForCurrentFile {
+                log("AUTO SUBTITLE SELECTION SKIPPED: manual track choice is locked for this file.")
+            } else {
+                log("AUTO SUBTITLE EVALUATION: enabled=\(subtitlePrefs.enabled), primary=\(subtitlePrefs.primaryLanguage), secondary=\(subtitlePrefs.secondaryLanguage), preferFull=\(subtitlePrefs.preferFull), forcedFallback=\(subtitlePrefs.allowForcedFallback), current=\(subtitle.map(String.init) ?? "none"), candidates=\(subtitleCandidates.map { "\($0.id):\($0.language):\($0.title)" }.joined(separator: ","))")
+                selectPreferredSubtitleTrack(subtitleCandidates, preferences: subtitlePrefs, currentID: subtitle)
+            }
+        } else if !subtitlePrefs.enabled && subtitle != nil && !manualSubtitleOverrideForCurrentFile {
+            selectSubtitle(nil, source: "automatic-preferences")
         }
         let audioCandidates = found.filter { $0.type == "audio" }
         let preferences = AudioPreferences.shared.preferences
@@ -512,6 +529,9 @@ final class MPVVideoController: ObservableObject {
         pendingAudioSwitch = nil
         lastAudioPreferenceSignature = ""
         lastSubtitlePreferenceSignature = ""
+        lastObservedSubtitleTrackID = nil
+        pendingSubtitleSwitch = nil
+        manualSubtitleOverrideForCurrentFile = false
         error = nil
         status = "Loading selected source..."
         log("Loading replacement source: \(url.host ?? "stream").")
@@ -631,9 +651,11 @@ final class MPVVideoController: ObservableObject {
 
     func applySubtitlePreferences(_ preferences: ElixorSubtitlePreferences) {
         lastSubtitlePreferenceSignature = ""
+        manualSubtitleOverrideForCurrentFile = false
+        log("SUBTITLE PREFERENCES REAPPLIED: automatic selection unlocked for current file.")
         guard mpv != nil else { return }
         if !preferences.enabled {
-            selectSubtitle(nil)
+            selectSubtitle(nil, source: "automatic-preferences")
         } else {
             let candidates = tracks.filter { $0.type == "sub" }
             selectPreferredSubtitleTrack(candidates, preferences: preferences, currentID: selectedSubtitleID)
@@ -647,7 +669,7 @@ final class MPVVideoController: ObservableObject {
         currentID: Int?
     ) {
         guard preferences.enabled else {
-            if currentID != nil { selectSubtitle(nil) }
+            if currentID != nil { selectSubtitle(nil, source: "automatic-preferences") }
             return
         }
         guard !candidates.isEmpty else { return }
@@ -692,7 +714,7 @@ final class MPVVideoController: ObservableObject {
         let languageTracks = !primaryTracks.isEmpty ? primaryTracks : secondaryTracks
 
         guard !languageTracks.isEmpty else {
-            if currentID != nil { selectSubtitle(nil) }
+            if currentID != nil { selectSubtitle(nil, source: "automatic-preferences") }
             return
         }
 
@@ -714,12 +736,12 @@ final class MPVVideoController: ObservableObject {
                 return !(label.contains("forced") || label.contains("signs") || label.contains("songs"))
             }
         guard !eligible.isEmpty else {
-            if currentID != nil { selectSubtitle(nil) }
+            if currentID != nil { selectSubtitle(nil, source: "automatic-preferences") }
             return
         }
         let chosen = eligible.max { rank($0) < rank($1) } ?? eligible[0]
         if chosen.id != currentID {
-            selectSubtitle(chosen.id)
+            selectSubtitle(chosen.id, source: "automatic-preferences")
             log("AUTO SUBTITLE SELECTION: track=\(chosen.id), language=\(chosen.language), title=\(chosen.title)")
         }
     }
@@ -741,11 +763,16 @@ final class MPVVideoController: ObservableObject {
         log("SUBTITLE SETTINGS APPLIED: size=\(style.fontSize), position=\(style.verticalPosition), color=\(style.textColor), outline=\(style.outlineSize), delay=\(style.delay)s, autoSync=\(style.autoSync)")
     }
 
-    func selectSubtitle(_ id: Int?) {
+    func selectSubtitle(_ id: Int?, source: String = "manual-user") {
         guard let mpv else { return }
         let value = id.map(String.init) ?? "no"
         let started = CACurrentMediaTime()
-        log("SUBTITLE SELECT BEGIN: sid=\(value)")
+        if source == "manual-user" {
+            manualSubtitleOverrideForCurrentFile = true
+            log("MANUAL SUBTITLE OVERRIDE: sid=\(value); automatic preference selection locked until next file or preference change.")
+        }
+        pendingSubtitleSwitch = (trackID: id, startedAt: started, reason: source)
+        log("SUBTITLE SELECT BEGIN: sid=\(value), source=\(source)")
         // Keep MPV's global subtitle visibility in sync with the explicit track choice.
         let visibility = mpv_set_property_string(mpv, "sub-visibility", id == nil ? "no" : "yes")
         if visibility < 0 {
