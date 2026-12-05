@@ -4,8 +4,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/// Read-only bounded FFmpeg targeted-seek benchmark. No media files are written.
-/// max_bytes limits bytes consumed through FFmpeg AVIO; timeout_ms is a hard deadline.
+/// Bounded, read-only FFmpeg subtitle packet capture/metadata probe. No media files are written.
 char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_ms);
 void elixor_subtitle_probe_free(char *value);
 #ifdef __cplusplus

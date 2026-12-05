@@ -37,14 +37,46 @@ static const char *stop_reason(ElixorProbeBudget *budget) {
     return "probe_error";
 }
 
+static int known_pgs_segment_type(uint8_t type) {
+    return type == 0x14 || type == 0x15 || type == 0x16 || type == 0x17 || type == 0x18 || type == 0x80;
+}
+
+/* Recognize either Matroska's raw PGS segment framing or a Blu-ray PG envelope.
+   This validates packet framing only; it does not claim the segment is decodable. */
+static const char *pgs_framing(const uint8_t *data, int size) {
+    if (!data || size < 3) return "too_short";
+    if (size >= 13 && data[0] == 0x50 && data[1] == 0x47) {
+        int declared = ((int)data[11] << 8) | data[12];
+        if (known_pgs_segment_type(data[10]) && declared == size - 13) return "blu_ray_pg_valid";
+        if (known_pgs_segment_type(data[10])) return "blu_ray_pg_length_mismatch";
+    }
+    if (known_pgs_segment_type(data[0])) {
+        int declared = ((int)data[1] << 8) | data[2];
+        if (declared == size - 3) return "matroska_segment_valid";
+        return "matroska_segment_length_mismatch";
+    }
+    return "unknown_prefix";
+}
+
+static void packet_prefix_hex(const uint8_t *data, int size, char *out, size_t out_size) {
+    size_t used = 0;
+    int count = size < 12 ? size : 12;
+    for (int i = 0; i < count && used + 3 < out_size; i++) {
+        int n = snprintf(out + used, out_size - used, "%s%02X", i ? "" : "", data[i]);
+        if (n < 0) break;
+        used += (size_t)n;
+    }
+    if (size > count && used + 4 < out_size) strlcat(out, "...", out_size);
+}
+
 char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_ms) {
     if (!url || !url[0] || max_bytes < 65536 || timeout_ms < 1000)
-        return av_strdup("SUBTITLE SEEK PROBE: invalid arguments.");
+        return av_strdup("SUBTITLE PACKET CAPTURE: invalid arguments.");
 
     int64_t started = av_gettime_relative();
     ElixorProbeBudget budget = { NULL, max_bytes, started + (int64_t)timeout_ms * 1000, 0, 0 };
     AVFormatContext *format = avformat_alloc_context();
-    if (!format) return av_strdup("SUBTITLE SEEK PROBE: allocation failed.");
+    if (!format) return av_strdup("SUBTITLE PACKET CAPTURE: allocation failed.");
     budget.format = format;
     format->interrupt_callback.callback = probe_interrupt;
     format->interrupt_callback.opaque = &budget;
@@ -61,8 +93,12 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
     int streams = 0, subs = 0, video_index = -1;
     char codecs[256] = {0};
     char attempts[640] = {0};
+    char captures[6500] = {0};
     char reason[48] = "probe_complete";
     int total_packets = 0, total_sub_packets = 0, successful_seeks = 0;
+    int valid_framing = 0, malformed_framing = 0, unknown_framing = 0;
+    int64_t captured_payload_bytes = 0;
+    int capture_limit_reached = 0;
 
     if (result >= 0) {
         budget.format = format;
@@ -95,10 +131,11 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
                     int64_t target_ts = av_rescale_q(target_us, AV_TIME_BASE_Q, video->time_base);
                     int64_t before = format->pb ? format->pb->bytes_read : 0;
                     budget.phase_start_bytes = before;
-                    budget.phase_max_bytes = 8 * 1024 * 1024;
+                    budget.phase_max_bytes = 10 * 1024 * 1024;
                     int seek_result = avformat_seek_file(format, video_index, INT64_MIN,
                                                          target_ts, target_ts, AVSEEK_FLAG_BACKWARD);
                     int packets = 0, subtitle_packets = 0;
+                    int capture_this_seek = 0;
                     double first_subtitle_seconds = -1.0;
                     const char *attempt_reason = seek_result < 0 ? "seek_failed" : "no_subtitle_packet";
                     if (seek_result >= 0) {
@@ -114,14 +151,39 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
                             if (packet->stream_index >= 0 &&
                                 packet->stream_index < (int)format->nb_streams &&
                                 format->streams[packet->stream_index]->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE) {
+                                AVStream *subtitle = format->streams[packet->stream_index];
+                                const AVCodecDescriptor *desc = avcodec_descriptor_get(subtitle->codecpar->codec_id);
+                                const char *codec = desc ? desc->name : "unknown";
+                                double pts = packet->pts == AV_NOPTS_VALUE ? -1.0 : packet->pts * av_q2d(subtitle->time_base);
+                                double dts = packet->dts == AV_NOPTS_VALUE ? -1.0 : packet->dts * av_q2d(subtitle->time_base);
+                                double dur = packet->duration > 0 ? packet->duration * av_q2d(subtitle->time_base) : 0.0;
+                                char prefix[40] = {0};
+                                packet_prefix_hex(packet->data, packet->size, prefix, sizeof(prefix));
+                                const char *framing = pgs_framing(packet->data, packet->size);
                                 subtitle_packets++;
                                 total_sub_packets++;
-                                AVStream *subtitle = format->streams[packet->stream_index];
-                                if (packet->pts != AV_NOPTS_VALUE)
-                                    first_subtitle_seconds = packet->pts * av_q2d(subtitle->time_base);
-                                attempt_reason = "subtitle_packet_found";
+                                capture_this_seek++;
+                                captured_payload_bytes += packet->size;
+                                if (strcmp(framing, "matroska_segment_valid") == 0 ||
+                                    strcmp(framing, "blu_ray_pg_valid") == 0) valid_framing++;
+                                else if (strstr(framing, "mismatch")) malformed_framing++;
+                                else unknown_framing++;
+                                if (first_subtitle_seconds < 0.0) first_subtitle_seconds = pts;
+                                char entry[360];
+                                snprintf(entry, sizeof(entry),
+                                    "%spkt#%d{seek=%dpct,stream=%d,codec=%s,size=%d,pts=%.3f,dts=%.3f,dur=%.3f,framing=%s,head=%s}",
+                                    captures[0] ? " | " : "", total_sub_packets,
+                                    percentages[a], packet->stream_index, codec, packet->size,
+                                    pts, dts, dur, framing, prefix);
+                                strlcat(captures, entry, sizeof(captures));
                                 av_packet_unref(packet);
-                                break;
+                                attempt_reason = "subtitle_packets_captured";
+                                /* Keep capture bounded: 24 subtitle packets or 2 MiB of packet payload. */
+                                if (total_sub_packets >= 24 || captured_payload_bytes >= 2 * 1024 * 1024) {
+                                    capture_limit_reached = 1;
+                                    break;
+                                }
+                                continue;
                             }
                             av_packet_unref(packet);
                         }
@@ -136,6 +198,10 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
                         subtitle_packets, first_subtitle_seconds, attempt_reason);
                     strlcat(attempts, entry, sizeof(attempts));
                     budget.phase_max_bytes = 0;
+                    if (capture_limit_reached) {
+                        snprintf(reason, sizeof(reason), "capture_limit_reached");
+                        break;
+                    }
                     if (probe_interrupt(&budget)) {
                         snprintf(reason, sizeof(reason), "%s", stop_reason(&budget));
                         break;
@@ -148,15 +214,17 @@ char *elixor_subtitle_probe_run(const char *url, int64_t max_bytes, int timeout_
 
     int64_t bytes = format && format->pb ? format->pb->bytes_read : 0;
     int64_t elapsed = (av_gettime_relative() - started) / 1000;
-    char report[1800];
+    char report[9000];
     snprintf(report, sizeof(report),
-        "SUBTITLE SEEK PROBE: result=%d; reason=%s; streams=%d; subtitle_streams=%d; "
+        "SUBTITLE PACKET CAPTURE: result=%d; reason=%s; streams=%d; subtitle_streams=%d; "
         "video_stream_index=%d; subtitle_codecs=%s; successful_seeks=%d; packets_read=%d; "
-        "subtitle_packets=%d; avio_bytes_read=%" PRId64 "; byte_budget=%" PRId64
-        "; elapsed_ms=%" PRId64 "; attempts=[%s].",
+        "subtitle_packets_captured=%d; valid_pgs_framing=%d; malformed_framing=%d; unknown_framing=%d; "
+        "captured_payload_bytes=%" PRId64 "; avio_bytes_read=%" PRId64 "; byte_budget=%" PRId64
+        "; elapsed_ms=%" PRId64 "; attempts=[%s]; packet_metadata=[%s].",
         result, reason, streams, subs, video_index, codecs[0] ? codecs : "none",
-        successful_seeks, total_packets, total_sub_packets, bytes, max_bytes, elapsed,
-        attempts[0] ? attempts : "none");
+        successful_seeks, total_packets, total_sub_packets, valid_framing, malformed_framing,
+        unknown_framing, captured_payload_bytes, bytes, max_bytes, elapsed,
+        attempts[0] ? attempts : "none", captures[0] ? captures : "none");
     if (format) avformat_close_input(&format);
     return av_strdup(report);
 }
