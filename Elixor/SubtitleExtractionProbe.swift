@@ -20,6 +20,14 @@ enum ElixorSubtitleExtractionProbe {
 
 /// Produces a short, timestamped PGS SUP sidecar around the current playback position.
 enum ElixorPGSSidecarExtractor {
+    private static func reportValue(_ key: String, in report: String) -> Double? {
+        guard let tail = report.components(separatedBy: "\\(key)=").dropFirst().first,
+              let token = tail.split(separator: ";", maxSplits: 1).first else {
+            return nil
+        }
+        return Double(token.trimmingCharacters(in: .whitespaces))
+    }
+
     static func extract(url: URL, streamIndex: Int, position: Double,
                         completion: @escaping (URL?, String) -> Void) {
         DispatchQueue.global(qos: .utility).async {
@@ -43,13 +51,21 @@ enum ElixorPGSSidecarExtractor {
             // requested window (or EOF near the file tail) and wrote real packets.
             let completedWindow = report.contains("reason=window_complete")
             let reachedEOF = report.contains("reason=eof")
+            let requestedEnd = reportValue("requested_end_seconds", in: report)
+            let duration = reportValue("duration_seconds", in: report)
+            // EOF is only a valid completion when the requested window actually
+            // reaches the media's tail. An unexpected early EOF must be rejected.
+            let eofAtMediaTail = reachedEOF &&
+                requestedEnd != nil && duration != nil &&
+                duration! > 0 && requestedEnd! >= duration! - 1.0
             let packetCount = report
                 .components(separatedBy: "packets_written=")
                 .dropFirst()
                 .first
                 .map { String($0.prefix { $0.isNumber }) }
                 .flatMap { Int($0) } ?? 0
-            let successful = usable > 13 && packetCount > 0 && (completedWindow || reachedEOF)
+            let successful = usable > 13 && packetCount > 0 &&
+                (completedWindow || eofAtMediaTail)
 
             DispatchQueue.main.async {
                 completion(successful ? output : nil,
