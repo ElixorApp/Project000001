@@ -260,6 +260,12 @@ final class MPVVideoController: ObservableObject {
             ("pause", MPV_FORMAT_FLAG),
             ("paused-for-cache", MPV_FORMAT_FLAG),
             ("cache-buffering-state", MPV_FORMAT_DOUBLE),
+            ("cache-speed", MPV_FORMAT_INT64),
+            ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
+            ("demuxer-cache-time", MPV_FORMAT_DOUBLE),
+            ("demuxer-cache-idle", MPV_FORMAT_FLAG),
+            ("demuxer-via-network", MPV_FORMAT_FLAG),
+            ("core-idle", MPV_FORMAT_FLAG),
             ("seeking", MPV_FORMAT_FLAG),
             ("decoder-frame-drop-count", MPV_FORMAT_INT64),
             ("frame-drop-count", MPV_FORMAT_INT64),
@@ -820,6 +826,12 @@ final class MPVVideoController: ObservableObject {
         let avSync = getDouble(context, "avsync")
         let cachePercent = getDouble(context, "cache-buffering-state")
         let pausedForCache = getFlag(context, "paused-for-cache")
+        let cacheSpeed = getInt(context, "cache-speed")
+        let cacheDuration = getDouble(context, "demuxer-cache-duration")
+        let cacheTime = getDouble(context, "demuxer-cache-time")
+        let cacheIdle = getFlag(context, "demuxer-cache-idle")
+        let viaNetwork = getFlag(context, "demuxer-via-network")
+        let coreIdle = getFlag(context, "core-idle")
         let seeking = getFlag(context, "seeking")
         let decoderDrops = getInt(context, "decoder-frame-drop-count")
         let outputDrops = getInt(context, "frame-drop-count")
@@ -828,8 +840,9 @@ final class MPVVideoController: ObservableObject {
         log(
             "SUBTITLE PLAYBACK TELEMETRY: elapsed_ms=\(String(format: "%.0f", elapsedMS)), " +
             "time_pos=\(String(format: "%.3f", position)), audio_pts=\(String(format: "%.3f", audioPTS)), " +
-            "pause=\(paused), paused_for_cache=\(pausedForCache), cache_pct=\(String(format: "%.1f", cachePercent)), " +
-            "seeking=\(seeking), avsync=\(String(format: "%.3f", avSync)), " +
+            "pause=\(paused), core_idle=\(coreIdle), paused_for_cache=\(pausedForCache), cache_pct=\(String(format: "%.1f", cachePercent)), " +
+            "cache_speed_Bps=\(cacheSpeed), cache_duration=\(String(format: "%.3f", cacheDuration)), cache_time=\(String(format: "%.3f", cacheTime)), " +
+            "cache_idle=\(cacheIdle), via_network=\(viaNetwork), seeking=\(seeking), avsync=\(String(format: "%.3f", avSync)), " +
             "decoder_drops=\(decoderDrops), vo_drops=\(outputDrops), vo_delayed=\(delayedFrames)"
         )
     }
