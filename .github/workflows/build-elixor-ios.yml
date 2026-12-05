@@ -56,7 +56,7 @@ jobs:
           run-id: ${{ steps.mpvkit-run.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Prepare pinned MPVKit source and all custom frameworks
+      - name: Prepare pinned MPVKit source, custom frameworks, and subtitle probe
         run: |
           set -euo pipefail
           mkdir -p Vendor
@@ -64,18 +64,84 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
+          import re
+          import shutil
+
+          artifact_root = Path("mpvkit-artifact")
+          framework_root = Path("Vendor/MPVKit/Frameworks")
+          framework_root.mkdir(parents=True, exist_ok=True)
+
+          copied = []
+          for source in artifact_root.rglob("*.xcframework"):
+              if source.is_dir():
+                  destination = framework_root / source.name
+                  if destination.exists():
+                      shutil.rmtree(destination)
+                  shutil.copytree(source, destination)
+                  copied.append(source.stem)
+
+          required = {
+              "Libmpv", "Libavcodec", "Libavformat", "Libavfilter",
+              "Libavutil", "Libavdevice", "Libswresample", "Libswscale"
+          }
+          missing = sorted(required - set(copied))
+          if missing:
+              raise SystemExit("Missing required custom frameworks: " + ", ".join(missing))
+          print("PASS: copied custom frameworks:", ", ".join(sorted(copied)))
 
           manifest = Path("Vendor/MPVKit/Package.swift")
-          lines = manifest.read_text().splitlines(keepends=True)
+          source = manifest.read_text()
+          pattern = re.compile(
+              r'\\.binaryTarget\\(\\s*name: "([^"]+)",\\s*url: "[^"]+",\\s*checksum: "[^"]+"\\s*\\)',
+              re.MULTILINE
+          )
+          patched = []
+          def replace_target(match):
+              name = match.group(1)
+              if (framework_root / f"{name}.xcframework").is_dir():
+                  patched.append(name)
+                  return (
+                      ".binaryTarget(\\n"
+                      f'            name: "{name}",\\n'
+                      f'            path: "Frameworks/{name}.xcframework"\\n'
+                      "        )"
+                  )
+              return match.group(0)
+          source = pattern.sub(replace_target, source)
+          if not required.issubset(set(patched)):
+              raise SystemExit("Not all required custom frameworks were wired into MPVKit.")
+          manifest.write_text(source)
+          print("PASS: switched custom framework binary targets to local artifacts.")
 
+          # Stage the app-owned C bridge and headers inside the temporary MPVKit checkout.
+          target_dir = Path("Vendor/MPVKit/Sources/ElixorSubtitleProbe")
+          include_dir = target_dir / "include"
+          include_dir.mkdir(parents=True, exist_ok=True)
+          shutil.copy2("Elixor/FFmpegProbe/ElixorSubtitleProbe.c", target_dir / "ElixorSubtitleProbe.c")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorSubtitleProbe.h", include_dir / "ElixorSubtitleProbe.h")
+
+          candidates = list(artifact_root.rglob("include/libavformat/avformat.h"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected exactly one generated FFmpeg include tree; found {len(candidates)}")
+          source_include = candidates[0].parent.parent
+          ffmpeg_include = include_dir / "ffmpeg"
+          shutil.copytree(source_include, ffmpeg_include, dirs_exist_ok=True)
+          for relative in ("libavformat/avformat.h", "libavcodec/avcodec.h", "libavutil/avutil.h"):
+              if not (ffmpeg_include / relative).is_file():
+                  raise SystemExit(f"Missing staged FFmpeg header: {relative}")
+          if not (target_dir / "ElixorSubtitleProbe.c").is_file():
+              raise SystemExit("Subtitle probe C source was not staged.")
+          print("PASS: staged subtitle probe source and generated FFmpeg headers.")
+
+          # Inject product and C target into the top-level SwiftPM package arrays.
+          lines = manifest.read_text().splitlines(keepends=True)
           product_index = next((i for i, line in enumerate(lines) if line.strip() == "products: ["), None)
           targets_index = next((i for i, line in enumerate(lines) if line.strip() == "targets: ["), None)
           if product_index is None or targets_index is None:
               raise SystemExit("Could not locate top-level SwiftPM products/targets arrays.")
 
           product_end = next((i for i in range(product_index + 1, targets_index) if lines[i].strip() == "],"), targets_index)
-          product_section = "".join(lines[product_index:product_end])
-          if 'name: "ElixorSubtitleProbe"' not in product_section:
+          if 'name: "ElixorSubtitleProbe"' not in "".join(lines[product_index:product_end]):
               product = '''        .library(
                       name: "ElixorSubtitleProbe",
                       targets: ["ElixorSubtitleProbe"]
@@ -87,8 +153,7 @@ jobs:
           targets_end = next((i for i in range(targets_index + 1, len(lines)) if lines[i].strip() == "],"), None)
           if targets_end is None:
               raise SystemExit("Could not locate end of top-level SwiftPM targets array.")
-          target_section = "".join(lines[targets_index:targets_end])
-          if 'name: "ElixorSubtitleProbe"' not in target_section:
+          if 'name: "ElixorSubtitleProbe"' not in "".join(lines[targets_index:targets_end]):
               target = '''        .target(
                       name: "ElixorSubtitleProbe",
                       dependencies: ["_FFmpeg"],
@@ -101,12 +166,19 @@ jobs:
           '''
               lines[targets_index + 1:targets_index + 1] = target.splitlines(keepends=True)
 
-          source = "".join(lines)
-          manifest.write_text(source)
-          if source.count('name: "ElixorSubtitleProbe"') != 2:
+          updated = "".join(lines)
+          if updated.count('name: "ElixorSubtitleProbe"') != 2:
               raise SystemExit("Probe package product/target patch did not validate.")
-          print("PASS: injected ElixorSubtitleProbe product and C target into top-level MPVKit package arrays.")
+          manifest.write_text(updated)
+          print("PASS: injected ElixorSubtitleProbe package product and target.")
           PY
+
+          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/ElixorSubtitleProbe.c
+          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/include/ElixorSubtitleProbe.h
+          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/include/ffmpeg/libavformat/avformat.h
+          grep -n -E 'name: "ElixorSubtitleProbe"' Vendor/MPVKit/Package.swift
+          test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
+          test -d Vendor/MPVKit/Frameworks/Libavformat.xcframework
 
       - name: Install XcodeGen
         run: brew install xcodegen
