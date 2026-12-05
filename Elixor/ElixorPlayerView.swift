@@ -483,7 +483,30 @@ struct ElixorPlayerView: View {
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("The result is also written to Playback Diagnostics. Keep this panel open until the probe finishes.")
+                    Button {
+                        controller.runPGSSidecarPlaybackTest()
+                    } label: {
+                        HStack(spacing: 9) {
+                            if controller.isSubtitleProbeRunning {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "captions.bubble")
+                            }
+                            Text(controller.isSubtitleProbeRunning ? "Extracting PGS sidecar…" : "Test extracted PGS sidecar")
+                            Spacer()
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(.purple.opacity(0.22), in: RoundedRectangle(cornerRadius: 11))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(controller.isSubtitleProbeRunning)
+                    Text("Select an embedded PGS subtitle first. This extracts and validates a short local SUP sidecar, then loads it as a separate subtitle without changing the normal track-selection path.")
+                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Both test results are also written to Playback Diagnostics. Keep this panel open until the test finishes.")
                         .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48))
                         .fixedSize(horizontal: false, vertical: true)
                 }
