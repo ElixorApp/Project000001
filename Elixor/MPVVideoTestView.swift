@@ -581,12 +581,10 @@ final class MPVVideoController: ObservableObject {
         } else if !subtitlePrefs.enabled && subtitle != nil && !manualSubtitleOverrideForCurrentFile {
             selectSubtitle(nil, source: "automatic-preferences")
         }
-        // Direct embedded-track mode: intentionally do not configure a hidden
-        // secondary subtitle track. This isolates normal sid switching from the
-        // dual-slot warm-standby path.
+        // Prepare one alternate embedded track in MPV's secondary slot.
+        // Manual switches between the two prepared slots change visibility only.
         if !subtitleWarmStandbyConfiguredForCurrentFile {
-            subtitleWarmStandbyConfiguredForCurrentFile = true
-            log("SUBTITLE MODE: direct embedded sid selection; dual-slot warm standby disabled for this test.")
+            configureSubtitleWarmStandby(subtitleCandidates, context: context)
         }
         let audioCandidates = found.filter { $0.type == "audio" }
         let preferences = AudioPreferences.shared.preferences
@@ -938,27 +936,26 @@ final class MPVVideoController: ObservableObject {
 
     func selectSubtitle(_ id: Int?, source: String = "manual-user") {
         guard let mpv else { return }
-        let value = id.map(String.init) ?? "no"
+
         let currentPrimaryID = getString(mpv, "sid").flatMap(Int.init)
+        let currentSecondaryID = getString(mpv, "secondary-sid").flatMap(Int.init)
         let primaryVisible = getFlag(mpv, "sub-visibility")
-        let currentActiveID = primaryVisible ? currentPrimaryID : nil
+        let secondaryVisible = getFlag(mpv, "secondary-sub-visibility")
+        let currentActiveID = primaryVisible
+            ? currentPrimaryID
+            : (secondaryVisible ? currentSecondaryID : nil)
         let started = CACurrentMediaTime()
         let requestedTrack = id.flatMap { requestedID in
             tracks.first(where: { $0.type == "sub" && $0.id == requestedID })
         }
 
-        // Keep manual selection on MPV's known-good embedded-track path for now.
-        // The experimental SUP sidecar loader is not yet proven to update MPV's
-        // selected-track state reliably; do not intercept the user's tap until
-        // the external-track lifecycle and selection confirmation are complete.
-
         if id == currentActiveID {
-            log("SUBTITLE SELECT SKIPPED: sid=\(value) is already visible.")
+            log("SUBTITLE SELECT SKIPPED: sid=\(id.map(String.init) ?? "no") is already visible.")
             return
         }
         if source == "manual-user" {
             manualSubtitleOverrideForCurrentFile = true
-            log("MANUAL SUBTITLE OVERRIDE: sid=\(value); automatic preference selection locked until next file or preference change.")
+            log("MANUAL SUBTITLE OVERRIDE: sid=\(id.map(String.init) ?? "no"); automatic preference selection locked until next file or preference change.")
         }
 
         pendingSubtitleSwitch = (trackID: id, startedAt: started, reason: source)
@@ -976,25 +973,65 @@ final class MPVVideoController: ObservableObject {
             let restoreResult = mpv_request_log_messages(mpv, "info")
             self.log("MPV DEMUX TRACE: restored info logging; result=\(restoreResult).")
         }
-        log("SUBTITLE SELECT BEGIN: sid=\(value), language=\(requestedTrack?.language ?? "unknown"), title=\(requestedTrack?.title ?? "unknown"), codec=\(requestedTrack?.codec ?? "unknown"), ff_index=\(requestedTrack?.ffIndex.map(String.init) ?? "unknown"), source=\(source), current_sid=\(currentPrimaryID.map(String.init) ?? "none"), mode=direct-primary-slot")
+
+        log("SUBTITLE SELECT BEGIN: sid=\(id.map(String.init) ?? "no"), language=\(requestedTrack?.language ?? "unknown"), title=\(requestedTrack?.title ?? "unknown"), codec=\(requestedTrack?.codec ?? "unknown"), ff_index=\(requestedTrack?.ffIndex.map(String.init) ?? "unknown"), source=\(source), primary=\(currentPrimaryID.map(String.init) ?? "none"), secondary=\(currentSecondaryID.map(String.init) ?? "none"), visible_slot=\(primaryVisible ? "primary" : (secondaryVisible ? "secondary" : "none")), mode=dual-slot-visibility-first")
         log("SUBTITLE PLAYBACK TELEMETRY WINDOW: 8000ms; sampling cache, seek, A/V clock, and frame-drop state.")
 
-        var result: CInt = 0
-        if let id {
-            // Use MPV's normal embedded subtitle selector. No hidden standby
-            // slot, cache-readiness gate, or delayed visibility commit.
-            result = mpv_set_property_string(mpv, "sid", String(id))
+        let result: CInt
+        if id == nil {
+            // Turning subtitles off never changes either selected stream. Hide
+            // both slots so re-enabling a prepared track is visibility-only.
+            _ = mpv_set_property_string(mpv, "sub-visibility", "no")
+            result = mpv_set_property_string(mpv, "secondary-sub-visibility", "no")
+            pendingSubtitleWarmSwitch = nil
             if result >= 0 {
-                _ = mpv_set_property_string(mpv, "sub-visibility", "yes")
-                log("SUBTITLE DIRECT SWITCH: sid=\(id); primary embedded slot selected.")
+                log("SUBTITLE VISIBILITY SWITCH: both embedded slots hidden; selected streams retained.")
+            }
+        } else if let id {
+            if id == currentPrimaryID {
+                // Target is already demuxed in the primary slot.
+                _ = mpv_set_property_string(mpv, "secondary-sub-visibility", "no")
+                result = mpv_set_property_string(mpv, "sub-visibility", "yes")
+                pendingSubtitleWarmSwitch = nil
+                if result >= 0 {
+                    log("SUBTITLE VISIBILITY SWITCH: sid=\(id) revealed from primary slot; no track reassignment.")
+                }
+            } else if id == currentSecondaryID {
+                // Target is already demuxed in the secondary slot.
+                _ = mpv_set_property_string(mpv, "sub-visibility", "no")
+                result = mpv_set_property_string(mpv, "secondary-sub-visibility", "yes")
+                pendingSubtitleWarmSwitch = nil
+                if result >= 0 {
+                    log("SUBTITLE VISIBILITY SWITCH: sid=\(id) revealed from secondary slot; no track reassignment.")
+                }
+            } else {
+                // Keep the currently visible slot untouched while MPV prepares
+                // the new track in the opposite slot. Visibility changes only
+                // after assignment and cache readiness are confirmed.
+                let targetSlot: String
+                if primaryVisible {
+                    targetSlot = "secondary"
+                } else if secondaryVisible {
+                    targetSlot = "primary"
+                } else if currentPrimaryID == nil {
+                    targetSlot = "primary"
+                } else {
+                    targetSlot = "secondary"
+                }
+                let property = targetSlot == "secondary" ? "secondary-sid" : "sid"
+                result = mpv_set_property_string(mpv, property, String(id))
+                if result >= 0 {
+                    pendingSubtitleWarmSwitch = PendingSubtitleWarmSwitch(
+                        trackID: id,
+                        slot: targetSlot,
+                        requestedAt: started,
+                        stableCacheSamples: 0
+                    )
+                    log("SUBTITLE SLOT PREPARATION: sid=\(id), slot=\(targetSlot), property=\(property); keeping current subtitle visible until ready.")
+                }
             }
         } else {
-            pendingSubtitleWarmSwitch = nil
-            result = mpv_set_property_string(mpv, "sid", "no")
-            if result >= 0 {
-                _ = mpv_set_property_string(mpv, "sub-visibility", "no")
-                log("SUBTITLE DIRECT SWITCH: subtitles disabled; primary sid=no.")
-            }
+            result = -1
         }
 
         let elapsed = (CACurrentMediaTime() - started) * 1000
@@ -1003,7 +1040,7 @@ final class MPVVideoController: ObservableObject {
             pendingSubtitleWarmSwitch = nil
             log("SUBTITLE SELECT FAILED after \(String(format: "%.1f", elapsed)) ms: \(errorDescription(result))")
         } else {
-            log("SUBTITLE SELECT RETURNED after \(String(format: "%.1f", elapsed)) ms; waiting for MPV selection/cache readiness.")
+            log("SUBTITLE SELECT RETURNED after \(String(format: "%.1f", elapsed)) ms; waiting for visibility/slot confirmation.")
             logSubtitleRenderSnapshot("SELECT_RETURN")
         }
     }
@@ -1014,20 +1051,6 @@ final class MPVVideoController: ObservableObject {
         let elapsed = now - pending.requestedAt
         let slotProperty = pending.slot == "secondary" ? "secondary-sid" : "sid"
         let assignedID = getString(context, slotProperty).flatMap(Int.init)
-        let trackCount = max(0, min(getInt(context, "track-list/count"), 100))
-        var selectionOrder: String?
-        if trackCount > 0 {
-            for index in 0..<trackCount {
-                let prefix = "track-list/\(index)"
-                guard getString(context, "\(prefix)/type") == "sub",
-                      getInt(context, "\(prefix)/id") == pending.trackID else { continue }
-                selectionOrder = getString(context, "\(prefix)/main-selection")
-                break
-            }
-        }
-        let expectedOrder = pending.slot == "secondary" ? "1" : "0"
-        let slotConfirmed = assignedID == pending.trackID &&
-            (selectionOrder == nil || selectionOrder == expectedOrder)
         let viaNetwork = getFlag(context, "demuxer-via-network")
         let pausedForCache = getFlag(context, "paused-for-cache")
         let seeking = getFlag(context, "seeking")
@@ -1035,6 +1058,7 @@ final class MPVVideoController: ObservableObject {
         let cachePercent = getDouble(context, "cache-buffering-state")
         let cacheDuration = getDouble(context, "demuxer-cache-duration")
         let cacheReady = !viaNetwork || (cachePercent >= 99.0 && cacheDuration > 0.05)
+        let slotConfirmed = assignedID == pending.trackID
         let ready = slotConfirmed && !pausedForCache && !seeking && !coreIdle && cacheReady
 
         if ready {
@@ -1052,6 +1076,7 @@ final class MPVVideoController: ObservableObject {
                 pendingSubtitleWarmSwitch = nil
                 if result >= 0 {
                     log("SUBTITLE WARM STANDBY COMMITTED: sid=\(pending.trackID), slot=\(pending.slot), stable_cache_samples=\(pending.stableCacheSamples), ready_after_ms=\(String(format: "%.0f", elapsed * 1000)).")
+                    logSubtitleRenderSnapshot("WARM_STANDBY_COMMIT")
                 } else {
                     pendingSubtitleSwitch = nil
                     log("SUBTITLE WARM STANDBY COMMIT FAILED: sid=\(pending.trackID), error=\(errorDescription(result)); previous visibility was preserved where possible.")
@@ -1061,14 +1086,14 @@ final class MPVVideoController: ObservableObject {
             if pending.stableCacheSamples > 0 { pending.stableCacheSamples = 0 }
             pendingSubtitleWarmSwitch = pending
             if elapsed < 0.25 || Int(elapsed * 4) != Int((elapsed - 0.20) * 4) {
-                log("SUBTITLE WARM STANDBY WAITING: sid=\(pending.trackID), slot=\(pending.slot), assigned=\(assignedID.map(String.init) ?? "none"), main_selection=\(selectionOrder ?? "unavailable"), cache_pct=\(String(format: "%.1f", cachePercent)), cache_duration=\(String(format: "%.3f", cacheDuration)), paused_for_cache=\(pausedForCache), seeking=\(seeking), core_idle=\(coreIdle).")
+                log("SUBTITLE WARM STANDBY WAITING: sid=\(pending.trackID), slot=\(pending.slot), assigned=\(assignedID.map(String.init) ?? "none"), cache_pct=\(String(format: "%.1f", cachePercent)), cache_duration=\(String(format: "%.3f", cacheDuration)), paused_for_cache=\(pausedForCache), seeking=\(seeking), core_idle=\(coreIdle).")
             }
         }
 
-        if elapsed > 8.0, pendingSubtitleWarmSwitch != nil {
+        if elapsed > 12.0, pendingSubtitleWarmSwitch != nil {
             pendingSubtitleWarmSwitch = nil
             pendingSubtitleSwitch = nil
-            log("SUBTITLE WARM STANDBY TIMEOUT: sid=\(pending.trackID) was not ready after 8000ms; keeping the previously visible subtitle.")
+            log("SUBTITLE WARM STANDBY TIMEOUT: sid=\(pending.trackID) was not ready after 12000ms; keeping the previously visible subtitle.")
         }
     }
 
@@ -1077,34 +1102,36 @@ final class MPVVideoController: ObservableObject {
         context: OpaquePointer
     ) {
         let primaryID = getString(context, "sid").flatMap(Int.init)
-        let primaryTrack = primaryID.flatMap { id in candidates.first(where: { $0.id == id }) }
-        let primaryLanguage = normalizedLanguage(primaryTrack?.language ?? SubtitlePreferences.shared.preferences.primaryLanguage)
-
-        let bitmapTracks = candidates.filter {
-            $0.id != primaryID && $0.codec.lowercased().contains("pgs")
+        guard let primaryID else {
+            subtitleWarmStandbyConfiguredForCurrentFile = true
+            log("SUBTITLE WARM STANDBY: no primary embedded subtitle selected; first manual selection will prepare a slot.")
+            return
         }
-        let alternatives = bitmapTracks.isEmpty
-            ? candidates.filter { $0.id != primaryID }
-            : bitmapTracks
-        guard let standby = alternatives.first(where: {
+
+        let primaryTrack = candidates.first(where: { $0.id == primaryID })
+        let primaryLanguage = normalizedLanguage(primaryTrack?.language ?? SubtitlePreferences.shared.preferences.primaryLanguage)
+        let alternatives = candidates.filter { $0.id != primaryID }
+        let standby = alternatives.first(where: {
             normalizedLanguage($0.language) == primaryLanguage && primaryLanguage != "none"
-        }) ?? alternatives.first else {
+        }) ?? alternatives.first
+
+        guard let standby else {
             subtitleWarmStandbyConfiguredForCurrentFile = true
             log("SUBTITLE WARM STANDBY: no alternate subtitle track available.")
             return
         }
 
         let result = mpv_set_property_string(context, "secondary-sid", String(standby.id))
-        if result < 0 {
-            log("SUBTITLE WARM STANDBY FAILED: sid=\(standby.id), error=\(errorDescription(result))")
+        guard result >= 0 else {
+            log("SUBTITLE WARM STANDBY FAILED: sid=\(standby.id), error=\(errorDescription(result)); direct selection remains available.")
+            subtitleWarmStandbyConfiguredForCurrentFile = true
             return
         }
 
         _ = mpv_set_property_string(context, "secondary-sub-visibility", "no")
         subtitleWarmStandbyConfiguredForCurrentFile = true
-        log("SUBTITLE WARM STANDBY READY: primary=\(primaryID.map(String.init) ?? "none"), secondary=\(standby.id), codec=\(standby.codec), language=\(standby.language), visible=false")
+        log("SUBTITLE WARM STANDBY PREPARING: primary=\(primaryID), secondary=\(standby.id), codec=\(standby.codec), language=\(standby.language), visible=false. The first switch will wait for this slot to become cache-ready.")
     }
-
 
     // Sample the playback pipeline briefly after a subtitle change. Track selection
     // confirmation is not the same as the first video frame being presented again.
