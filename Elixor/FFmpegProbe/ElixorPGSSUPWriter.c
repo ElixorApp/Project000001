@@ -9,7 +9,7 @@ static int write_be32(FILE *f, uint32_t v) {
     return fwrite(b,1,4,f)==4;
 }
 int elixor_write_sup_packet(FILE *out,const uint8_t *data,int size,uint32_t pts,uint32_t dts) {
-    if (!out || !data || size <= 0) return AVERROR_INVALIDDATA;
+    if (!out || !data || size <= 0) return -EINVAL;
     int offset=0;
     while(offset<size) {
         if(size-offset<3) return AVERROR_INVALIDDATA;
