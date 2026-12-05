@@ -46,8 +46,8 @@ enum ElixorPGSSidecarExtractor {
             let packetCount = report
                 .components(separatedBy: "packets_written=")
                 .dropFirst()
-                .first?
-                .prefix { $0.isNumber }
+                .first
+                .map { String($0.prefix { $0.isNumber }) }
                 .flatMap { Int($0) } ?? 0
             let successful = usable > 13 && packetCount > 0 && (completedWindow || reachedEOF)
 
