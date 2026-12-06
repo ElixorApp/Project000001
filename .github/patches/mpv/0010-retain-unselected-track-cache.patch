@@ -1,7 +1,7 @@
 diff --git a/demux/demux.h b/demux/demux.h
 --- a/demux/demux.h
 +++ b/demux/demux.h
-@@ -66,6 +66,7 @@ struct demux_opts {
+@@ -66,5 +66,6 @@ struct demux_opts {
      int enable_cache;
      bool disk_cache;
 +    bool cache_unselected;
@@ -19,14 +19,14 @@ diff --git a/demux/demux.c b/demux/demux.c
          {"demuxer-readahead-secs", OPT_DOUBLE(min_secs), M_RANGE(0, DBL_MAX)},
          {"demuxer-hysteresis-secs", OPT_DOUBLE(hyst_secs), M_RANGE(0, DBL_MAX)},
          {"demuxer-max-bytes", OPT_BYTE_SIZE(max_bytes),
-@@ -128,6 +129,7 @@ const struct m_sub_options demux_conf = {
+@@ -128,5 +129,6 @@ const struct m_sub_options demux_conf = {
      .defaults = &(const struct demux_opts){
          .enable_cache = -1, // auto
 +        .cache_unselected = false,
          .max_bytes = 150 * 1024 * 1024,
          .max_bytes_bw = 50 * 1024 * 1024,
          .donate_fw = true,
-@@ -900,7 +902,7 @@ static void update_stream_selection_state(struct demux_internal *in,
+@@ -900,6 +902,6 @@ static void update_stream_selection_state(struct demux_internal *in,
          struct demux_cached_range *range = in->ranges[n];
  
 -        if (!ds->selected)
@@ -54,7 +54,7 @@ diff --git a/demux/demux.c b/demux/demux.c
  
      if (in->cache && in->d_user->opts->disk_cache && !dp->is_wrapped_avframe) {
          int64_t pos = demux_cache_write(in->cache, dp);
-@@ -2068,7 +2072,7 @@ static void add_packet_locked(struct sh_stream *stream, demux_packet_t *dp)
+@@ -2068,6 +2072,6 @@ static void add_packet_locked(struct sh_stream *stream, demux_packet_t *dp)
      // (keep in mind that even if the reader went out of data, the queue is not
      // necessarily empty due to the backbuffer)
 -    if (!ds->reader_head && (!ds->skip_to_keyframe || dp->keyframe)) {
@@ -62,7 +62,7 @@ diff --git a/demux/demux.c b/demux/demux.c
          ds->reader_head = dp;
          ds->skip_to_keyframe = false;
      }
-@@ -3740,6 +3740,12 @@ static void execute_cache_seek(struct demux_internal *in,
+@@ -3740,5 +3744,11 @@ static void execute_cache_seek(struct demux_internal *in,
          struct demux_stream *ds = in->streams[n]->ds;
          struct demux_queue *queue = range->streams[n];
  
@@ -74,7 +74,7 @@ diff --git a/demux/demux.c b/demux/demux.c
 +
          struct demux_packet *target = find_seek_target(queue, pts, flags);
          ds->reader_head = target;
-@@ -3983,6 +3987,29 @@ static void refresh_track(struct demux_internal *in, struct sh_stream *stream,
+@@ -3983,6 +3993,30 @@ static void refresh_track(struct demux_internal *in, struct sh_stream *stream,
  {
      struct demux_stream *ds = stream->ds;
      ref_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);
