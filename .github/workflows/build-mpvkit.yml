@@ -8,6 +8,10 @@ on:
       - ".github/workflows/build-mpvkit.yml"
       - ".github/patches/mpv/**"
 
+concurrency:
+  group: mpvkit-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
