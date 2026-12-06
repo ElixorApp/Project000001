@@ -407,7 +407,20 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                 AV_TIME_BASE_Q, subtitle->time_base
             );
 
-            result = avformat_seek_file(format, video_index, INT64_MIN,
+            /* Never allow FFmpeg to satisfy a failed indexed seek by silently
+               falling back to the beginning of a long remote file. A keyframe
+               within two minutes before the target is sufficient for this
+               subtitle window; otherwise fail fast and report the seek miss. */
+            const double max_seek_preroll_seconds = 120.0;
+            int64_t seek_preroll_ts = av_rescale_q(
+                (int64_t)(max_seek_preroll_seconds * AV_TIME_BASE),
+                AV_TIME_BASE_Q, video->time_base
+            );
+            int64_t seek_min = video_target > seek_preroll_ts
+                ? video_target - seek_preroll_ts : 0;
+            double seek_landed_seconds = -1.0;
+            int seek_landing_checked = 0;
+            result = avformat_seek_file(format, video_index, seek_min,
                                          video_target, video_target,
                                          AVSEEK_FLAG_BACKWARD);
             if (result < 0) {
@@ -434,6 +447,25 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                                 snprintf(reason, sizeof(reason), "%s",
                                     result == AVERROR_EOF ? "eof" : stop_reason(&budget));
                                 break;
+                            }
+
+                            /* Validate the actual landing point before accepting
+                               any subtitle packets. Some demuxers can report a
+                               successful seek while returning packets from the
+                               earliest available index entry. */
+                            if (!seek_landing_checked && packet->stream_index == video_index) {
+                                int64_t video_packet_time = packet->pts != AV_NOPTS_VALUE
+                                    ? packet->pts : packet->dts;
+                                if (video_packet_time != AV_NOPTS_VALUE) {
+                                    seek_landing_checked = 1;
+                                    seek_landed_seconds = video_packet_time * av_q2d(video->time_base);
+                                    if (seek_landed_seconds < start_seconds - max_seek_preroll_seconds ||
+                                        seek_landed_seconds > start_seconds + 5.0) {
+                                        snprintf(reason, sizeof(reason), "seek_landed_outside_window");
+                                        av_packet_unref(packet);
+                                        break;
+                                    }
+                                }
                             }
 
                             if (packet->stream_index == stream_index) {
@@ -508,18 +540,19 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                                format->duration != AV_NOPTS_VALUE)
         ? (double)format->duration / AV_TIME_BASE : -1.0;
     double requested_end_seconds = start_seconds + window_seconds;
-    char report[1024];
+    char report[1200];
     snprintf(report, sizeof(report),
         "PGS EXTRACTION: reason=%s; subtitle_stream=%d; video_seek_stream=%d; "
+        "seek_landed_seconds=%.3f; seek_landing_checked=%d; seek_preroll_limit_seconds=120.000; "
         "packets_written=%d; packets_before_window=%d; raw_payload_bytes=%" PRId64
         "; sup_valid=%d; sup_records=%d; complete_display_sets=%d"
         "; first_pts_seconds=%.3f; last_pts_seconds=%.3f; requested_end_seconds=%.3f"
         "; duration_seconds=%.3f; avio_bytes=%" PRId64
         "; budget=%" PRId64 "; elapsed_ms=%" PRId64 "; container=matroska; output=%s",
-        reason, stream_index, video_index, packets_written, packets_before_window,
-        payload_written, sup_valid, sup_records, complete_display_sets,
-        first_written_seconds, last_written_seconds, requested_end_seconds,
-        duration_seconds, bytes, max_bytes, elapsed, output_path);
+        reason, stream_index, video_index, seek_landed_seconds, seek_landing_checked,
+        packets_written, packets_before_window, payload_written, sup_valid, sup_records,
+        complete_display_sets, first_written_seconds, last_written_seconds,
+        requested_end_seconds, duration_seconds, bytes, max_bytes, elapsed, output_path);
 
     if (format) avformat_close_input(&format);
     return av_strdup(report);
