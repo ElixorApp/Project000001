@@ -121,7 +121,7 @@ replace_once(
     "                        cached_count++;\n"
     "                    }\n"
     "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; using normal refresh seek.\\n\",\n"
-    "                            stream->index, cache_pts, cached_count, oldest_pts, newest_pts);\n"
+    "                            stream->index, MP_ADD_PTS(ref_pts, -in->ts_offset), cached_count, oldest_pts, newest_pts);\n"
     "                }\n"
     "                refresh_track(in, stream, ref_pts);\n"
     "            }\n"
