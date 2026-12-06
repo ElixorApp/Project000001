@@ -35,6 +35,7 @@ replace_once(
     "    bool eager;             // try to keep at least 1 packet queued\n",
     "    bool selected;          // user wants packets from this stream\n"
     "    bool cache_unselected; // retain bounded packets for background PGS subtitle switching\n"
+    "    double cache_keyframe_pts; // last synthetic cache boundary for inactive PGS\n"
     "    bool eager;             // try to keep at least 1 packet queued\n",
     "bool cache_unselected;"
 )
@@ -50,6 +51,7 @@ replace_once(
     "    ds->cache_unselected = in->d_thread->is_streaming &&\n"
     "        ds->type == STREAM_SUB &&\n"
     "        strcmp(sh->codec->codec, \"hdmv_pgs_subtitle\") == 0;\n"
+    "    ds->cache_keyframe_pts = MP_NOPTS_VALUE;\n"
     "    if (ds->cache_unselected)\n"
     "        MP_INFO(in, \"Enabling bounded inactive PGS packet retention for stream %d.\\n\", ds->index);\n\n"
     "    if (sh->ff_index < 0)\n",
@@ -241,9 +243,17 @@ replace_once(
 replace_once(
     "demux/demux.c",
     "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n",
-    "    // Give background PGS packets timestamped cache boundaries so MPV's backward-cache pruner retains a usable window.\n"
-    "    if (ds->cache_unselected && !ds->selected)\n"
-    "        dp->keyframe = true;\n\n"
+    "    // Add a synthetic cache boundary only every 15 seconds. Marking every\n"
+    "    // PGS packet as a keyframe makes MPV prune the queue down to a tiny tail.\n"
+    "    if (ds->cache_unselected && !ds->selected) {\n"
+    "        double packet_pts = MP_PTS_OR_DEF(dp->pts, dp->dts);\n"
+    "        if (packet_pts != MP_NOPTS_VALUE &&\n"
+    "            (ds->cache_keyframe_pts == MP_NOPTS_VALUE ||\n"
+    "             packet_pts >= ds->cache_keyframe_pts + 15.0)) {\n"
+    "            dp->keyframe = true;\n"
+    "            ds->cache_keyframe_pts = packet_pts;\n"
+    "        }\n"
+    "    }\n\n"
     "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
     "                in->seeking || ds->sh->attached_picture;\n",
     "Give background PGS packets timestamped cache boundaries"
