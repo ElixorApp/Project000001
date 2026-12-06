@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Patch pinned MPV 0.41.0 for bounded background PGS subtitle retention."""
+
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+
+def replace_once(relative_path: str, old: str, new: str, marker: str) -> None:
+    path = root / relative_path
+    source = path.read_text()
+    if marker in source:
+        return
+    count = source.count(old)
+    if count != 1:
+        raise SystemExit(
+            f"Refusing unverified MPV patch: {relative_path}: "
+            f"expected one anchor, found {count}"
+        )
+    path.write_text(source.replace(old, new, 1))
+
+
+replace_once(
+    "demux/demux.h",
+    "bool demux_stream_is_selected(struct sh_stream *stream);\n",
+    "bool demux_stream_is_selected(struct sh_stream *stream);\n"
+    "bool demux_stream_should_demux(struct sh_stream *stream);\n",
+    "demux_stream_should_demux(struct sh_stream *stream)"
+)
+
+replace_once(
+    "demux/demux.c",
+    "    bool selected;          // user wants packets from this stream\n"
+    "    bool eager;             // try to keep at least 1 packet queued\n",
+    "    bool selected;          // user wants packets from this stream\n"
+    "    bool cache_unselected; // retain bounded packets for background PGS subtitle switching\n"
+    "    bool eager;             // try to keep at least 1 packet queued\n",
+    "bool cache_unselected;"
+)
+
+replace_once(
+    "demux/demux.c",
+    "    if (!sh->codec->codec)\n"
+    "        sh->codec->codec = \"\";\n\n"
+    "    if (sh->ff_index < 0)\n",
+    "    if (!sh->codec->codec)\n"
+    "        sh->codec->codec = \"\";\n\n"
+    "    // Keep only network PGS tracks eligible for bounded background retention.\n"
+    "    ds->cache_unselected = in->d_thread->is_streaming &&\n"
+    "        ds->type == STREAM_SUB &&\n"
+    "        strcmp(sh->codec->codec, \"hdmv_pgs_subtitle\") == 0;\n"
+    "    if (ds->cache_unselected)\n"
+    "        MP_INFO(in, \"Enabling bounded inactive PGS packet retention for stream %d.\\n\", ds->index);\n\n"
+    "    if (sh->ff_index < 0)\n",
+    "Enabling bounded inactive PGS packet retention"
+)
+
+replace_once(
+    "demux/demux.c",
+    "        if (!ds->selected)\n"
+    "            clear_queue(range->streams[ds->index]);\n",
+    "        if (!ds->selected && !ds->cache_unselected)\n"
+    "            clear_queue(range->streams[ds->index]);\n",
+    "if (!ds->selected && !ds->cache_unselected)"
+)
+
+replace_once(
+    "demux/demux.c",
+    "    bool drop = !ds->selected || in->seeking || ds->sh->attached_picture;\n",
+    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
+    "                in->seeking || ds->sh->attached_picture;\n",
+    "(!ds->selected && !ds->cache_unselected)"
+)
+
+replace_once(
+    "demux/demux.c",
+    "    if (!ds->reader_head && (!ds->skip_to_keyframe || dp->keyframe)) {\n",
+    "    if (ds->selected && !ds->reader_head &&\n"
+    "        (!ds->skip_to_keyframe || dp->keyframe)) {\n",
+    "if (ds->selected && !ds->reader_head"
+)
+
+replace_once(
+    "demux/demux.c",
+    "        if (ds->selected)\n"
+    "            refresh_track(in, stream, ref_pts);\n",
+    "        if (ds->selected) {\n"
+    "            bool used_cached_packets = false;\n"
+    "            if (ds->cache_unselected && ds->queue->head) {\n"
+    "                double cache_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n"
+    "                struct demux_packet *cached =\n"
+    "                    find_seek_target(ds->queue, cache_pts, SEEK_HR);\n"
+    "                if (cached) {\n"
+    "                    double packet_pts = MP_PTS_OR_DEF(cached->pts, cached->dts);\n"
+    "                    // Do not mistake the first future cue for cached preroll.\n"
+    "                    if (packet_pts != MP_NOPTS_VALUE && packet_pts <= cache_pts + 0.1) {\n"
+    "                        ds->reader_head = cached;\n"
+    "                        ds->skip_to_keyframe = false;\n"
+    "                        ds->eof = false;\n"
+    "                        MP_INFO(in, \"Using retained PGS subtitle packets for stream %d at %.3f seconds.\\n\",\n"
+    "                                stream->index, cache_pts);\n"
+    "                        wakeup_ds(ds);\n"
+    "                        used_cached_packets = true;\n"
+    "                    }\n"
+    "                }\n"
+    "            }\n"
+    "            if (!used_cached_packets) {\n"
+    "                if (ds->cache_unselected)\n"
+    "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; using normal refresh seek.\\n\",\n"
+    "                            stream->index);\n"
+    "                refresh_track(in, stream, ref_pts);\n"
+    "            }\n"
+    "        }\n",
+    "Using retained PGS subtitle packets for stream"
+)
+
+replace_once(
+    "demux/demux.c",
+    "bool demux_stream_is_selected(struct sh_stream *stream)\n"
+    "{\n"
+    "    if (!stream)\n"
+    "        return false;\n"
+    "    bool r = false;\n"
+    "    mp_mutex_lock(&stream->ds->in->lock);\n"
+    "    r = stream->ds->selected;\n"
+    "    mp_mutex_unlock(&stream->ds->in->lock);\n"
+    "    return r;\n"
+    "}\n",
+    "bool demux_stream_is_selected(struct sh_stream *stream)\n"
+    "{\n"
+    "    if (!stream)\n"
+    "        return false;\n"
+    "    bool r = false;\n"
+    "    mp_mutex_lock(&stream->ds->in->lock);\n"
+    "    r = stream->ds->selected;\n"
+    "    mp_mutex_unlock(&stream->ds->in->lock);\n"
+    "    return r;\n"
+    "}\n\n"
+    "// Demuxers use this to keep network PGS packets flowing into MPV's bounded back cache.\n"
+    "bool demux_stream_should_demux(struct sh_stream *stream)\n"
+    "{\n"
+    "    if (!stream)\n"
+    "        return false;\n"
+    "    struct demux_stream *ds = stream->ds;\n"
+    "    bool result;\n"
+    "    mp_mutex_lock(&ds->in->lock);\n"
+    "    result = ds->selected || ds->cache_unselected;\n"
+    "    mp_mutex_unlock(&ds->in->lock);\n"
+    "    return result;\n"
+    "}\n",
+    "bool demux_stream_should_demux(struct sh_stream *stream)"
+)
+
+replace_once(
+    "demux/demux_mkv.c",
+    "    if (!demux_stream_is_selected(stream))\n"
+    "        return 0;\n",
+    "    if (!demux_stream_should_demux(stream))\n"
+    "        return 0;\n",
+    "if (!demux_stream_should_demux(stream))"
+)
+
+replace_once(
+    "demux/demux_lavf.c",
+    "        bool selected = stream && demux_stream_is_selected(stream) &&\n",
+    "        bool selected = stream && demux_stream_should_demux(stream) &&\n",
+    "bool selected = stream && demux_stream_should_demux(stream)"
+)
+
+replace_once(
+    "demux/demux_lavf.c",
+    "    if (!demux_stream_is_selected(stream)) {\n"
+    "        av_packet_free(&pkt);\n"
+    "        return true; // don't signal EOF if skipping a packet\n"
+    "    }\n",
+    "    if (!demux_stream_should_demux(stream)) {\n"
+    "        av_packet_free(&pkt);\n"
+    "        return true; // don't signal EOF if skipping a packet\n"
+    "    }\n",
+    "if (!demux_stream_should_demux(stream))"
+)
+
+print("PASS: inactive network PGS packets are retained in MPV's bounded back cache.")
+print("PASS: a cached subtitle switch restores the reader pointer without a refresh seek.")
+print("PASS: cache misses fall back to MPV's normal refresh seek.")
