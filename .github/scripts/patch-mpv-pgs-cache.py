@@ -70,7 +70,7 @@ replace_once(
     "    bool drop = !ds->selected || in->seeking || ds->sh->attached_picture;\n",
     "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
     "                in->seeking || ds->sh->attached_picture;\n",
-    "(!ds->selected && !ds->cache_unselected)"
+    "bool drop = (!ds->selected && !ds->cache_unselected)"
 )
 
 replace_once(
