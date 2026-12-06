@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - ".github/workflows/build-mpvkit.yml"
+      - ".github/scripts/patch-mpv-pgs-cache.py"
 
 permissions:
   contents: read
