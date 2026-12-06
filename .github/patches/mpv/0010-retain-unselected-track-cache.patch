@@ -84,7 +84,7 @@ diff --git a/demux/demux.c b/demux/demux.c
 +            ds->eof = false;
 +            ds->refreshing = false;
 +            in->eof = false;
-+            MP_VERBOSE(in, "reuse retained cache for track %d (%s) at %f\\n",
++            MP_VERBOSE(in, "reuse retained cache for track %d (%s) at %f\n",
 +                       stream->index, stream_type_name(ds->type), ref_pts);
 +            wakeup_ds(ds);
 +            return;
