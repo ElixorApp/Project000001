@@ -850,6 +850,18 @@ final class MPVVideoController: ObservableObject {
         preferences: ElixorSubtitlePreferences,
         currentID: Int?
     ) {
+        // A validated Elixor PGS sidecar is an already-prepared external
+        // representation of the chosen embedded PGS stream. Do not let the
+        // automatic language evaluator immediately replace it with the
+        // original embedded track: doing so reassigns sid/secondary-sid and
+        // can flush the network demux cache we are explicitly trying to avoid.
+        if let currentID,
+           let currentTrack = candidates.first(where: { $0.id == currentID }),
+           currentTrack.title.localizedCaseInsensitiveContains("Elixor PGS sidecar") {
+            log("AUTO SUBTITLE SELECTION PRESERVED: validated Elixor PGS sidecar remains active; embedded equivalent will not trigger a demux refresh.")
+            return
+        }
+
         guard preferences.enabled else {
             if currentID != nil { selectSubtitle(nil, source: "automatic-preferences") }
             return
