@@ -522,18 +522,6 @@ static void elixor_verify_muxed_pgs(const char *path, int video_width, int video
         strlcat(report, decode_report, report_size - strlen(report));
     }
 
-    char decode_report[1100];
-    snprintf(decode_report, sizeof(decode_report),
-        "; decoder=pgssub; decoder_open=%d; video_size=%dx%d; decode_packets=%d; "
-        "decode_errors=%d; decoded_subtitles=%d; bitmap_rects=%d; invalid_rects=%d; "
-        "decode_samples=[%s]",
-        decode_open_result, video_width, video_height, decode_packets,
-        decode_errors, decoded_subtitles, bitmap_rects, invalid_rects,
-        decode_samples[0] ? decode_samples : "none");
-
-    /* Keep packet-demux and decoder evidence in one bounded post-mux event. */
-    strlcat(report, decode_report, report_size - strlen(report));
-
     av_packet_free(&packet);
     avformat_close_input(&input);
 }
