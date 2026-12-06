@@ -452,7 +452,7 @@ static void elixor_verify_muxed_pgs(const char *path, int video_width, int video
         }
         const AVCodec *decoder = avcodec_find_decoder(AV_CODEC_ID_HDMV_PGS_SUBTITLE);
         AVCodecContext *decode_context = decoder ? avcodec_alloc_context3(decoder) : NULL;
-        int decode_open_result = AVERROR_DECODER_NOT_FOUND;
+        int decode_open_result = AVERROR(ENOENT);
         int decode_packets = 0, decode_errors = 0, decoded_subtitles = 0;
         int bitmap_rects = 0, invalid_rects = 0;
         char decode_samples[640] = {0};
@@ -463,7 +463,7 @@ static void elixor_verify_muxed_pgs(const char *path, int video_width, int video
         } else if (decode_info_result < 0) {
             decode_open_result = decode_info_result;
         } else if (decode_subtitle_index < 0) {
-            decode_open_result = AVERROR_STREAM_NOT_FOUND;
+            decode_open_result = AVERROR(EINVAL);
         }
         if (decode_context && decode_open_result >= 0) {
             AVPacket *decode_packet = av_packet_alloc();
