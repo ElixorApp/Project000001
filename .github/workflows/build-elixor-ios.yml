@@ -1,6 +1,8 @@
+# Trigger a fresh app build against the latest successful custom MPVKit artifact.
 name: Build Elixor for iOS
 
-# Rebuild after profile navigation UI update
+# Rebuild Elixor 2.0 against the latest successful custom MPVKit artifact
+# Rebuild with repository-level TMDB token secret injection enabled
 # Includes active-profile settings refresh
 
 on:
@@ -27,7 +29,7 @@ jobs:
     runs-on: macos-15-intel
 
     steps:
-      - name: Check out repository
+      - name: Check out Elixor 2.0 foundation branch
         uses: actions/checkout@v4
         with:
           ref: elixor-2.0-foundation
@@ -57,7 +59,7 @@ jobs:
           run-id: ${{ steps.mpvkit-run.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Prepare pinned MPVKit source and all custom frameworks
+      - name: Prepare pinned MPVKit source, custom frameworks, and subtitle probe
         run: |
           set -euo pipefail
           mkdir -p Vendor
@@ -81,7 +83,6 @@ jobs:
                   shutil.copytree(source, destination)
                   copied.append(source.stem)
 
-          print("Copied custom XCFrameworks:", ", ".join(sorted(copied)))
           required = {
               "Libmpv", "Libavcodec", "Libavformat", "Libavfilter",
               "Libavutil", "Libavdevice", "Libswresample", "Libswscale"
@@ -89,6 +90,7 @@ jobs:
           missing = sorted(required - set(copied))
           if missing:
               raise SystemExit("Missing required custom frameworks: " + ", ".join(missing))
+          print("PASS: copied custom frameworks:", ", ".join(sorted(copied)))
 
           manifest = Path("Vendor/MPVKit/Package.swift")
           source = manifest.read_text()
@@ -96,12 +98,10 @@ jobs:
               r'\.binaryTarget\(\s*name: "([^"]+)",\s*url: "[^"]+",\s*checksum: "[^"]+"\s*\)',
               re.MULTILINE
           )
-
           patched = []
           def replace_target(match):
               name = match.group(1)
-              local = framework_root / f"{name}.xcframework"
-              if local.is_dir():
+              if (framework_root / f"{name}.xcframework").is_dir():
                   patched.append(name)
                   return (
                       ".binaryTarget(\n"
@@ -110,19 +110,93 @@ jobs:
                       "        )"
                   )
               return match.group(0)
-
-          updated = pattern.sub(replace_target, source)
+          source = pattern.sub(replace_target, source)
           if not required.issubset(set(patched)):
-              raise SystemExit("Not all required FFmpeg/MPVKit targets were switched to local frameworks.")
+              raise SystemExit("Not all required custom frameworks were wired into MPVKit.")
+          manifest.write_text(source)
+          print("PASS: switched custom framework binary targets to local artifacts.")
+
+          # Stage the app-owned C bridge, SUP validator, and headers inside the temporary MPVKit checkout.
+          target_dir = Path("Vendor/MPVKit/Sources/ElixorSubtitleProbe")
+          include_dir = target_dir / "include"
+          include_dir.mkdir(parents=True, exist_ok=True)
+          shutil.copy2("Elixor/FFmpegProbe/ElixorSubtitleProbe.c", target_dir / "ElixorSubtitleProbe.c")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorSUPValidator.c", target_dir / "ElixorSUPValidator.c")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorPGSSUPWriter.c", target_dir / "ElixorPGSSUPWriter.c")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorSubtitleProbe.h", include_dir / "ElixorSubtitleProbe.h")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorSUPValidator.h", include_dir / "ElixorSUPValidator.h")
+          shutil.copy2("Elixor/FFmpegProbe/ElixorPGSSUPWriter.h", include_dir / "ElixorPGSSUPWriter.h")
+
+          candidates = list(artifact_root.rglob("include/libavformat/avformat.h"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected exactly one generated FFmpeg include tree; found {len(candidates)}")
+          source_include = candidates[0].parent.parent
+          ffmpeg_include = target_dir / "ffmpeg_headers"
+          shutil.copytree(source_include, ffmpeg_include, dirs_exist_ok=True)
+          for relative in ("libavformat/avformat.h", "libavcodec/avcodec.h", "libavutil/avutil.h"):
+              if not (ffmpeg_include / relative).is_file():
+                  raise SystemExit(f"Missing staged FFmpeg header: {relative}")
+          if not (target_dir / "ElixorSubtitleProbe.c").is_file():
+              raise SystemExit("Subtitle probe C source was not staged.")
+          print("PASS: staged subtitle probe source and generated FFmpeg headers.")
+
+          # Inject product and C target into the top-level SwiftPM package arrays.
+          lines = manifest.read_text().splitlines(keepends=True)
+          product_index = next((i for i, line in enumerate(lines) if line.strip() == "products: ["), None)
+          targets_index = next((i for i, line in enumerate(lines) if line.strip() == "targets: ["), None)
+          if product_index is None or targets_index is None:
+              raise SystemExit("Could not locate top-level SwiftPM products/targets arrays.")
+
+          product_end = next((i for i in range(product_index + 1, targets_index) if lines[i].strip() == "],"), targets_index)
+          if 'name: "ElixorSubtitleProbe"' not in "".join(lines[product_index:product_end]):
+              product = '''        .library(
+                      name: "ElixorSubtitleProbe",
+                      targets: ["ElixorSubtitleProbe"]
+                  ),
+          '''
+              lines[product_index + 1:product_index + 1] = product.splitlines(keepends=True)
+              targets_index = next(i for i, line in enumerate(lines) if line.strip() == "targets: [")
+
+          targets_end = next((i for i in range(targets_index + 1, len(lines)) if lines[i].strip() == "],"), None)
+          if targets_end is None:
+              raise SystemExit("Could not locate end of top-level SwiftPM targets array.")
+          if 'name: "ElixorSubtitleProbe"' not in "".join(lines[targets_index:targets_end]):
+              target = '''        .target(
+                      name: "ElixorSubtitleProbe",
+                      dependencies: ["_FFmpeg"],
+                      path: "Sources/ElixorSubtitleProbe",
+                      publicHeadersPath: "include",
+                      cSettings: [
+                          .headerSearchPath("ffmpeg_headers")
+                      ]
+                  ),
+          '''
+              lines[targets_index + 1:targets_index + 1] = target.splitlines(keepends=True)
+
+          updated = "".join(lines)
+          if updated.count('name: "ElixorSubtitleProbe"') != 2:
+              raise SystemExit("Probe package product/target patch did not validate.")
           manifest.write_text(updated)
-          print("Patched SwiftPM targets to custom local frameworks:", ", ".join(sorted(patched)))
+          print("PASS: injected ElixorSubtitleProbe package product and target.")
           PY
 
-          echo "===== Verify local custom framework references ====="
-          grep -n -E 'name: "(Libmpv|Libavcodec|Libavformat|Libavfilter|Libavutil|Libavdevice|Libswresample|Libswscale)"' Vendor/MPVKit/Package.swift
+          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/ElixorSubtitleProbe.c
+          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/include/ElixorSubtitleProbe.h
+          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/ffmpeg_headers/libavformat/avformat.h
+          grep -n -E 'name: "ElixorSubtitleProbe"' Vendor/MPVKit/Package.swift
           test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
-          test -d Vendor/MPVKit/Frameworks/Libavcodec.xcframework
           test -d Vendor/MPVKit/Frameworks/Libavformat.xcframework
+
+      - name: Run standalone SUP validator regression tests
+        run: |
+          set -euo pipefail
+          clang -std=c11 -Wall -Wextra -Werror \
+            -I Elixor/FFmpegProbe \
+            Elixor/FFmpegProbe/ElixorSUPValidator.c \
+            Elixor/FFmpegProbe/ElixorPGSSUPWriter.c \
+            Tests/ElixorSUPValidatorTests.c \
+            -o /tmp/elixor-sup-validator-tests
+          /tmp/elixor-sup-validator-tests
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -131,7 +205,14 @@ jobs:
         run: xcodegen generate
 
       - name: Build iOS app
+        env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
         run: |
+          set -euo pipefail
+          if [ -z "${TMDB_READ_ACCESS_TOKEN:-}" ]; then
+            echo "ERROR: TMDB_READ_ACCESS_TOKEN repository secret is empty or unavailable."
+            exit 1
+          fi
           xcodebuild \
             -project Elixor.xcodeproj \
             -scheme Elixor \
@@ -139,6 +220,25 @@ jobs:
             -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Inject and verify TMDB token in app bundle
+        env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          INFO_PLIST="build/Build/Products/Release-iphoneos/Elixor.app/Info.plist"
+          test -f "$INFO_PLIST"
+          if [ -z "${TMDB_READ_ACCESS_TOKEN:-}" ]; then
+            echo "ERROR: TMDB_READ_ACCESS_TOKEN repository secret is empty or unavailable."
+            exit 1
+          fi
+          /usr/libexec/PlistBuddy -c "Add :TMDBReadAccessToken string $TMDB_READ_ACCESS_TOKEN" "$INFO_PLIST"
+          INJECTED_TOKEN=$(/usr/libexec/PlistBuddy -c "Print :TMDBReadAccessToken" "$INFO_PLIST")
+          if [ -z "$INJECTED_TOKEN" ] || [ "$INJECTED_TOKEN" != "$TMDB_READ_ACCESS_TOKEN" ]; then
+            echo "ERROR: TMDB token injection verification failed."
+            exit 1
+          fi
+          echo "PASS: TMDB Read Access Token is present in the app bundle."
 
       - name: Verify final app links the custom FFmpeg runtime APIs
         run: |
