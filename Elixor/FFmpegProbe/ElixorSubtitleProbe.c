@@ -368,9 +368,22 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
     FILE *out = NULL;
     int packets_written = 0;
     int packets_before_window = 0;
+    int packets_after_window = 0;
+    int total_packets_read = 0;
+    int selected_packets_seen = 0;
+    int selected_packets_missing_timestamp = 0;
     int64_t payload_written = 0;
+    int64_t first_selected_pts = AV_NOPTS_VALUE;
+    int64_t first_selected_dts = AV_NOPTS_VALUE;
+    int64_t last_selected_pts = AV_NOPTS_VALUE;
+    int64_t last_selected_dts = AV_NOPTS_VALUE;
+    double first_selected_seconds = -1.0;
+    double last_selected_seconds = -1.0;
     double first_written_seconds = -1.0;
     double last_written_seconds = -1.0;
+    int64_t video_target = AV_NOPTS_VALUE;
+    int64_t subtitle_start = AV_NOPTS_VALUE;
+    int64_t subtitle_end = AV_NOPTS_VALUE;
     int video_index = -1;
     char reason[64] = "open_failed";
 
@@ -394,15 +407,15 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                stream time base. Seeking directly on a sparse PGS stream can
                fail to find a resync point and silently fall back to the file's
                earliest indexed point. */
-            int64_t video_target = av_rescale_q(
+            video_target = av_rescale_q(
                 (int64_t)(start_seconds * AV_TIME_BASE),
                 AV_TIME_BASE_Q, video->time_base
             );
-            int64_t subtitle_start = av_rescale_q(
+            subtitle_start = av_rescale_q(
                 (int64_t)(start_seconds * AV_TIME_BASE),
                 AV_TIME_BASE_Q, subtitle->time_base
             );
-            int64_t subtitle_end = av_rescale_q(
+            subtitle_end = av_rescale_q(
                 (int64_t)((start_seconds + window_seconds) * AV_TIME_BASE),
                 AV_TIME_BASE_Q, subtitle->time_base
             );
@@ -429,12 +442,24 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                                     result == AVERROR_EOF ? "eof" : stop_reason(&budget));
                                 break;
                             }
+                            total_packets_read++;
 
                             if (packet->stream_index == stream_index) {
+                                selected_packets_seen++;
+                                if (first_selected_pts == AV_NOPTS_VALUE) first_selected_pts = packet->pts;
+                                if (first_selected_dts == AV_NOPTS_VALUE) first_selected_dts = packet->dts;
+                                last_selected_pts = packet->pts;
+                                last_selected_dts = packet->dts;
                                 int64_t packet_time = packet->pts != AV_NOPTS_VALUE
                                     ? packet->pts : packet->dts;
-                                if (packet_time != AV_NOPTS_VALUE) {
+                                if (packet_time == AV_NOPTS_VALUE) {
+                                    selected_packets_missing_timestamp++;
+                                } else {
+                                    double packet_seconds = packet_time * av_q2d(subtitle->time_base);
+                                    if (first_selected_seconds < 0.0) first_selected_seconds = packet_seconds;
+                                    last_selected_seconds = packet_seconds;
                                     if (packet_time > subtitle_end) {
+                                        packets_after_window++;
                                         av_packet_unref(packet);
                                         snprintf(reason, sizeof(reason), "window_complete");
                                         break;
@@ -497,18 +522,60 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                                format->duration != AV_NOPTS_VALUE)
         ? (double)format->duration / AV_TIME_BASE : -1.0;
     double requested_end_seconds = start_seconds + window_seconds;
-    char report[1024];
+    double video_start_seconds = -1.0;
+    double subtitle_stream_start_seconds = -1.0;
+    double format_start_seconds = -1.0;
+    double video_time_base = 0.0;
+    double subtitle_time_base = 0.0;
+    if (format && video_index >= 0 && video_index < (int)format->nb_streams) {
+        AVStream *video = format->streams[video_index];
+        video_time_base = av_q2d(video->time_base);
+        if (video->start_time != AV_NOPTS_VALUE)
+            video_start_seconds = video->start_time * video_time_base;
+    }
+    if (format && stream_index >= 0 && stream_index < (int)format->nb_streams) {
+        AVStream *subtitle = format->streams[stream_index];
+        subtitle_time_base = av_q2d(subtitle->time_base);
+        if (subtitle->start_time != AV_NOPTS_VALUE)
+            subtitle_stream_start_seconds = subtitle->start_time * subtitle_time_base;
+    }
+    if (format && format->start_time != AV_NOPTS_VALUE)
+        format_start_seconds = (double)format->start_time / AV_TIME_BASE;
+    double first_selected_pts_seconds = first_selected_pts == AV_NOPTS_VALUE || subtitle_time_base <= 0.0
+        ? -1.0 : first_selected_pts * subtitle_time_base;
+    double first_selected_dts_seconds = first_selected_dts == AV_NOPTS_VALUE || subtitle_time_base <= 0.0
+        ? -1.0 : first_selected_dts * subtitle_time_base;
+    double last_selected_pts_seconds = last_selected_pts == AV_NOPTS_VALUE || subtitle_time_base <= 0.0
+        ? -1.0 : last_selected_pts * subtitle_time_base;
+    double last_selected_dts_seconds = last_selected_dts == AV_NOPTS_VALUE || subtitle_time_base <= 0.0
+        ? -1.0 : last_selected_dts * subtitle_time_base;
+    char report[2048];
     snprintf(report, sizeof(report),
         "PGS EXTRACTION: reason=%s; subtitle_stream=%d; video_seek_stream=%d; "
-        "packets_written=%d; packets_before_window=%d; raw_payload_bytes=%" PRId64
-        "; sup_valid=%d; sup_records=%d; complete_display_sets=%d"
-        "; first_pts_seconds=%.3f; last_pts_seconds=%.3f; requested_end_seconds=%.3f"
-        "; duration_seconds=%.3f; avio_bytes=%" PRId64
-        "; budget=%" PRId64 "; elapsed_ms=%" PRId64 "; container=matroska; output=%s",
-        reason, stream_index, video_index, packets_written, packets_before_window,
-        payload_written, sup_valid, sup_records, complete_display_sets,
-        first_written_seconds, last_written_seconds, requested_end_seconds,
-        duration_seconds, bytes, max_bytes, elapsed, output_path);
+        "packets_read_total=%d; selected_packets_seen=%d; packets_written=%d; "
+        "packets_before_window=%d; packets_after_window=%d; selected_packets_missing_timestamp=%d; "
+        "raw_payload_bytes=%" PRId64 "; sup_valid=%d; sup_records=%d; complete_display_sets=%d; "
+        "first_selected_seconds=%.3f; last_selected_seconds=%.3f; "
+        "first_selected_pts_seconds=%.3f; first_selected_dts_seconds=%.3f; "
+        "last_selected_pts_seconds=%.3f; last_selected_dts_seconds=%.3f; "
+        "first_written_seconds=%.3f; last_written_seconds=%.3f; "
+        "requested_start_seconds=%.3f; requested_end_seconds=%.3f; "
+        "video_time_base=%.9f; subtitle_time_base=%.9f; "
+        "video_start_seconds=%.3f; subtitle_start_seconds=%.3f; format_start_seconds=%.3f; "
+        "video_target=%" PRId64 "; subtitle_start=%" PRId64 "; subtitle_end=%" PRId64 "; "
+        "duration_seconds=%.3f; avio_bytes=%" PRId64 "; budget=%" PRId64
+        "; elapsed_ms=%" PRId64 "; container=matroska; output=%s",
+        reason, stream_index, video_index, total_packets_read, selected_packets_seen,
+        packets_written, packets_before_window, packets_after_window,
+        selected_packets_missing_timestamp, payload_written, sup_valid, sup_records,
+        complete_display_sets, first_selected_seconds, last_selected_seconds,
+        first_selected_pts_seconds, first_selected_dts_seconds,
+        last_selected_pts_seconds, last_selected_dts_seconds,
+        first_written_seconds, last_written_seconds, start_seconds, requested_end_seconds,
+        video_time_base, subtitle_time_base, video_start_seconds,
+        subtitle_stream_start_seconds, format_start_seconds,
+        video_target, subtitle_start, subtitle_end, duration_seconds,
+        bytes, max_bytes, elapsed, output_path);
 
     if (format) avformat_close_input(&format);
     return av_strdup(report);
