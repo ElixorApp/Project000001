@@ -731,6 +731,16 @@ final class MPVVideoController: ObservableObject {
                 try? FileManager.default.removeItem(at: old)
             }
             self.externalPGSByTrackID[pgsTrack.id] = sidecar
+            guard let activeMPV = self.mpv else {
+                self.log("PGS SIDECAR MPV LOAD SKIPPED: playback engine stopped before sidecar load.")
+                return
+            }
+            let loadPosition = self.getDouble(activeMPV, "time-pos")
+            func reportValue(_ key: String) -> String {
+                guard let tail = report.components(separatedBy: "\(key)=").dropFirst().first else { return "unavailable" }
+                return String(tail.split(separator: ";", maxSplits: 1).first ?? "unavailable")
+            }
+            self.log("PGS SIDECAR LOAD TIMING: requested_position=\(String(format: "%.3f", position)); load_position=\(String(format: "%.3f", loadPosition)); extraction_ms=\(reportValue("elapsed_ms")); first_written=\(reportValue("first_written_seconds")); last_written=\(reportValue("last_written_seconds")); requested_end=\(reportValue("requested_end_seconds"))")
             // Lock automatic subtitle preference changes before MPV publishes the
             // newly-added external track. Otherwise the track-list change alters
             // the preference signature and the evaluator can immediately assign
@@ -739,7 +749,7 @@ final class MPVVideoController: ObservableObject {
             self.lastSubtitlePreferenceSignature = ""
             self.log("PGS SIDECAR SELECTION LOCK: automatic subtitle reassignment is suspended for this file while the validated sidecar is active.")
             let result = self.command(["sub-add", sidecar.path, "select", "Elixor PGS sidecar", pgsTrack.language])
-            self.log("PGS SIDECAR MPV LOAD: result=\(self.errorDescription(result)); path=\(sidecar.lastPathComponent). Automatic embedded-track selection is locked to protect the active sidecar.")
+            self.log("PGS SIDECAR MPV LOAD: result=\(self.errorDescription(result)); path=\(sidecar.lastPathComponent); load_position=\(String(format: "%.3f", loadPosition)). Automatic embedded-track selection is locked to protect the active sidecar.")
         }
     }
 
