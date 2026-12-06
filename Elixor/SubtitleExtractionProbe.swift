@@ -18,7 +18,7 @@ enum ElixorSubtitleExtractionProbe {
 }
 
 
-/// Produces a short, timestamped Matroska PGS sidecar around the current playback position.
+/// Produces a bounded, timestamped Matroska PGS sidecar ahead of the current playback position.
 enum ElixorPGSSidecarExtractor {
     private static func reportValue(_ key: String, in report: String) -> Double? {
         guard let tail = report.components(separatedBy: "\(key)=").dropFirst().first,
@@ -36,7 +36,7 @@ enum ElixorPGSSidecarExtractor {
             let report = url.absoluteString.withCString { source in
                 output.path.withCString { destination -> String in
                     guard let result = elixor_extract_pgs_window(
-                        source, Int32(streamIndex), max(0, position - 3), 5,
+                        source, Int32(streamIndex), max(0, position - 3), 45,
                         destination, 96 * 1024 * 1024, 30_000
                     ) else { return "PGS EXTRACTION: bridge returned no result." }
                     defer { elixor_subtitle_probe_free(result) }
