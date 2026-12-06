@@ -68,8 +68,7 @@ replace_once(
 replace_once(
     "demux/demux.c",
     "    bool drop = !ds->selected || in->seeking || ds->sh->attached_picture;\n",
-    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
-    "                in->seeking || ds->sh->attached_picture;\n",
+    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n",
     "(!ds->selected && !ds->cache_unselected)"
 )
 
