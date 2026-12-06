@@ -341,6 +341,106 @@ cleanup:
 }
 
 
+
+/* Reopen the completed Matroska sidecar through FFmpeg and inspect the
+   packets the demuxer will actually hand to MPV. This is deliberately
+   read-only: it does not alter the muxed file or claim decoder rendering. */
+static void elixor_verify_muxed_pgs(const char *path, char *report, size_t report_size) {
+    if (!report || report_size == 0) return;
+    snprintf(report, report_size, "post_mux=not_run");
+    AVFormatContext *input = NULL;
+    int open_result = avformat_open_input(&input, path, NULL, NULL);
+    if (open_result < 0) {
+        snprintf(report, report_size, "post_mux=open_failed_%d", open_result);
+        return;
+    }
+    int info_result = avformat_find_stream_info(input, NULL);
+    int subtitle_index = -1;
+    for (unsigned int i = 0; i < input->nb_streams; i++) {
+        AVStream *st = input->streams[i];
+        if (st->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE) {
+            subtitle_index = (int)i;
+            break;
+        }
+    }
+    if (info_result < 0 || subtitle_index < 0) {
+        snprintf(report, report_size, "post_mux=stream_info_failed_%d; subtitle_stream=%d",
+                 info_result, subtitle_index);
+        avformat_close_input(&input);
+        return;
+    }
+
+    AVStream *subtitle = input->streams[subtitle_index];
+    const AVCodecDescriptor *desc = avcodec_descriptor_get(subtitle->codecpar->codec_id);
+    const char *codec = desc ? desc->name : "unknown";
+    AVPacket *packet = av_packet_alloc();
+    if (!packet) {
+        snprintf(report, report_size, "post_mux=packet_alloc_failed");
+        avformat_close_input(&input);
+        return;
+    }
+
+    int count = 0, valid = 0, malformed = 0, unknown = 0;
+    int64_t first_pts = AV_NOPTS_VALUE, last_pts = AV_NOPTS_VALUE;
+    int64_t first_dts = AV_NOPTS_VALUE, last_dts = AV_NOPTS_VALUE;
+    int64_t min_pts = INT64_MAX, max_pts = INT64_MIN;
+    int64_t total_bytes = 0;
+    char samples[720] = {0};
+    int read_result = 0;
+    while ((read_result = av_read_frame(input, packet)) >= 0) {
+        if (packet->stream_index == subtitle_index) {
+            count++;
+            total_bytes += packet->size;
+            if (packet->pts != AV_NOPTS_VALUE) {
+                if (first_pts == AV_NOPTS_VALUE) first_pts = packet->pts;
+                last_pts = packet->pts;
+                if (packet->pts < min_pts) min_pts = packet->pts;
+                if (packet->pts > max_pts) max_pts = packet->pts;
+            }
+            if (packet->dts != AV_NOPTS_VALUE) {
+                if (first_dts == AV_NOPTS_VALUE) first_dts = packet->dts;
+                last_dts = packet->dts;
+            }
+            const char *framing = pgs_framing(packet->data, packet->size);
+            if (!strcmp(framing, "matroska_pgs_segments_valid")) valid++;
+            else if (strstr(framing, "truncated") || strstr(framing, "trailing")) malformed++;
+            else unknown++;
+            if (count <= 8) {
+                char prefix[40] = {0};
+                packet_prefix_hex(packet->data, packet->size, prefix, sizeof(prefix));
+                char item[150];
+                double pts_s = packet->pts == AV_NOPTS_VALUE ? -1.0 :
+                    packet->pts * av_q2d(subtitle->time_base);
+                double dts_s = packet->dts == AV_NOPTS_VALUE ? -1.0 :
+                    packet->dts * av_q2d(subtitle->time_base);
+                snprintf(item, sizeof(item), "%sp%d{pts=%.3f,dts=%.3f,size=%d,frame=%s,head=%s}",
+                    samples[0] ? "|" : "", count, pts_s, dts_s, packet->size, framing, prefix);
+                strlcat(samples, item, sizeof(samples));
+            }
+        }
+        av_packet_unref(packet);
+    }
+
+    double first_s = first_pts == AV_NOPTS_VALUE ? -1.0 : first_pts * av_q2d(subtitle->time_base);
+    double last_s = last_pts == AV_NOPTS_VALUE ? -1.0 : last_pts * av_q2d(subtitle->time_base);
+    double min_s = min_pts == INT64_MAX ? -1.0 : min_pts * av_q2d(subtitle->time_base);
+    double max_s = max_pts == INT64_MIN ? -1.0 : max_pts * av_q2d(subtitle->time_base);
+    snprintf(report, report_size,
+        "post_mux=readback; codec=%s; stream=%d; time_base=%d/%d; packets=%d; "
+        "framing_valid=%d; framing_malformed=%d; framing_unknown=%d; bytes=%" PRId64 "; "
+        "first_pts=%.3f; last_pts=%.3f; min_pts=%.3f; max_pts=%.3f; "
+        "first_dts=%.3f; last_dts=%.3f; read_status=%d; samples=[%s]",
+        codec, subtitle_index, subtitle->time_base.num, subtitle->time_base.den,
+        count, valid, malformed, unknown, total_bytes, first_s, last_s, min_s, max_s,
+        first_dts == AV_NOPTS_VALUE ? -1.0 : first_dts * av_q2d(subtitle->time_base),
+        last_dts == AV_NOPTS_VALUE ? -1.0 : last_dts * av_q2d(subtitle->time_base),
+        read_result, samples[0] ? samples : "none");
+
+    av_packet_free(&packet);
+    avformat_close_input(&input);
+}
+
+
 /* Extract only a requested subtitle stream and short playback window.
    Returns a text report; caller owns and removes the output file. */
 char *elixor_extract_pgs_window(const char *url, int stream_index,
@@ -599,13 +699,17 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
 
     int sup_records = 0, complete_display_sets = 0;
     int sup_valid = elixor_validate_sup_file(raw_output_path, &sup_records, &complete_display_sets);
+    char post_mux_report[1800] = "post_mux=not_run";
     int window_finished = strcmp(reason, "window_complete") == 0 || strcmp(reason, "eof") == 0;
     if (window_finished && !sup_valid) {
         snprintf(reason, sizeof(reason), "sup_validation_failed");
     } else if (window_finished && sup_valid) {
         int mux_result = elixor_mux_sup_to_matroska(raw_output_path, output_path);
-        if (mux_result < 0)
+        if (mux_result < 0) {
             snprintf(reason, sizeof(reason), "matroska_mux_error_%d", mux_result);
+        } else {
+            elixor_verify_muxed_pgs(output_path, post_mux_report, sizeof(post_mux_report));
+        }
     }
     remove(raw_output_path);
 
@@ -642,7 +746,7 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
         ? -1.0 : last_selected_pts * subtitle_time_base;
     double last_selected_dts_seconds = last_selected_dts == AV_NOPTS_VALUE || subtitle_time_base <= 0.0
         ? -1.0 : last_selected_dts * subtitle_time_base;
-    char report[2304];
+    char report[4200];
     snprintf(report, sizeof(report),
         "PGS EXTRACTION: reason=%s; subtitle_stream=%d; video_seek_stream=%d; "
         "packets_read_total=%d; selected_packets_seen=%d; packets_written=%d; "
@@ -658,7 +762,7 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
         "video_start_seconds=%.3f; subtitle_start_seconds=%.3f; format_start_seconds=%.3f; "
         "video_target=%" PRId64 "; subtitle_start=%" PRId64 "; subtitle_end=%" PRId64 "; "
         "duration_seconds=%.3f; avio_bytes=%" PRId64 "; budget=%" PRId64
-        "; elapsed_ms=%" PRId64 "; container=matroska; output=%s",
+        "; elapsed_ms=%" PRId64 "; container=matroska; output=%s; %s",
         reason, stream_index, video_index, total_packets_read, selected_packets_seen,
         packets_written, packets_before_window, packets_context_included, packets_boundary_included,
         packets_after_window, selected_packets_missing_timestamp, payload_written, sup_valid,
@@ -669,7 +773,7 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
         video_time_base, subtitle_time_base, video_start_seconds,
         subtitle_stream_start_seconds, format_start_seconds,
         video_target, subtitle_start, subtitle_end, duration_seconds,
-        bytes, max_bytes, elapsed, output_path);
+        bytes, max_bytes, elapsed, output_path, post_mux_report);
 
     if (format) avformat_close_input(&format);
     return av_strdup(report);
