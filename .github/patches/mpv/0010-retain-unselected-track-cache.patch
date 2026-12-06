@@ -31,6 +31,16 @@ diff --git a/demux/demux_lavf.c b/demux/demux_lavf.c
          av_packet_free(&pkt);
          return true; // don't signal EOF if skipping a packet
      }
+diff --git a/demux/demux_mkv.c b/demux/demux_mkv.c
+--- a/demux/demux_mkv.c
++++ b/demux/demux_mkv.c
+@@ -3023,3 +3023,5 @@ static int handle_block(demuxer_t *demuxer, struct block_info *block_info)
+-    if (!demux_stream_is_selected(stream))
++    if (!demux_stream_is_selected(stream) &&
++        !(stream && demuxer->opts->cache_unselected &&
++          (stream->type == STREAM_AUDIO || stream->type == STREAM_SUB)))
+         return 0;
+ 
 diff --git a/demux/demux.c b/demux/demux.c
 --- a/demux/demux.c
 +++ b/demux/demux.c
