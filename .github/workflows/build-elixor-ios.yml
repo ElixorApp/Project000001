@@ -1,3 +1,4 @@
+# Trigger a fresh app build against the latest successful custom MPVKit artifact.
 name: Build Elixor for iOS
 
 # Rebuild Elixor 2.0 against the latest successful custom MPVKit artifact
