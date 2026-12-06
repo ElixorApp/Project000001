@@ -203,6 +203,13 @@ replace_once(
     "find_cached_subtitle_packet(struct demux_queue *queue"
 )
 
+replace_once(
+    "demux/demux.c",
+    "                    find_seek_target(ds->queue, cache_pts, SEEK_HR);",
+    "                    find_cached_subtitle_packet(ds->queue, cache_pts);",
+    "find_cached_subtitle_packet(ds->queue, cache_pts)"
+)
+
 print("PASS: inactive network PGS packets are retained in MPV's bounded back cache.")
 print("PASS: a cached subtitle switch restores the reader pointer without a refresh seek.")
 print("PASS: cache misses fall back to MPV's normal refresh seek.")
