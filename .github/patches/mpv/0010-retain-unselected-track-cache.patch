@@ -11,7 +11,7 @@ diff --git a/demux/demux.h b/demux/demux.h
 diff --git a/demux/demux_lavf.c b/demux/demux_lavf.c
 --- a/demux/demux_lavf.c
 +++ b/demux/demux_lavf.c
-@@ -593,6 +593,8 @@ static void select_tracks(struct demuxer *demuxer, int start)
+@@ -593,8 +593,10 @@ static void select_tracks(struct demuxer *demuxer, int start)
      lavf_priv_t *priv = demuxer->priv;
      for (int n = start; n < priv->num_streams; n++) {
          struct sh_stream *stream = priv->streams[n]->sh;
