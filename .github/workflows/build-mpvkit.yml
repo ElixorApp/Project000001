@@ -163,17 +163,17 @@ jobs:
           # apply the same patch directly when the cached checkout already exists.
           MPV_SOURCE="$GITHUB_WORKSPACE/MPVKit/dist/libmpv-v0.41.0"
           if [ -d "$MPV_SOURCE/.git" ]; then
-            if git -C "$MPV_SOURCE" apply --check "$PATCH_TARGET"; then
-              git -C "$MPV_SOURCE" apply "$PATCH_TARGET"
-              echo "PASS: applied retained unselected-track cache patch to cached MPV source."
-            elif git -C "$MPV_SOURCE" apply --reverse --check "$PATCH_TARGET"; then
-              echo "PASS: retained unselected-track cache patch is already applied."
-            else
-              echo "ERROR: retained unselected-track cache patch does not apply cleanly."
-              exit 1
-            fi
+            # Match MPVKit BaseBuild.beforeBuild(): reset the cached MPV checkout
+            # and apply the complete ordered patch series, including any revised
+            # Elixor patch, so cached builds cannot silently miss newer changes.
+            git -C "$MPV_SOURCE" checkout .
+            for patch in "$GITHUB_WORKSPACE"/MPVKit/Sources/BuildScripts/patch/libmpv/*.patch; do
+              [ -f "$patch" ] || continue
+              git -C "$MPV_SOURCE" apply "$patch"
+            done
+            echo "PASS: reset cached MPV source and applied the complete MPV patch series."
           else
-            echo "PASS: patch staged for fresh MPV source checkout."
+            echo "PASS: patch series staged for fresh MPV source checkout."
           fi
 
       # Preserve the cached MPV Meson build directory. The build script above
