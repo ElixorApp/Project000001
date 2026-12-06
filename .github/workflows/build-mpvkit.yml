@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - ".github/workflows/build-mpvkit.yml"
+      - ".github/patches/mpv/**"
 
 permissions:
   contents: read
@@ -144,6 +145,33 @@ jobs:
           print("PASS: incremental Meson compilation patch applied.")
           print("PASS: FFmpeg HTTPS, TLS, GnuTLS and TrueHD options explicitly enabled.")
           PY
+
+      - name: Stage and apply Elixor retained-track cache patch
+        run: |
+          set -euo pipefail
+          PATCH_NAME="0010-retain-unselected-track-cache.patch"
+          PATCH_SOURCE="$GITHUB_WORKSPACE/.github/patches/mpv/$PATCH_NAME"
+          PATCH_TARGET="$GITHUB_WORKSPACE/MPVKit/Sources/BuildScripts/patch/libmpv/$PATCH_NAME"
+          mkdir -p "$(dirname "$PATCH_TARGET")"
+          cp "$PATCH_SOURCE" "$PATCH_TARGET"
+
+          # BaseBuild applies patch files when it creates a fresh MPV source tree.
+          # The incremental workflow also restores that source tree from cache, so
+          # apply the same patch directly when the cached checkout already exists.
+          MPV_SOURCE="$GITHUB_WORKSPACE/MPVKit/dist/libmpv-0.41.0"
+          if [ -d "$MPV_SOURCE/.git" ]; then
+            if git -C "$MPV_SOURCE" apply --check "$PATCH_TARGET"; then
+              git -C "$MPV_SOURCE" apply "$PATCH_TARGET"
+              echo "PASS: applied retained unselected-track cache patch to cached MPV source."
+            elif git -C "$MPV_SOURCE" apply --reverse --check "$PATCH_TARGET"; then
+              echo "PASS: retained unselected-track cache patch is already applied."
+            else
+              echo "ERROR: retained unselected-track cache patch does not apply cleanly."
+              exit 1
+            fi
+          else
+            echo "PASS: patch staged for fresh MPV source checkout."
+          fi
 
       # Preserve the cached MPV Meson build directory. The build script above
       # reconfigures it and compiles incrementally; FFmpeg remains at the same
