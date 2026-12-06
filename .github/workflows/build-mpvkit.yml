@@ -149,6 +149,25 @@ jobs:
       # reconfigures it and compiles incrementally; FFmpeg remains at the same
       # stable dist/FFmpeg path and is verified after linking.
 
+      - name: Apply bounded inactive PGS packet cache patch to MPV
+        working-directory: MPVKit
+        run: |
+          set -euo pipefail
+          MPV_SRC="dist/libmpv-v0.41.0"
+
+          # A warm cache already contains the pinned source with MPVKit's patches.
+          # On a cold cache, reproduce BaseBuild's clone-and-patch sequence first.
+          if [ ! -d "$MPV_SRC" ]; then
+            mkdir -p dist
+            git clone --recursive --depth 1 --branch v0.41.0 https://github.com/mpv-player/mpv "$MPV_SRC"
+            for patch_file in Sources/BuildScripts/patch/libmpv/*.patch; do
+              [ -f "$patch_file" ] || continue
+              git -C "$MPV_SRC" apply "$PWD/$patch_file"
+            done
+          fi
+
+          python3 ../.github/scripts/patch-mpv-pgs-cache.py "$MPV_SRC"
+
       - name: Build MPVKit for iOS
         working-directory: MPVKit
         run: |
