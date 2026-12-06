@@ -707,6 +707,17 @@ final class MPVVideoController: ObservableObject {
             self.pgsExtractionInProgress = false
             self.isSubtitleProbeRunning = false
             self.subtitleProbeReport = report
+
+            // The diagnostics store caps each entry at 1,200 characters. Keep
+            // the post-mux FFmpeg readback in its own event so the packet-level
+            // evidence cannot be truncated by the longer extraction summary.
+            if let marker = report.range(of: "; post_mux=") {
+                let readback = String(report[marker.upperBound...])
+                    .components(separatedBy: "; file_bytes=").first ?? ""
+                self.log("PGS POST-MUX READBACK: \(readback)")
+            } else {
+                self.log("PGS POST-MUX READBACK: missing from extraction report.")
+            }
             self.log(report)
 
             guard let sidecar else {
