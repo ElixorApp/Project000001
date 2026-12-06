@@ -1104,7 +1104,7 @@ final class MPVVideoController: ObservableObject {
             let started = CACurrentMediaTime()
             self.subtitleFrameProbeStartedAt = started
             self.subtitleFrameProbeLastAt = started
-            self.subtitleFrameProbeLastPosition = getDouble(context, "time-pos")
+            self.subtitleFrameProbeLastPosition = self.getDouble(context, "time-pos")
             let timer = DispatchSource.makeTimerSource(queue: self.eventQueue)
             self.subtitleFrameProbeTimer = timer
             timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(10))
@@ -1122,13 +1122,13 @@ final class MPVVideoController: ObservableObject {
                     self.log("SUBTITLE FRAME TIMELINE END: duration_ms=8000")
                     return
                 }
-                let position = getDouble(context, "time-pos")
+                let position = self.getDouble(context, "time-pos")
                 let delta = self.subtitleFrameProbeLastPosition.isFinite && position.isFinite
                     ? (position - self.subtitleFrameProbeLastPosition) * 1000 : .nan
                 let interval = (now - self.subtitleFrameProbeLastAt) * 1000
                 self.subtitleFrameProbeLastAt = now
                 self.subtitleFrameProbeLastPosition = position
-                self.log("SUBTITLE FRAME TIMELINE: elapsed_ms=\(String(format: "%.0f", elapsed * 1000)), sample_interval_ms=\(String(format: "%.0f", interval)), time_pos=\(String(format: "%.3f", position)), position_delta_ms=\(String(format: "%.1f", delta)), pause=\(getFlag(context, "pause")), paused_for_cache=\(getFlag(context, "paused-for-cache")), seeking=\(getFlag(context, "seeking")), core_idle=\(getFlag(context, "core-idle")), sid=\(getString(context, "sid") ?? "none"), secondary_sid=\(getString(context, "secondary-sid") ?? "none"), sub_visible=\(getFlag(context, "sub-visibility")), secondary_visible=\(getFlag(context, "secondary-sub-visibility")), decoder_drops=\(getInt(context, "decoder-frame-drop-count")), vo_drops=\(getInt(context, "frame-drop-count")), vo_delayed=\(getInt(context, "vo-delayed-frame-count")), current_vo=\(getString(context, "current-vo") ?? "unknown"))")
+                self.log("SUBTITLE FRAME TIMELINE: elapsed_ms=\(String(format: "%.0f", elapsed * 1000)), sample_interval_ms=\(String(format: "%.0f", interval)), time_pos=\(String(format: "%.3f", position)), position_delta_ms=\(String(format: "%.1f", delta)), pause=\(self.getFlag(context, "pause")), paused_for_cache=\(self.getFlag(context, "paused-for-cache")), seeking=\(self.getFlag(context, "seeking")), core_idle=\(self.getFlag(context, "core-idle")), sid=\(self.getString(context, "sid") ?? "none"), secondary_sid=\(self.getString(context, "secondary-sid") ?? "none"), sub_visible=\(self.getFlag(context, "sub-visibility")), secondary_visible=\(self.getFlag(context, "secondary-sub-visibility")), decoder_drops=\(self.getInt(context, "decoder-frame-drop-count")), vo_drops=\(self.getInt(context, "frame-drop-count")), vo_delayed=\(self.getInt(context, "vo-delayed-frame-count")), current_vo=\(self.getString(context, "current-vo") ?? "unknown"))")
             }
             timer.resume()
             self.log("SUBTITLE FRAME TIMELINE BEGIN: independent 100ms sampler started on MPV event queue.")
