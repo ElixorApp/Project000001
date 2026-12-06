@@ -30,7 +30,7 @@ diff --git a/demux/demux.c b/demux/demux.c
          struct demux_cached_range *range = in->ranges[n];
  
 -        if (!ds->selected)
-+        if (!ds->selected && !in->d_user->opts->cache_unselected)
++        if (!ds->selected && !(in->d_user->opts->cache_unselected && in->seekable_cache))
              clear_queue(range->streams[ds->index]);
  
          update_seek_ranges(range);
@@ -39,7 +39,7 @@ diff --git a/demux/demux.c b/demux/demux.c
      struct demux_queue *queue = ds->queue;
  
 -    bool drop = !ds->selected || in->seeking || ds->sh->attached_picture;
-+    bool keep_unselected = in->d_user->opts->cache_unselected;
++    bool keep_unselected = in->d_user->opts->cache_unselected && in->seekable_cache;
 +    bool drop = (!ds->selected && !keep_unselected) || in->seeking || ds->sh->attached_picture;
  
      if (!drop) {
@@ -62,6 +62,18 @@ diff --git a/demux/demux.c b/demux/demux.c
          ds->reader_head = dp;
          ds->skip_to_keyframe = false;
      }
+@@ -3740,6 +3740,12 @@ static void execute_cache_seek(struct demux_internal *in,
+         struct demux_stream *ds = in->streams[n]->ds;
+         struct demux_queue *queue = range->streams[n];
+ 
++        if (in->d_user->opts->cache_unselected && in->seekable_cache && !ds->selected) {
++            ds->reader_head = NULL;
++            ds->skip_to_keyframe = false;
++            continue;
++        }
++
+         struct demux_packet *target = find_seek_target(queue, pts, flags);
+         ds->reader_head = target;
 @@ -3983,6 +3987,29 @@ static void refresh_track(struct demux_internal *in, struct sh_stream *stream,
  {
      struct demux_stream *ds = stream->ds;
@@ -71,7 +83,7 @@ diff --git a/demux/demux.c b/demux/demux.c
 +    // resume this track directly from those packets instead of refreshing the
 +    // entire demuxer. This keeps the active video/audio queues intact and
 +    // avoids a network re-read when the requested position is still cached.
-+    if (in->d_user->opts->cache_unselected) {
++    if (in->d_user->opts->cache_unselected && in->seekable_cache) {
 +        struct demux_queue *queue = ds->queue;
 +        struct demux_packet *target = find_seek_target(queue, ref_pts, SEEK_HR);
 +        if (target && queue->seek_start != MP_NOPTS_VALUE &&
