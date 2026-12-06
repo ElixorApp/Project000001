@@ -372,6 +372,8 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
     double first_written_seconds = -1.0;
     double last_written_seconds = -1.0;
     int video_index = -1;
+    double seek_landed_seconds = -1.0;
+    int seek_landing_checked = 0;
     char reason[64] = "open_failed";
 
     if (result >= 0 && stream_index < (int)format->nb_streams &&
@@ -418,8 +420,6 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
             );
             int64_t seek_min = video_target > seek_preroll_ts
                 ? video_target - seek_preroll_ts : 0;
-            double seek_landed_seconds = -1.0;
-            int seek_landing_checked = 0;
             result = avformat_seek_file(format, video_index, seek_min,
                                          video_target, video_target,
                                          AVSEEK_FLAG_BACKWARD);
