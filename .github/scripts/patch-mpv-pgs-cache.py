@@ -219,6 +219,18 @@ replace_once(
     "double cache_pts = switch_pts - 10.0;"
 )
 
+replace_once(
+    "demux/demux.c",
+    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
+    "                in->seeking || ds->sh->attached_picture;\n",
+    "    // Give background PGS packets timestamped cache boundaries so MPV's backward-cache pruner retains a usable window.\n"
+    "    if (ds->cache_unselected && !ds->selected)\n"
+    "        dp->keyframe = true;\n\n"
+    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
+    "                in->seeking || ds->sh->attached_picture;\n",
+    "Give background PGS packets timestamped cache boundaries"
+)
+
 print("PASS: inactive network PGS packets are retained in MPV's bounded back cache.")
 print("PASS: a cached subtitle switch restores the reader pointer without a refresh seek.")
 print("PASS: cache misses fall back to MPV's normal refresh seek.")
