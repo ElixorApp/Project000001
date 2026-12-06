@@ -210,6 +210,15 @@ replace_once(
     "find_cached_subtitle_packet(ds->queue, cache_pts)"
 )
 
+replace_once(
+    "demux/demux.c",
+    "                double cache_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n",
+    "                double switch_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n"
+    "                // MPV's MKV high-resolution subtitle seek can add 10 seconds of index preroll.\n"
+    "                double cache_pts = switch_pts - 10.0;\n",
+    "double cache_pts = switch_pts - 10.0;"
+)
+
 print("PASS: inactive network PGS packets are retained in MPV's bounded back cache.")
 print("PASS: a cached subtitle switch restores the reader pointer without a refresh seek.")
 print("PASS: cache misses fall back to MPV's normal refresh seek.")
