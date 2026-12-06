@@ -720,8 +720,15 @@ final class MPVVideoController: ObservableObject {
                 try? FileManager.default.removeItem(at: old)
             }
             self.externalPGSByTrackID[pgsTrack.id] = sidecar
+            // Lock automatic subtitle preference changes before MPV publishes the
+            // newly-added external track. Otherwise the track-list change alters
+            // the preference signature and the evaluator can immediately assign
+            // an embedded subtitle to secondary-sid, flushing the network cache.
+            self.manualSubtitleOverrideForCurrentFile = true
+            self.lastSubtitlePreferenceSignature = ""
+            self.log("PGS SIDECAR SELECTION LOCK: automatic subtitle reassignment is suspended for this file while the validated sidecar is active.")
             let result = self.command(["sub-add", sidecar.path, "select", "Elixor PGS sidecar", pgsTrack.language])
-            self.log("PGS SIDECAR MPV LOAD: result=\(self.errorDescription(result)); path=\(sidecar.lastPathComponent). Video demuxer/cache telemetry will determine whether this avoids the embedded-track flush.")
+            self.log("PGS SIDECAR MPV LOAD: result=\(self.errorDescription(result)); path=\(sidecar.lastPathComponent). Automatic embedded-track selection is locked to protect the active sidecar.")
         }
     }
 
