@@ -90,7 +90,7 @@ replace_once(
     "            if (ds->cache_unselected && ds->queue->head) {\n"
     "                double cache_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n"
     "                struct demux_packet *cached =\n"
-    "                    find_seek_target(ds->queue, cache_pts, SEEK_HR);\n"
+    "                    find_cached_subtitle_packet(ds->queue, cache_pts);\n"
     "                if (cached) {\n"
     "                    double packet_pts = MP_PTS_OR_DEF(cached->pts, cached->dts);\n"
     "                    // Do not mistake the first future cue for cached preroll.\n"
@@ -179,6 +179,28 @@ replace_once(
     "        return true; // don't signal EOF if skipping a packet\n"
     "    }\n",
     "if (!demux_stream_should_demux(stream))"
+)
+
+replace_once(
+    "demux/demux.c",
+    "void demuxer_select_track(struct demuxer *demuxer, struct sh_stream *stream,\n"
+    "                          double ref_pts, bool selected)\n",
+    "static struct demux_packet *find_cached_subtitle_packet(struct demux_queue *queue, double pts)\n"
+    "{\n"
+    "    struct demux_packet *best = NULL;\n"
+    "    for (struct demux_packet *dp = queue->head; dp; dp = dp->next) {\n"
+    "        double packet_pts = MP_PTS_OR_DEF(dp->pts, dp->dts);\n"
+    "        if (packet_pts == MP_NOPTS_VALUE)\n"
+    "            continue;\n"
+    "        if (packet_pts > pts)\n"
+    "            break;\n"
+    "        best = dp;\n"
+    "    }\n"
+    "    return best;\n"
+    "}\n\n"
+    "void demuxer_select_track(struct demuxer *demuxer, struct sh_stream *stream,\n"
+    "                          double ref_pts, bool selected)\n",
+    "find_cached_subtitle_packet(struct demux_queue *queue"
 )
 
 print("PASS: inactive network PGS packets are retained in MPV's bounded back cache.")
