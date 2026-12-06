@@ -77,7 +77,8 @@ replace_once(
     "    if (!ds->reader_head && (!ds->skip_to_keyframe || dp->keyframe)) {\n",
     "    if (ds->selected && !ds->reader_head &&\n"
     "        (!ds->skip_to_keyframe || dp->keyframe)) {\n",
-    "if (ds->selected && !ds->reader_head"
+    "if (ds->selected && !ds->reader_head &&\n"
+    "        (!ds->skip_to_keyframe || dp->keyframe))"
 )
 
 replace_once(
