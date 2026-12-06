@@ -311,8 +311,13 @@ static int elixor_mux_sup_to_matroska(const char *sup_path, const char *mkv_path
             goto cleanup;
         }
 
-        packet->pts = (int64_t)read_be32(header + 2);
-        packet->dts = (int64_t)read_be32(header + 6);
+        /* SUP timestamps are always 90 kHz. Matroska may rewrite the stream
+           time base during avformat_write_header(), so convert using the FINAL
+           muxer-selected time base rather than assigning raw 90 kHz ticks. */
+        packet->pts = av_rescale_q((int64_t)read_be32(header + 2),
+                                   (AVRational){1, 90000}, stream->time_base);
+        packet->dts = av_rescale_q((int64_t)read_be32(header + 6),
+                                   (AVRational){1, 90000}, stream->time_base);
         packet->duration = 0;
         packet->stream_index = stream->index;
         packet->pos = -1;
