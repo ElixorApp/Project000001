@@ -8,6 +8,29 @@ diff --git a/demux/demux.h b/demux/demux.h
      int64_t max_bytes;
      int64_t max_bytes_bw;
      bool donate_fw;
+diff --git a/demux/demux_lavf.c b/demux/demux_lavf.c
+--- a/demux/demux_lavf.c
++++ b/demux/demux_lavf.c
+@@ -593,6 +593,8 @@ static void select_tracks(struct demuxer *demuxer, int start)
+     lavf_priv_t *priv = demuxer->priv;
+     for (int n = start; n < priv->num_streams; n++) {
+         struct sh_stream *stream = priv->streams[n]->sh;
+         AVStream *st = priv->avfc->streams[n];
+-        bool selected = stream && demux_stream_is_selected(stream) &&
++        bool selected = stream && (demux_stream_is_selected(stream) ||
++                                    (demuxer->opts->cache_unselected &&
++                                     (stream->type == STREAM_AUDIO || stream->type == STREAM_SUB))) &&
+                         !stream->attached_picture;
+         st->discard = selected ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+     }
+@@ -1245,4 +1247,6 @@ static bool demux_lavf_read_packet(struct demuxer *demux,
+-    if (!demux_stream_is_selected(stream)) {
++    if (!demux_stream_is_selected(stream) &&
++        !(stream && demux->opts->cache_unselected &&
++          (stream->type == STREAM_AUDIO || stream->type == STREAM_SUB))) {
+         av_packet_free(&pkt);
+         return true; // don't signal EOF if skipping a packet
+     }
 diff --git a/demux/demux.c b/demux/demux.c
 --- a/demux/demux.c
 +++ b/demux/demux.c
