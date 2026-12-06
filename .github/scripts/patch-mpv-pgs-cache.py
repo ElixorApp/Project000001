@@ -68,7 +68,8 @@ replace_once(
 replace_once(
     "demux/demux.c",
     "    bool drop = !ds->selected || in->seeking || ds->sh->attached_picture;\n",
-    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n",
+    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
+    "                in->seeking || ds->sh->attached_picture;\n",
     "(!ds->selected && !ds->cache_unselected)"
 )
 
@@ -221,8 +222,7 @@ replace_once(
 
 replace_once(
     "demux/demux.c",
-    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
-    "                in->seeking || ds->sh->attached_picture;\n",
+    "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n",
     "    // Give background PGS packets timestamped cache boundaries so MPV's backward-cache pruner retains a usable window.\n"
     "    if (ds->cache_unselected && !ds->selected)\n"
     "        dp->keyframe = true;\n\n"
