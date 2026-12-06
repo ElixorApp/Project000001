@@ -422,6 +422,12 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                         snprintf(reason, sizeof(reason), "packet_allocation_error");
                     } else {
                         reason[0] = 0;
+                        int packets_after_window = 0;
+                        /* Subtitle packet timestamps are not guaranteed to be
+                           monotonic in demux queue order. Do not stop at the
+                           first future packet: later queued packets can still
+                           belong to the requested interval. Require a run of
+                           future packets before declaring the window complete. */
                         while (!probe_interrupt(&budget)) {
                             result = av_read_frame(format, packet);
                             if (result < 0) {
@@ -435,10 +441,15 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                                     ? packet->pts : packet->dts;
                                 if (packet_time != AV_NOPTS_VALUE) {
                                     if (packet_time > subtitle_end) {
+                                        packets_after_window++;
                                         av_packet_unref(packet);
-                                        snprintf(reason, sizeof(reason), "window_complete");
-                                        break;
+                                        if (packets_after_window >= 24) {
+                                            snprintf(reason, sizeof(reason), "window_complete");
+                                            break;
+                                        }
+                                        continue;
                                     }
+                                    packets_after_window = 0;
                                     if (packet_time < subtitle_start) {
                                         packets_before_window++;
                                         av_packet_unref(packet);
