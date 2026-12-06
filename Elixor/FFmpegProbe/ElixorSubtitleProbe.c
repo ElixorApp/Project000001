@@ -437,57 +437,90 @@ static void elixor_verify_muxed_pgs(const char *path, int video_width, int video
         read_result, samples[0] ? samples : "none");
 
     /* Decode the demuxed Matroska packets with the exact FFmpeg PGS
-       decoder linked into this MPVKit build. The sidecar has no video stream,
-       so supply the source video's dimensions for PGS object-bound checks. */
-    const AVCodec *decoder = avcodec_find_decoder(AV_CODEC_ID_HDMV_PGS_SUBTITLE);
-    AVCodecContext *decode_context = decoder ? avcodec_alloc_context3(decoder) : NULL;
-    int decode_open_result = AVERROR_DECODER_NOT_FOUND;
-    int decode_packets = 0, decode_errors = 0, decoded_subtitles = 0;
-    int bitmap_rects = 0, invalid_rects = 0;
-    char decode_samples[640] = {0};
-    if (decode_context) {
-        decode_context->width = video_width;
-        decode_context->height = video_height;
-        decode_open_result = avcodec_open2(decode_context, decoder, NULL);
-    }
-    if (decode_context && decode_open_result >= 0) {
-        if (av_seek_frame(input, subtitle_index, INT64_MIN, AVSEEK_FLAG_BACKWARD) < 0) {
-            /* A freshly opened sidecar is already positioned at its beginning. */
-        }
-        av_packet_unref(packet);
-        while (av_read_frame(input, packet) >= 0) {
-            if (packet->stream_index == subtitle_index) {
-                AVSubtitle decoded = {0};
-                int got_subtitle = 0;
-                int decode_result = avcodec_decode_subtitle2(
-                    decode_context, &decoded, &got_subtitle, packet);
-                decode_packets++;
-                if (decode_result < 0) decode_errors++;
-                if (got_subtitle > 0) {
-                    decoded_subtitles++;
-                    for (unsigned int r = 0; r < decoded.num_rects; r++) {
-                        AVSubtitleRect *rect = decoded.rects[r];
-                        if (rect && rect->type == SUBTITLE_BITMAP &&
-                            rect->w > 0 && rect->h > 0 && rect->data[0] && rect->data[1]) {
-                            bitmap_rects++;
-                        } else {
-                            invalid_rects++;
-                        }
-                    }
-                }
-                if (decode_packets <= 8) {
-                    char item[120];
-                    snprintf(item, sizeof(item), "%sp%d{ret=%d,got=%d,rects=%u}",
-                        decode_samples[0] ? "|" : "", decode_packets,
-                        decode_result, got_subtitle, decoded.num_rects);
-                    strlcat(decode_samples, item, sizeof(decode_samples));
-                }
-                if (got_subtitle > 0) avsubtitle_free(&decoded);
+       decoder linked into this MPVKit build. Reopen the sidecar so decoder
+       validation has an independent read from packet inspection. */
+    AVFormatContext *decode_input = NULL;
+    int decode_input_result = avformat_open_input(&decode_input, path, NULL, NULL);
+    if (decode_input_result >= 0) {
+        int decode_info_result = avformat_find_stream_info(decode_input, NULL);
+        int decode_subtitle_index = -1;
+        for (unsigned int i = 0; i < decode_input->nb_streams; i++) {
+            if (decode_input->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE) {
+                decode_subtitle_index = (int)i;
+                break;
             }
-            av_packet_unref(packet);
         }
+        const AVCodec *decoder = avcodec_find_decoder(AV_CODEC_ID_HDMV_PGS_SUBTITLE);
+        AVCodecContext *decode_context = decoder ? avcodec_alloc_context3(decoder) : NULL;
+        int decode_open_result = AVERROR_DECODER_NOT_FOUND;
+        int decode_packets = 0, decode_errors = 0, decoded_subtitles = 0;
+        int bitmap_rects = 0, invalid_rects = 0;
+        char decode_samples[640] = {0};
+        if (decode_context && decode_info_result >= 0 && decode_subtitle_index >= 0) {
+            decode_context->width = video_width;
+            decode_context->height = video_height;
+            decode_open_result = avcodec_open2(decode_context, decoder, NULL);
+        } else if (decode_info_result < 0) {
+            decode_open_result = decode_info_result;
+        } else if (decode_subtitle_index < 0) {
+            decode_open_result = AVERROR_STREAM_NOT_FOUND;
+        }
+        if (decode_context && decode_open_result >= 0) {
+            AVPacket *decode_packet = av_packet_alloc();
+            if (decode_packet) {
+                while (av_read_frame(decode_input, decode_packet) >= 0) {
+                    if (decode_packet->stream_index == decode_subtitle_index) {
+                        AVSubtitle decoded = {0};
+                        int got_subtitle = 0;
+                        int decode_result = avcodec_decode_subtitle2(
+                            decode_context, &decoded, &got_subtitle, decode_packet);
+                        decode_packets++;
+                        if (decode_result < 0) decode_errors++;
+                        if (got_subtitle > 0) {
+                            decoded_subtitles++;
+                            for (unsigned int r = 0; r < decoded.num_rects; r++) {
+                                AVSubtitleRect *rect = decoded.rects[r];
+                                if (rect && rect->type == SUBTITLE_BITMAP &&
+                                    rect->w > 0 && rect->h > 0 && rect->data[0] && rect->data[1]) {
+                                    bitmap_rects++;
+                                } else {
+                                    invalid_rects++;
+                                }
+                            }
+                        }
+                        if (decode_packets <= 8) {
+                            char item[120];
+                            snprintf(item, sizeof(item), "%sp%d{ret=%d,got=%d,rects=%u}",
+                                decode_samples[0] ? "|" : "", decode_packets,
+                                decode_result, got_subtitle, decoded.num_rects);
+                            strlcat(decode_samples, item, sizeof(decode_samples));
+                        }
+                        if (got_subtitle > 0) avsubtitle_free(&decoded);
+                    }
+                    av_packet_unref(decode_packet);
+                }
+                av_packet_free(&decode_packet);
+            } else {
+                decode_open_result = AVERROR(ENOMEM);
+            }
+        }
+        if (decode_context) avcodec_free_context(&decode_context);
+
+        char decode_report[1100];
+        snprintf(decode_report, sizeof(decode_report),
+            "; decoder=pgssub; decoder_open=%d; video_size=%dx%d; decode_packets=%d; "
+            "decode_errors=%d; decoded_subtitles=%d; bitmap_rects=%d; invalid_rects=%d; "
+            "decode_samples=[%s]",
+            decode_open_result, video_width, video_height, decode_packets,
+            decode_errors, decoded_subtitles, bitmap_rects, invalid_rects,
+            decode_samples[0] ? decode_samples : "none");
+        strlcat(report, decode_report, report_size - strlen(report));
+        avformat_close_input(&decode_input);
+    } else {
+        char decode_report[128];
+        snprintf(decode_report, sizeof(decode_report), "; decoder_input_open=%d", decode_input_result);
+        strlcat(report, decode_report, report_size - strlen(report));
     }
-    if (decode_context) avcodec_free_context(&decode_context);
 
     char decode_report[1100];
     snprintf(decode_report, sizeof(decode_report),
