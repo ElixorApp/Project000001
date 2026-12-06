@@ -121,6 +121,10 @@ final class MPVVideoController: ObservableObject {
     private var pendingSubtitleWarmSwitch: PendingSubtitleWarmSwitch?
     private var subtitleTelemetryUntil: CFTimeInterval = 0
     private var lastSubtitleTelemetryAt: CFTimeInterval = 0
+    private var subtitleFrameProbeTimer: DispatchSourceTimer?
+    private var subtitleFrameProbeStartedAt: CFTimeInterval = 0
+    private var subtitleFrameProbeLastAt: CFTimeInterval = 0
+    private var subtitleFrameProbeLastPosition: Double = .nan
     private var manualSubtitleOverrideForCurrentFile = false
     private var subtitleWarmStandbyConfiguredForCurrentFile = false
     private var subtitleRangeProbe: SubtitleRangeProbe?
@@ -412,6 +416,8 @@ final class MPVVideoController: ObservableObject {
                 lastObservedSubtitleTrackID = nil
                 pendingSubtitleSwitch = nil
                 pendingSubtitleWarmSwitch = nil
+                subtitleFrameProbeTimer?.cancel()
+                subtitleFrameProbeTimer = nil
                 manualSubtitleOverrideForCurrentFile = false
                 subtitleWarmStandbyConfiguredForCurrentFile = false
                 log("SUBTITLE STATE RESET: new file loaded; automatic preferences re-enabled.")
@@ -942,6 +948,7 @@ final class MPVVideoController: ObservableObject {
         lastSubtitleTelemetryAt = 0
         log("SUBTITLE SELECT BEGIN: sid=\(value), language=\(requestedTrack?.language ?? "unknown"), title=\(requestedTrack?.title ?? "unknown"), codec=\(requestedTrack?.codec ?? "unknown"), source=\(source), primary_slot=\(currentPrimaryID.map(String.init) ?? "none"), secondary_slot=\(currentSecondaryID.map(String.init) ?? "none"), visible_slot=\(primaryVisible ? "primary" : (secondaryVisible ? "secondary" : "off"))")
         log("SUBTITLE PLAYBACK TELEMETRY WINDOW: 8000ms; sampling cache, seek, A/V clock, and frame-drop state.")
+        startSubtitleFrameTimelineProbe()
 
         var result: CInt = 0
         if let id {
@@ -1088,6 +1095,46 @@ final class MPVVideoController: ObservableObject {
     }
 
 
+    // Independent event-queue sampler: MPV property-change events can become sparse
+    // during a stall, so sampling only from refresh() can miss the interruption.
+    private func startSubtitleFrameTimelineProbe() {
+        eventQueue.async { [weak self] in
+            guard let self, let context = self.mpv, !self.isStopping else { return }
+            self.subtitleFrameProbeTimer?.cancel()
+            let started = CACurrentMediaTime()
+            self.subtitleFrameProbeStartedAt = started
+            self.subtitleFrameProbeLastAt = started
+            self.subtitleFrameProbeLastPosition = getDouble(context, "time-pos")
+            let timer = DispatchSource.makeTimerSource(queue: self.eventQueue)
+            self.subtitleFrameProbeTimer = timer
+            timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(10))
+            timer.setEventHandler { [weak self] in
+                guard let self, let context = self.mpv, !self.isStopping else {
+                    self?.subtitleFrameProbeTimer?.cancel()
+                    self?.subtitleFrameProbeTimer = nil
+                    return
+                }
+                let now = CACurrentMediaTime()
+                let elapsed = now - self.subtitleFrameProbeStartedAt
+                if elapsed > 8.0 {
+                    self.subtitleFrameProbeTimer?.cancel()
+                    self.subtitleFrameProbeTimer = nil
+                    self.log("SUBTITLE FRAME TIMELINE END: duration_ms=8000")
+                    return
+                }
+                let position = getDouble(context, "time-pos")
+                let delta = self.subtitleFrameProbeLastPosition.isFinite && position.isFinite
+                    ? (position - self.subtitleFrameProbeLastPosition) * 1000 : .nan
+                let interval = (now - self.subtitleFrameProbeLastAt) * 1000
+                self.subtitleFrameProbeLastAt = now
+                self.subtitleFrameProbeLastPosition = position
+                self.log("SUBTITLE FRAME TIMELINE: elapsed_ms=\(String(format: "%.0f", elapsed * 1000)), sample_interval_ms=\(String(format: "%.0f", interval)), time_pos=\(String(format: "%.3f", position)), position_delta_ms=\(String(format: "%.1f", delta)), pause=\(getFlag(context, "pause")), paused_for_cache=\(getFlag(context, "paused-for-cache")), seeking=\(getFlag(context, "seeking")), core_idle=\(getFlag(context, "core-idle")), sid=\(getString(context, "sid") ?? "none"), secondary_sid=\(getString(context, "secondary-sid") ?? "none"), sub_visible=\(getFlag(context, "sub-visibility")), secondary_visible=\(getFlag(context, "secondary-sub-visibility")), decoder_drops=\(getInt(context, "decoder-frame-drop-count")), vo_drops=\(getInt(context, "frame-drop-count")), vo_delayed=\(getInt(context, "vo-delayed-frame-count")), current_vo=\(getString(context, "current-vo") ?? "unknown"))")
+            }
+            timer.resume()
+            self.log("SUBTITLE FRAME TIMELINE BEGIN: independent 100ms sampler started on MPV event queue.")
+        }
+    }
+
     // Sample the playback pipeline briefly after a subtitle change. Track selection
     // confirmation is not the same as the first video frame being presented again.
     // These read-only samples distinguish cache stalls, seeks, decoder drops, and VO delays.
@@ -1162,6 +1209,8 @@ final class MPVVideoController: ObservableObject {
         guard mpv != nil else { return }
         subtitleRangeProbe?.cancel()
         subtitleRangeProbe = nil
+        subtitleFrameProbeTimer?.cancel()
+        subtitleFrameProbeTimer = nil
         for (_, sidecar) in externalPGSByTrackID {
             try? FileManager.default.removeItem(at: sidecar)
         }
