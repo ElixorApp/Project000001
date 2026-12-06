@@ -1,6 +1,7 @@
 #include "ElixorSubtitleProbe.h"
 #include "ElixorSUPValidator.h"
 #include <libavformat/avformat.h>
+#include <libavcodec/avcodec.h>
 #include <libavcodec/codec_desc.h>
 #include <libavutil/dict.h>
 #include <libavutil/mem.h>
