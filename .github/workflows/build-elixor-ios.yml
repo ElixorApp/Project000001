@@ -265,3 +265,5 @@ jobs:
           name: Elixor-unsigned-IPA
           path: Elixor-unsigned.ipa
           retention-days: 30
+
+# Rebuild trigger: consume the latest successful MPVKit artifact, including the PGS cache lookup fix.
