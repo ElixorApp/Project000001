@@ -161,7 +161,7 @@ jobs:
           # BaseBuild applies patch files when it creates a fresh MPV source tree.
           # The incremental workflow also restores that source tree from cache, so
           # apply the same patch directly when the cached checkout already exists.
-          MPV_SOURCE="$GITHUB_WORKSPACE/MPVKit/dist/libmpv-0.41.0"
+          MPV_SOURCE="$GITHUB_WORKSPACE/MPVKit/dist/libmpv-v0.41.0"
           if [ -d "$MPV_SOURCE/.git" ]; then
             if git -C "$MPV_SOURCE" apply --check "$PATCH_TARGET"; then
               git -C "$MPV_SOURCE" apply "$PATCH_TARGET"
