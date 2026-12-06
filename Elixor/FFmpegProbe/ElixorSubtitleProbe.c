@@ -369,6 +369,8 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
     int packets_written = 0;
     int packets_before_window = 0;
     int packets_after_window = 0;
+    int packets_context_included = 0;
+    int packets_boundary_included = 0;
     int total_packets_read = 0;
     int selected_packets_seen = 0;
     int selected_packets_missing_timestamp = 0;
@@ -431,9 +433,11 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                     snprintf(reason, sizeof(reason), "file_open_error");
                 } else {
                     AVPacket *packet = av_packet_alloc();
-                    if (!packet) {
+                    AVPacket *pendingSubtitlePacket = av_packet_alloc();
+                    if (!packet || !pendingSubtitlePacket) {
                         snprintf(reason, sizeof(reason), "packet_allocation_error");
                     } else {
+                        int hasPendingSubtitlePacket = 0;
                         reason[0] = 0;
                         while (!probe_interrupt(&budget)) {
                             result = av_read_frame(format, packet);
@@ -452,44 +456,128 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
                                 last_selected_dts = packet->dts;
                                 int64_t packet_time = packet->pts != AV_NOPTS_VALUE
                                     ? packet->pts : packet->dts;
+
                                 if (packet_time == AV_NOPTS_VALUE) {
                                     selected_packets_missing_timestamp++;
                                 } else {
                                     double packet_seconds = packet_time * av_q2d(subtitle->time_base);
                                     if (first_selected_seconds < 0.0) first_selected_seconds = packet_seconds;
                                     last_selected_seconds = packet_seconds;
+
+                                    /* PGS packets are sparse display events. A packet whose
+                                       PTS precedes the requested window may remain on screen
+                                       throughout it. Resolve the previous packet's interval
+                                       using its explicit duration, or the next PGS packet PTS
+                                       when Matroska does not provide a duration. */
+                                    if (hasPendingSubtitlePacket) {
+                                        int64_t pendingTime =
+                                            pendingSubtitlePacket->pts != AV_NOPTS_VALUE
+                                            ? pendingSubtitlePacket->pts : pendingSubtitlePacket->dts;
+                                        int64_t pendingEnd = pendingTime;
+                                        if (pendingSubtitlePacket->duration > 0) {
+                                            pendingEnd += pendingSubtitlePacket->duration;
+                                        } else if (packet_time > pendingTime) {
+                                            pendingEnd = packet_time;
+                                        }
+                                        int overlapsWindow = pendingTime <= subtitle_end &&
+                                            pendingEnd >= subtitle_start;
+                                        if (overlapsWindow && pendingSubtitlePacket->size > 0) {
+                                            int64_t pts90k = pendingSubtitlePacket->pts == AV_NOPTS_VALUE
+                                                ? 0 : av_rescale_q(pendingSubtitlePacket->pts, subtitle->time_base, (AVRational){1, 90000});
+                                            int64_t dts90k = pendingSubtitlePacket->dts == AV_NOPTS_VALUE
+                                                ? pts90k : av_rescale_q(pendingSubtitlePacket->dts, subtitle->time_base, (AVRational){1, 90000});
+                                            int wr = elixor_write_sup_packet(out, pendingSubtitlePacket->data,
+                                                pendingSubtitlePacket->size, (uint32_t)pts90k, (uint32_t)dts90k);
+                                            if (wr < 0) {
+                                                snprintf(reason, sizeof(reason), "invalid_pgs_or_write_error");
+                                                av_packet_unref(pendingSubtitlePacket);
+                                                hasPendingSubtitlePacket = 0;
+                                                av_packet_unref(packet);
+                                                break;
+                                            }
+                                            double writtenSeconds = pendingTime * av_q2d(subtitle->time_base);
+                                            if (first_written_seconds < 0.0) first_written_seconds = writtenSeconds;
+                                            last_written_seconds = writtenSeconds;
+                                            packets_written++;
+                                            payload_written += pendingSubtitlePacket->size;
+                                            if (pendingTime < subtitle_start) packets_context_included++;
+                                        } else if (pendingTime < subtitle_start) {
+                                            packets_before_window++;
+                                        }
+                                        av_packet_unref(pendingSubtitlePacket);
+                                        hasPendingSubtitlePacket = 0;
+                                    }
+
                                     if (packet_time > subtitle_end) {
                                         packets_after_window++;
+                                        /* Keep the first packet after the window as a closing
+                                           or replacement display event so the sidecar does not
+                                           leave the preceding PGS image stuck on screen. */
+                                        if (packets_written > 0 && packet->size > 0) {
+                                            int64_t pts90k = packet->pts == AV_NOPTS_VALUE
+                                                ? 0 : av_rescale_q(packet->pts, subtitle->time_base, (AVRational){1, 90000});
+                                            int64_t dts90k = packet->dts == AV_NOPTS_VALUE
+                                                ? pts90k : av_rescale_q(packet->dts, subtitle->time_base, (AVRational){1, 90000});
+                                            int wr = elixor_write_sup_packet(out, packet->data, packet->size,
+                                                (uint32_t)pts90k, (uint32_t)dts90k);
+                                            if (wr < 0) {
+                                                snprintf(reason, sizeof(reason), "invalid_pgs_or_write_error");
+                                                av_packet_unref(packet);
+                                                break;
+                                            }
+                                            double writtenSeconds = packet_time * av_q2d(subtitle->time_base);
+                                            if (first_written_seconds < 0.0) first_written_seconds = writtenSeconds;
+                                            last_written_seconds = writtenSeconds;
+                                            packets_written++;
+                                            packets_boundary_included++;
+                                            payload_written += packet->size;
+                                        }
                                         av_packet_unref(packet);
                                         snprintf(reason, sizeof(reason), "window_complete");
                                         break;
                                     }
-                                    if (packet_time < subtitle_start) {
-                                        packets_before_window++;
+
+                                    if (av_packet_ref(pendingSubtitlePacket, packet) < 0) {
+                                        snprintf(reason, sizeof(reason), "packet_reference_error");
                                         av_packet_unref(packet);
-                                        continue;
+                                        break;
                                     }
-                                    if (packet->size > 0) {
-                                        int64_t pts90k = packet->pts == AV_NOPTS_VALUE ? 0 : av_rescale_q(packet->pts, subtitle->time_base, (AVRational){1, 90000});
-                                        int64_t dts90k = packet->dts == AV_NOPTS_VALUE ? pts90k : av_rescale_q(packet->dts, subtitle->time_base, (AVRational){1, 90000});
-                                        int wr = elixor_write_sup_packet(out, packet->data, packet->size, (uint32_t)pts90k, (uint32_t)dts90k);
-                                        if (wr < 0) {
-                                            snprintf(reason, sizeof(reason), "invalid_pgs_or_write_error");
-                                            av_packet_unref(packet);
-                                            break;
-                                        }
-                                        double seconds = packet_time * av_q2d(subtitle->time_base);
-                                        if (first_written_seconds < 0.0)
-                                            first_written_seconds = seconds;
-                                        last_written_seconds = seconds;
-                                        packets_written++;
-                                        payload_written += packet->size;
-                                    }
+                                    hasPendingSubtitlePacket = 1;
                                 }
                             }
                             av_packet_unref(packet);
                         }
 
+                        /* If EOF follows the last packet, include it when its explicit
+                           duration overlaps the requested window, or when its PTS is inside. */
+                        if (hasPendingSubtitlePacket && !strcmp(reason, "eof")) {
+                            int64_t pendingTime = pendingSubtitlePacket->pts != AV_NOPTS_VALUE
+                                ? pendingSubtitlePacket->pts : pendingSubtitlePacket->dts;
+                            int64_t pendingEnd = pendingTime;
+                            if (pendingSubtitlePacket->duration > 0)
+                                pendingEnd += pendingSubtitlePacket->duration;
+                            if (pendingTime <= subtitle_end && pendingEnd >= subtitle_start &&
+                                pendingSubtitlePacket->size > 0) {
+                                int64_t pts90k = pendingSubtitlePacket->pts == AV_NOPTS_VALUE
+                                    ? 0 : av_rescale_q(pendingSubtitlePacket->pts, subtitle->time_base, (AVRational){1, 90000});
+                                int64_t dts90k = pendingSubtitlePacket->dts == AV_NOPTS_VALUE
+                                    ? pts90k : av_rescale_q(pendingSubtitlePacket->dts, subtitle->time_base, (AVRational){1, 90000});
+                                int wr = elixor_write_sup_packet(out, pendingSubtitlePacket->data,
+                                    pendingSubtitlePacket->size, (uint32_t)pts90k, (uint32_t)dts90k);
+                                if (wr < 0) snprintf(reason, sizeof(reason), "invalid_pgs_or_write_error");
+                                else {
+                                    double writtenSeconds = pendingTime * av_q2d(subtitle->time_base);
+                                    if (first_written_seconds < 0.0) first_written_seconds = writtenSeconds;
+                                    last_written_seconds = writtenSeconds;
+                                    packets_written++;
+                                    payload_written += pendingSubtitlePacket->size;
+                                    if (pendingTime < subtitle_start) packets_context_included++;
+                                }
+                            } else if (pendingTime < subtitle_start) {
+                                packets_before_window++;
+                            }
+                        }
+                        av_packet_free(&pendingSubtitlePacket);
                         if (!reason[0])
                             snprintf(reason, sizeof(reason), "%s", stop_reason(&budget));
                         av_packet_free(&packet);
@@ -549,12 +637,13 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
         ? -1.0 : last_selected_pts * subtitle_time_base;
     double last_selected_dts_seconds = last_selected_dts == AV_NOPTS_VALUE || subtitle_time_base <= 0.0
         ? -1.0 : last_selected_dts * subtitle_time_base;
-    char report[2048];
+    char report[2304];
     snprintf(report, sizeof(report),
         "PGS EXTRACTION: reason=%s; subtitle_stream=%d; video_seek_stream=%d; "
         "packets_read_total=%d; selected_packets_seen=%d; packets_written=%d; "
-        "packets_before_window=%d; packets_after_window=%d; selected_packets_missing_timestamp=%d; "
-        "raw_payload_bytes=%" PRId64 "; sup_valid=%d; sup_records=%d; complete_display_sets=%d; "
+        "packets_before_window=%d; packets_context_included=%d; packets_boundary_included=%d; packets_after_window=%d; "
+        "selected_packets_missing_timestamp=%d; raw_payload_bytes=%" PRId64 "; "
+        "sup_valid=%d; sup_records=%d; complete_display_sets=%d; "
         "first_selected_seconds=%.3f; last_selected_seconds=%.3f; "
         "first_selected_pts_seconds=%.3f; first_selected_dts_seconds=%.3f; "
         "last_selected_pts_seconds=%.3f; last_selected_dts_seconds=%.3f; "
@@ -566,9 +655,9 @@ char *elixor_extract_pgs_window(const char *url, int stream_index,
         "duration_seconds=%.3f; avio_bytes=%" PRId64 "; budget=%" PRId64
         "; elapsed_ms=%" PRId64 "; container=matroska; output=%s",
         reason, stream_index, video_index, total_packets_read, selected_packets_seen,
-        packets_written, packets_before_window, packets_after_window,
-        selected_packets_missing_timestamp, payload_written, sup_valid, sup_records,
-        complete_display_sets, first_selected_seconds, last_selected_seconds,
+        packets_written, packets_before_window, packets_context_included, packets_boundary_included,
+        packets_after_window, selected_packets_missing_timestamp, payload_written, sup_valid,
+        sup_records, complete_display_sets, first_selected_seconds, last_selected_seconds,
         first_selected_pts_seconds, first_selected_dts_seconds,
         last_selected_pts_seconds, last_selected_dts_seconds,
         first_written_seconds, last_written_seconds, start_seconds, requested_end_seconds,
