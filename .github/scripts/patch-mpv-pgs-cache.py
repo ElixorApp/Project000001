@@ -14,10 +14,11 @@ def replace_once(relative_path: str, old: str, new: str, marker: str) -> None:
     count = source.count(old)
     if count != 1:
         raise SystemExit(
-            f"Refusing unverified MPV patch: {relative_path}: "
+            f"Refusing unverified MPV patch: {relative_path}: marker={marker!r}; "
             f"expected one anchor, found {count}"
         )
     path.write_text(source.replace(old, new, 1))
+    print(f"PASS: {relative_path}: {marker}")
 
 
 replace_once(
