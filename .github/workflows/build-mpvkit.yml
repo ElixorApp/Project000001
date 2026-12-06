@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 350
 
     steps:
+      - name: Checkout Elixor source
+        uses: actions/checkout@v4
+
       - name: Install build tools
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
