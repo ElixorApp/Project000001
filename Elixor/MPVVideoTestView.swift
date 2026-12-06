@@ -119,9 +119,11 @@ final class MPVVideoController: ObservableObject {
         var stableCacheSamples: Int
     }
     private var pendingSubtitleWarmSwitch: PendingSubtitleWarmSwitch?
-    private var subtitleTelemetryUntil: CFTimeInterval = 0
-    private var lastSubtitleTelemetryAt: CFTimeInterval = 0
-    private var subtitleVerboseLogGeneration = 0
+    private var trackSwitchTelemetryUntil: CFTimeInterval = 0
+    private var lastTrackSwitchTelemetryAt: CFTimeInterval = 0
+    private var trackSwitchStartedAt: CFTimeInterval = 0
+    private var trackSwitchKind = "unknown"
+    private var trackSwitchVerboseLogGeneration = 0
     private var manualSubtitleOverrideForCurrentFile = false
     private var subtitleWarmStandbyConfiguredForCurrentFile = false
     private var subtitleRangeProbe: SubtitleRangeProbe?
@@ -447,7 +449,7 @@ final class MPVVideoController: ObservableObject {
                         let prefixText = String(cString: prefix)
                         let levelText = String(cString: level).lowercased()
                         let normalizedPrefix = prefixText.lowercased()
-                        let traceActive = CACurrentMediaTime() <= subtitleTelemetryUntil
+                        let traceActive = CACurrentMediaTime() <= trackSwitchTelemetryUntil
                         let isDemuxRelated = normalizedPrefix.contains("demux") ||
                             normalizedPrefix.contains("lavf") ||
                             normalizedPrefix.contains("stream") ||
@@ -494,7 +496,7 @@ final class MPVVideoController: ObservableObject {
         let length = getDouble(context, "duration")
         let isPaused = getFlag(context, "pause")
         let eofReached = getFlag(context, "eof-reached")
-        logSubtitlePlaybackTelemetryIfNeeded(context, position: time, paused: isPaused)
+        logTrackSwitchPlaybackTelemetryIfNeeded(context, position: time, paused: isPaused)
         advancePendingSubtitleWarmSwitch(context)
 
         // The visible subtitle can live in either MPV subtitle slot. Keep the
@@ -788,9 +790,12 @@ final class MPVVideoController: ObservableObject {
             log("AUDIO TRACK SWITCH SKIPPED: track=\(id) is already selected.")
             return
         }
-        pendingAudioSwitch = (trackID: id, startedAt: CACurrentMediaTime(), reason: reason)
+        let started = CACurrentMediaTime()
+        pendingAudioSwitch = (trackID: id, startedAt: started, reason: reason)
+        beginTrackSwitchTelemetry(mpv, kind: "audio", target: String(id), startedAt: started)
         log("AUDIO TRACK SWITCH REQUESTED: track=\(id), reason=\(reason)")
         let result = mpv_set_property_string(mpv, "aid", String(id))
+        logTrackSwitchSnapshot(mpv, phase: "AUDIO_COMMAND_RETURN")
         if result < 0 {
             pendingAudioSwitch = nil
             log("AUDIO TRACK SWITCH FAILED: track=\(id), reason=\(reason), error=\(errorDescription(result))")
@@ -1011,22 +1016,10 @@ final class MPVVideoController: ObservableObject {
 
         pendingSubtitleSwitch = (trackID: id, startedAt: started, reason: source)
         pendingSubtitleWarmSwitch = nil
-        subtitleTelemetryUntil = started + 8.0
-        lastSubtitleTelemetryAt = 0
-        subtitleVerboseLogGeneration += 1
-        let verboseGeneration = subtitleVerboseLogGeneration
-        let verboseResult = mpv_request_log_messages(mpv, "debug")
-        log("MPV DEMUX TRACE: enabled debug MPV logging for 8 seconds; result=\(verboseResult).")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8.5) { [weak self] in
-            guard let self,
-                  self.subtitleVerboseLogGeneration == verboseGeneration,
-                  self.mpv == mpv else { return }
-            let restoreResult = mpv_request_log_messages(mpv, "info")
-            self.log("MPV DEMUX TRACE: restored info logging; result=\(restoreResult).")
-        }
+        beginTrackSwitchTelemetry(mpv, kind: "subtitle", target: id.map(String.init) ?? "off", startedAt: started)
 
         log("SUBTITLE SELECT BEGIN: sid=\(id.map(String.init) ?? "no"), language=\(requestedTrack?.language ?? "unknown"), title=\(requestedTrack?.title ?? "unknown"), codec=\(requestedTrack?.codec ?? "unknown"), ff_index=\(requestedTrack?.ffIndex.map(String.init) ?? "unknown"), source=\(source), primary=\(currentPrimaryID.map(String.init) ?? "none"), secondary=\(currentSecondaryID.map(String.init) ?? "none"), visible_slot=\(primaryVisible ? "primary" : (secondaryVisible ? "secondary" : "none")), mode=dual-slot-visibility-first")
-        log("SUBTITLE PLAYBACK TELEMETRY WINDOW: 8000ms; sampling cache, seek, A/V clock, and frame-drop state.")
+        log("TRACK SWITCH PLAYBACK TELEMETRY WINDOW: 8000ms; sampling cache, seek, A/V clock, and frame-drop state.")
 
         let result: CInt
         if id == nil {
@@ -1092,6 +1085,7 @@ final class MPVVideoController: ObservableObject {
             log("SUBTITLE SELECT FAILED after \(String(format: "%.1f", elapsed)) ms: \(errorDescription(result))")
         } else {
             log("SUBTITLE SELECT RETURNED after \(String(format: "%.1f", elapsed)) ms; waiting for visibility/slot confirmation.")
+            logTrackSwitchSnapshot(mpv, phase: "SUBTITLE_COMMAND_RETURN")
             logSubtitleRenderSnapshot("SELECT_RETURN")
         }
     }
@@ -1184,19 +1178,68 @@ final class MPVVideoController: ObservableObject {
         log("SUBTITLE WARM STANDBY PREPARING: primary=\(primaryID), secondary=\(standby.id), codec=\(standby.codec), language=\(standby.language), visible=false. The first switch will wait for this slot to become cache-ready.")
     }
 
-    // Sample the playback pipeline briefly after a subtitle change. Track selection
+    private func beginTrackSwitchTelemetry(
+        _ context: OpaquePointer,
+        kind: String,
+        target: String,
+        startedAt: CFTimeInterval
+    ) {
+        trackSwitchKind = kind
+        trackSwitchStartedAt = startedAt
+        trackSwitchTelemetryUntil = startedAt + 8.0
+        lastTrackSwitchTelemetryAt = 0
+        trackSwitchVerboseLogGeneration += 1
+        let generation = trackSwitchVerboseLogGeneration
+        let result = mpv_request_log_messages(context, "debug")
+        log("MPV DEMUX TRACE: enabled debug logging for \(kind) switch target=\(target), window=8000ms, result=\(result).")
+        logTrackSwitchSnapshot(context, phase: "\(kind.uppercased())_REQUEST")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.5) { [weak self] in
+            guard let self,
+                  self.trackSwitchVerboseLogGeneration == generation,
+                  self.mpv == context else { return }
+            let restoreResult = mpv_request_log_messages(context, "info")
+            self.log("MPV DEMUX TRACE: restored info logging after \(kind) switch; result=\(restoreResult).")
+        }
+    }
+
+    private func logTrackSwitchSnapshot(_ context: OpaquePointer, phase: String) {
+        let time = getDouble(context, "time-pos")
+        let audioPTS = getDouble(context, "audio-pts")
+        let cachePercent = getDouble(context, "cache-buffering-state")
+        let cacheDuration = getDouble(context, "demuxer-cache-duration")
+        let cacheTime = getDouble(context, "demuxer-cache-time")
+        let cacheSpeed = getInt(context, "cache-speed")
+        let pause = getFlag(context, "pause")
+        let pausedForCache = getFlag(context, "paused-for-cache")
+        let cacheIdle = getFlag(context, "demuxer-cache-idle")
+        let viaNetwork = getFlag(context, "demuxer-via-network")
+        let seeking = getFlag(context, "seeking")
+        let coreIdle = getFlag(context, "core-idle")
+        let aid = getString(context, "aid") ?? "unavailable"
+        let sid = getString(context, "sid") ?? "unavailable"
+        let secondarySID = getString(context, "secondary-sid") ?? "unavailable"
+        log(
+            "TRACK SWITCH SNAPSHOT [\(phase)]: kind=\(trackSwitchKind), elapsed_ms=\(String(format: "%.0f", max(0, (CACurrentMediaTime() - trackSwitchStartedAt) * 1000))), " +
+            "time_pos=\(String(format: "%.3f", time)), audio_pts=\(String(format: "%.3f", audioPTS)), " +
+            "pause=\(pause), paused_for_cache=\(pausedForCache), cache_pct=\(String(format: "%.1f", cachePercent)), " +
+            "cache_duration=\(String(format: "%.3f", cacheDuration)), cache_time=\(String(format: "%.3f", cacheTime)), cache_speed_Bps=\(cacheSpeed), " +
+            "cache_idle=\(cacheIdle), via_network=\(viaNetwork), seeking=\(seeking), core_idle=\(coreIdle), aid=\(aid), sid=\(sid), secondary_sid=\(secondarySID)"
+        )
+    }
+
+    // Sample the playback pipeline briefly after a track change. Track selection
     // confirmation is not the same as the first video frame being presented again.
     // These read-only samples distinguish cache stalls, seeks, decoder drops, and VO delays.
-    private func logSubtitlePlaybackTelemetryIfNeeded(
+    private func logTrackSwitchPlaybackTelemetryIfNeeded(
         _ context: OpaquePointer,
         position: Double,
         paused: Bool
     ) {
         let now = CACurrentMediaTime()
-        guard now <= subtitleTelemetryUntil, now - lastSubtitleTelemetryAt >= 0.20 else { return }
-        lastSubtitleTelemetryAt = now
+        guard now <= trackSwitchTelemetryUntil, now - lastTrackSwitchTelemetryAt >= 0.20 else { return }
+        lastTrackSwitchTelemetryAt = now
 
-        let elapsedMS = max(0, (now - (subtitleTelemetryUntil - 8.0)) * 1000)
+        let elapsedMS = max(0, (now - trackSwitchStartedAt) * 1000)
         let audioPTS = getDouble(context, "audio-pts")
         let avSync = getDouble(context, "avsync")
         let cachePercent = getDouble(context, "cache-buffering-state")
@@ -1213,7 +1256,7 @@ final class MPVVideoController: ObservableObject {
         let delayedFrames = getInt(context, "vo-delayed-frame-count")
 
         log(
-            "SUBTITLE PLAYBACK TELEMETRY: elapsed_ms=\(String(format: "%.0f", elapsedMS)), " +
+            "TRACK SWITCH PLAYBACK TELEMETRY: kind=\(trackSwitchKind), elapsed_ms=\(String(format: "%.0f", elapsedMS)), " +
             "time_pos=\(String(format: "%.3f", position)), audio_pts=\(String(format: "%.3f", audioPTS)), " +
             "pause=\(paused), core_idle=\(coreIdle), paused_for_cache=\(pausedForCache), cache_pct=\(String(format: "%.1f", cachePercent)), " +
             "cache_speed_Bps=\(cacheSpeed), cache_duration=\(String(format: "%.3f", cacheDuration)), cache_time=\(String(format: "%.3f", cacheTime)), " +
