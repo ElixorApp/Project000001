@@ -520,7 +520,7 @@ final class MPVVideoController: ObservableObject {
                     : getFlag(context, "\(prefix)/selected")
                 found.append(MPVVideoTrack(
                     id: trackID,
-                    ffIndex: getString(context, "\(prefix)/ff-index").flatMap(Int.init),
+                    ffIndex: getOptionalInt(context, "\(prefix)/ff-index"),
                     type: type,
                     title: getString(context, "\(prefix)/title") ?? "",
                     language: getString(context, "\(prefix)/lang") ?? "",
@@ -672,11 +672,22 @@ final class MPVVideoController: ObservableObject {
             log("PGS SIDECAR TEST: skipped; no active source or extraction already running.")
             return
         }
-        guard let selected = tracks.first(where: {
-            $0.type == "sub" && $0.selected
-        }), selected.codec.lowercased().contains("pgs"),
-           let ffIndex = selected.ffIndex else {
-            log("PGS SIDECAR TEST: select an embedded PGS subtitle first; FFmpeg stream index is unavailable.")
+
+        // The diagnostic targets a PGS stream independently of the currently
+        // visible subtitle. Prefer the active PGS track, otherwise use the
+        // first PGS stream exposed by MPV. This must never change sid/visibility.
+        let pgsCandidates = tracks.filter {
+            $0.type == "sub" && $0.codec.lowercased().contains("pgs")
+        }
+        guard let pgsTrack = pgsCandidates.first(where: { $0.selected }) ?? pgsCandidates.first else {
+            let inventory = tracks.filter { $0.type == "sub" }.map {
+                "sid=\($0.id),codec=\($0.codec),ff_index=\($0.ffIndex.map(String.init) ?? "unavailable")"
+            }.joined(separator: " | ")
+            log("PGS SIDECAR TEST: no PGS stream is currently exposed by MPV track-list; subtitles=[\(inventory.isEmpty ? "none" : inventory)].")
+            return
+        }
+        guard let ffIndex = pgsTrack.ffIndex else {
+            log("PGS SIDECAR TEST: PGS stream is visible but ff-index is unavailable; sid=\(pgsTrack.id), codec=\(pgsTrack.codec).")
             return
         }
 
@@ -684,7 +695,7 @@ final class MPVVideoController: ObservableObject {
         isSubtitleProbeRunning = true
         subtitleProbeReport = "Extracting PGS sidecar…"
         let position = getDouble(mpv, "time-pos")
-        log("PGS SIDECAR TEST BEGIN: sid=\(selected.id), ff_index=\(ffIndex), position=\(String(format: "%.3f", position)); embedded selection is not being changed.")
+        log("PGS SIDECAR TEST BEGIN: sid=\(pgsTrack.id), ff_index=\(ffIndex), currently_visible=\(pgsTrack.selected), position=\(String(format: "%.3f", position)); embedded subtitle selection and visibility are unchanged.")
 
         ElixorPGSSidecarExtractor.extract(
             url: url, streamIndex: ffIndex, position: position
@@ -705,11 +716,11 @@ final class MPVVideoController: ObservableObject {
 
             // Keep the file for this playback session. A subsequent test can
             // replace it; stop() cleans up all retained sidecars.
-            if let old = self.externalPGSByTrackID.removeValue(forKey: selected.id) {
+            if let old = self.externalPGSByTrackID.removeValue(forKey: pgsTrack.id) {
                 try? FileManager.default.removeItem(at: old)
             }
-            self.externalPGSByTrackID[selected.id] = sidecar
-            let result = self.command(["sub-add", sidecar.path, "select", "Elixor PGS sidecar", selected.language])
+            self.externalPGSByTrackID[pgsTrack.id] = sidecar
+            let result = self.command(["sub-add", sidecar.path, "select", "Elixor PGS sidecar", pgsTrack.language])
             self.log("PGS SIDECAR MPV LOAD: result=\(self.errorDescription(result)); path=\(sidecar.lastPathComponent). Video demuxer/cache telemetry will determine whether this avoids the embedded-track flush.")
         }
     }
@@ -1236,10 +1247,15 @@ final class MPVVideoController: ObservableObject {
         return value
     }
 
-    private func getInt(_ context: OpaquePointer, _ name: String) -> Int {
+    private func getOptionalInt(_ context: OpaquePointer, _ name: String) -> Int? {
         var value: Int64 = 0
-        _ = mpv_get_property(context, name, MPV_FORMAT_INT64, &value)
+        let result = mpv_get_property(context, name, MPV_FORMAT_INT64, &value)
+        guard result >= 0 else { return nil }
         return Int(value)
+    }
+
+    private func getInt(_ context: OpaquePointer, _ name: String) -> Int {
+        getOptionalInt(context, name) ?? 0
     }
 
     private func getDouble(_ context: OpaquePointer, _ name: String) -> Double {
