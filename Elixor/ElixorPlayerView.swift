@@ -956,7 +956,7 @@ struct ElixorPlayerView: View {
             } else {
                 HStack(spacing: 38) {
                     Button { controller.seek(to: max(0, controller.position - 10)); revealControls() } label: {
-                        Image(systemName: "gobackward.10").font(.system(size: 26, weight: .medium)).frame(width: 48, height: 48)
+                        Image(systemName: "gobackward.10").font(.system(size: 25, weight: .medium)).frame(width: 48, height: 48)
                     }
                     Button {
                         let wasPaused = controller.paused
@@ -975,11 +975,12 @@ struct ElixorPlayerView: View {
                         if let historyTitle { watchHistory.recordForwardSkip(for: historyTitle) }
                         revealControls()
                     } label: {
-                        Image(systemName: "goforward.10").font(.system(size: 26, weight: .medium)).frame(width: 48, height: 48)
+                        Image(systemName: "goforward.10").font(.system(size: 25, weight: .medium)).frame(width: 48, height: 48)
                     }
                 }
                 .foregroundStyle(.white)
             }
+            .buttonStyle(ElixorPlayerControlButtonStyle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
@@ -1271,16 +1272,27 @@ struct ElixorPlayerView: View {
             revealControls()
             action()
         } label: {
-            VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
-                Text(label).font(.system(size: 9, weight: .semibold))
-                Text(detail).font(.system(size: 8)).foregroundStyle(.white.opacity(0.65))
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.72, green: 0.69, blue: 1.0))
+                    .frame(width: 42, height: 34)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(.white.opacity(0.12), lineWidth: 1))
+                Text(label)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(detail)
+                    .font(.system(size: 8, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.58))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
-            .foregroundStyle(.white)
             .frame(minWidth: 58)
             .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ElixorPlayerControlButtonStyle())
     }
 
     private func toggleControls() {
@@ -1311,5 +1323,16 @@ struct ElixorPlayerView: View {
         let m = (total % 3600) / 60
         let s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+}
+
+
+/// Consistent tactile feedback for the custom MPV overlay controls.
+private struct ElixorPlayerControlButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .opacity(configuration.isPressed ? 0.78 : 1.0)
+            .animation(.spring(response: 0.24, dampingFraction: 0.68), value: configuration.isPressed)
     }
 }

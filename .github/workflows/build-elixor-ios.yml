@@ -11,6 +11,7 @@ on:
     branches:
       - main
       - elixor-2.0-foundation
+      - feature/elixor-ui-refinement
     paths-ignore:
       - ".github/workflows/build-mpvkit.yml"
   workflow_run:
