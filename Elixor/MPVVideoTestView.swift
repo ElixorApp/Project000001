@@ -131,6 +131,19 @@ final class MPVVideoController: ObservableObject {
     @Published private(set) var isSubtitleProbeRunning = false
     @Published private(set) var subtitleProbeReport = ""
     private var videoFitMode = false
+    @Published private(set) var volume: Double = 100
+
+    func setVolume(_ value: Double) {
+        let clamped = min(100, max(0, value))
+        volume = clamped
+        setStringProperty("volume", String(format: "%.1f", clamped))
+    }
+
+    func setVideoFitMode(fill: Bool) {
+        videoFitMode = fill
+        setStringProperty("panscan", fill ? "1" : "0")
+        log("VIDEO FIT MODE: " + (fill ? "Fill" : "Fit"))
+    }
 
     func start(url: URL, layer: CAMetalLayer) {
         guard mpv == nil else { return }
@@ -710,9 +723,7 @@ final class MPVVideoController: ObservableObject {
     }
 
     func cycleVideoFitMode() {
-        videoFitMode.toggle()
-        setStringProperty("panscan", videoFitMode ? "1" : "0")
-        log("VIDEO FIT MODE: " + (videoFitMode ? "Fill" : "Fit"))
+        setVideoFitMode(fill: !videoFitMode)
     }
 
     func seek(to seconds: Double) {
