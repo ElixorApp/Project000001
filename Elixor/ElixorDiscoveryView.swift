@@ -50,7 +50,7 @@ struct ElixorDiscoveryView: View {
             }
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 25) {
+                VStack(alignment: .leading, spacing: 19) {
                     if searchMode {
                         searchField
                         searchContent
@@ -384,165 +384,154 @@ struct ElixorDiscoveryView: View {
     }
 
     private var continueWatchingRow: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Continue Watching")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 22, weight: .medium, design: .serif))
+                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
                 Spacer()
-                Text("\(watchHistory.continueWatching.count) titles")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.48))
-            }
-            .padding(.horizontal, 20)
+                Button {
+                    selectedCollection = DiscoveryCollection(title: "Continue Watching", items: watchHistory.continueWatching.map(\.title))
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("See All")
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                    }.font(.system(size: 11, weight: .semibold)).foregroundStyle(accent)
+                }.buttonStyle(.plain)
+            }.padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 13) {
+                HStack(alignment: .top, spacing: 11) {
                     ForEach(watchHistory.continueWatching) { entry in
                         Button {
                             selectedResumePosition = entry.isEpisode ? 0 : entry.position
                             selectedResumeEpisode = entry.isEpisode ? entry : nil
                             selectedTitle = entry.title
                         } label: {
-                            VStack(alignment: .leading, spacing: 7) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 ZStack(alignment: .bottomLeading) {
                                     Group {
-                                        if let url = entry.title.posterURL {
+                                        if let url = entry.title.backdropURL ?? entry.title.posterURL {
                                             AsyncImage(url: url) { phase in
-                                                if let image = phase.image {
-                                                    image.resizable().scaledToFill()
-                                                } else {
-                                                    RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08))
-                                                }
+                                                if let image = phase.image { image.resizable().scaledToFill() }
+                                                else { Rectangle().fill(Color.white.opacity(0.08)) }
                                             }
                                         } else {
-                                            RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08))
+                                            Rectangle().fill(Color.white.opacity(0.08))
                                         }
                                     }
-                                    .frame(width: 122, height: 174)
-                                    .clipped()
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                    LinearGradient(
-                                        colors: [.clear, .black.opacity(0.78)],
-                                        startPoint: .center,
-                                        endPoint: .bottom
-                                    )
-                                    .frame(height: 75)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .frame(width: 226, height: 112).clipped()
+                                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
                                     Image(systemName: "play.fill")
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(10)
-                                        .background(.black.opacity(0.55), in: Circle())
+                                        .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                                        .padding(8).background(.black.opacity(0.45), in: Circle())
                                         .padding(9)
                                 }
-                                ProgressView(value: entry.progress)
-                                    .tint(accent)
-                                    .frame(width: 122)
-                                Text(entry.title.displayTitle)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(2)
-                                    .frame(width: 122, alignment: .leading)
-                                if let code = entry.episodeCode {
-                                    Text("\(code) · \(entry.episodeName ?? "Episode")")
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(accent)
-                                        .lineLimit(2)
-                                        .frame(width: 122, alignment: .leading)
+                                .clipShape(RoundedRectangle(cornerRadius: 9))
+                                HStack(spacing: 8) {
+                                    ProgressView(value: entry.progress).tint(accent).frame(width: 105)
+                                    Spacer(minLength: 0)
+                                    Text("\(Int(entry.progress * 100))%")
+                                        .font(.system(size: 9, weight: .medium, design: .rounded))
+                                        .foregroundStyle(.white.opacity(0.62))
                                 }
-                                Text("\(Int(entry.progress * 100))% watched")
-                                    .font(.system(size: 9, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.48))
-                                    .frame(width: 122, alignment: .leading)
-                            }
-                        }
-                        .buttonStyle(.plain)
+                                Text(entry.isEpisode ? "\(entry.episodeCode ?? "") · \(entry.episodeName ?? entry.title.displayTitle)" : entry.title.displayTitle)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.78)).lineLimit(1)
+                                    .frame(width: 226, alignment: .leading)
+                            }.frame(width: 226, alignment: .leading)
+                        }.buttonStyle(.plain)
                     }
-                }
-                .padding(.horizontal, 20)
+                }.padding(.horizontal, 20)
             }
         }
     }
 
     private func featuredCard(_ item: TMDBTitle) -> some View {
-        VStack(alignment: .leading, spacing: 13) {
-            ZStack(alignment: .bottomLeading) {
+        VStack(spacing: 0) {
+            ZStack(alignment: .leading) {
                 GeometryReader { geometry in
                     Group {
-                        if let url = item.posterURL {
+                        if let url = item.backdropURL ?? item.posterURL {
                             AsyncImage(url: url) { phase in
-                                if let image = phase.image {
-                                    image.resizable().scaledToFill()
-                                } else { featuredPlaceholder }
+                                if let image = phase.image { image.resizable().scaledToFill() }
+                                else { featuredPlaceholder }
                             }
                         } else { featuredPlaceholder }
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .clipped()
                 }
+                LinearGradient(
+                    stops: [
+                        .init(color: background.opacity(0.97), location: 0),
+                        .init(color: background.opacity(0.82), location: 0.38),
+                        .init(color: background.opacity(0.12), location: 0.78),
+                        .init(color: background.opacity(0.30), location: 1)
+                    ],
+                    startPoint: .leading, endPoint: .trailing
+                )
+                LinearGradient(colors: [.clear, background.opacity(0.82)], startPoint: .center, endPoint: .bottom)
 
-                LinearGradient(colors: [.clear, .black.opacity(0.28), .black.opacity(0.96)], startPoint: .center, endPoint: .bottom)
-
-                VStack(alignment: .leading, spacing: 9) {
-                    Text("ELIXOR CURATES  /  THE SPOTLIGHT")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(2)
-                        .foregroundStyle(accent)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("S P O T L I G H T")
+                        .font(.system(size: 9, weight: .bold)).tracking(2.8).foregroundStyle(accent)
                     Text(item.displayTitle)
-                        .font(.system(size: 31, weight: .semibold, design: .serif))
+                        .font(.system(size: 34, weight: .semibold, design: .serif))
                         .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
-                        .lineLimit(2)
-                    HStack(spacing: 10) {
-                        Label(item.rating, systemImage: "star.fill")
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 235, alignment: .leading)
+                    HStack(spacing: 7) {
                         if !item.releaseYear.isEmpty { Text(item.releaseYear) }
+                        Text("·")
                         Text(item.isTV ? "SERIES" : "MOVIE")
+                        Text("·")
+                        Label(item.rating, systemImage: "star.fill")
                     }
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.82))
-                    HStack(spacing: 10) {
+                    if let overview = item.overview, !overview.isEmpty {
+                        Text(overview)
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.82))
+                            .lineLimit(3).multilineTextAlignment(.leading)
+                            .frame(maxWidth: 235, alignment: .leading)
+                    }
+                    HStack(spacing: 9) {
                         Button {
                             selectedResumePosition = 0
                             selectedTitle = item
                         } label: {
                             Label("Play", systemImage: "play.fill")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(.black)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(.white, in: Capsule())
+                                .padding(.horizontal, 22).padding(.vertical, 11)
+                                .background(accent, in: RoundedRectangle(cornerRadius: 9))
                         }
-                        Menu {
-                            ForEach(myListStore.lists) { list in
-                                Button {
-                                    if myListStore.contains(item, in: list.id) {
-                                        myListStore.remove(item, from: list.id)
-                                    } else {
-                                        myListStore.add(item, to: list.id)
-                                    }
-                                } label: {
-                                    Label(list.name, systemImage: myListStore.contains(item, in: list.id) ? "checkmark.circle.fill" : "plus.circle")
-                                }
-                            }
+                        Button {
+                            selectedTitle = item
                         } label: {
-                            Label("Add to List", systemImage: "plus")
-                                .font(.system(size: 13, weight: .bold))
+                            Text("Details")
+                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(Color.white.opacity(0.18), in: Capsule())
+                                .padding(.horizontal, 20).padding(.vertical, 10)
+                                .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
+                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.7), lineWidth: 1))
                         }
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 3)
+                    }.buttonStyle(.plain).padding(.top, 2)
+                    HStack(spacing: 7) {
+                        Capsule().fill(accent).frame(width: 12, height: 6)
+                        Circle().fill(.white.opacity(0.48)).frame(width: 6, height: 6)
+                        Circle().fill(.white.opacity(0.48)).frame(width: 6, height: 6)
+                        Circle().fill(.white.opacity(0.48)).frame(width: 6, height: 6)
+                    }.padding(.top, 5)
                 }
-                .padding(19)
+                .padding(.leading, 22).padding(.vertical, 24)
             }
-            .frame(height: 525)
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.09), lineWidth: 1))
+            .frame(height: 380)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 0)
     }
 
     private func editorialHeading(eyebrow: String, title: String, detail: String) -> some View {
