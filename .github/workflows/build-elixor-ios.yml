@@ -62,6 +62,18 @@ jobs:
           set -euo pipefail
           mkdir -p Vendor
           git clone --depth 1 --branch Nuvio https://github.com/NuvioMedia/MPVKit.git Vendor/MPVKit
+          # Bundle a known-good Noto Sans font for libass on physical iOS devices.
+          # Source is pinned to the NuvioMobile revision whose iOS bridge uses this font.
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/NotoSans-Regular.ttf \
+            --output Elixor/NotoSans-Regular.ttf
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/OFL.txt \
+            --output Elixor/NotoSans-OFL.txt
+          test -s Elixor/NotoSans-Regular.ttf
+          test -s Elixor/NotoSans-OFL.txt
+          echo "PASS: bundled Noto Sans font and SIL Open Font License staged."
+
 
           python3 - <<'PY'
           from pathlib import Path
@@ -211,6 +223,10 @@ jobs:
             echo "ERROR: TMDB_READ_ACCESS_TOKEN repository secret is empty or unavailable."
             exit 1
           fi
+          APP_BUNDLE="build/Build/Products/Release-iphoneos/Elixor.app"
+          test -s "$APP_BUNDLE/NotoSans-Regular.ttf"
+          test -s "$APP_BUNDLE/NotoSans-OFL.txt"
+          echo "PASS: Noto Sans font and license are packaged in Elixor.app."
           xcodebuild \
             -project Elixor.xcodeproj \
             -scheme Elixor \

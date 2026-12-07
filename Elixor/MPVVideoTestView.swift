@@ -171,7 +171,9 @@ final class MPVVideoController: ObservableObject {
             ("osd-level", "0"),
             ("sub-auto", "fuzzy"),
             ("alang", AudioPreferences.shared.preferences.mpvLanguageList),
-            ("embeddedfonts", "yes")
+            ("embeddedfonts", "yes"),
+            // Match Nuvio iOS: keep ASS styling intact and use a known bundled font.
+            ("sub-ass-override", "no")
         ]
 
         for (name, value) in options {
@@ -180,6 +182,22 @@ final class MPVVideoController: ObservableObject {
                 fail("MPV option \(name)=\(value) failed: \(errorDescription(result))")
                 return
             }
+        }
+
+        // iOS devices may not expose a usable fallback font to libass. Bundle Noto Sans
+        // and point MPV directly at the app resource directory before initialization.
+        if let fontURL = Bundle.main.url(forResource: "NotoSans-Regular", withExtension: "ttf") {
+            let fontDirectory = fontURL.deletingLastPathComponent().path
+            for (name, value) in [("sub-fonts-dir", fontDirectory), ("sub-font", "Noto Sans")] {
+                let result = mpv_set_option_string(context, name, value)
+                guard result >= 0 else {
+                    fail("MPV subtitle font option \\(name) failed: \\(errorDescription(result))")
+                    return
+                }
+            }
+            log("SUBTITLE FONT: bundled NotoSans-Regular.ttf configured from \\(fontDirectory)")
+        } else {
+            log("SUBTITLE FONT ERROR: bundled NotoSans-Regular.ttf is missing from the app bundle.")
         }
 
         // Nuvio's iOS MoltenVK context receives the CAMetalLayer through mpv's wid option.
@@ -1012,6 +1030,7 @@ final class MPVVideoController: ObservableObject {
         for name in [
             "sid", "sub-visibility", "sub-text", "sub-start", "sub-end",
             "sub-delay", "sub-pos", "sub-scale", "sub-ass-override",
+            "sub-font", "sub-fonts-dir", "sub-font-provider",
             "sub-use-margins", "sub-forced-only", "current-vo"
         ] {
             let value = getString(mpv, name) ?? "unavailable"
