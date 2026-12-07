@@ -560,27 +560,31 @@ struct ElixorDiscoveryView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.7), lineWidth: 1))
                         }
                     }.buttonStyle(.plain).padding(.top, 2)
-                    HStack(spacing: 8) {
-                        ForEach(Array(spotlightItems.indices), id: \.self) { index in
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.35)) {
-                                    spotlightIndex = index
-                                }
-                            } label: {
-                                Capsule()
-                                    .fill(index == spotlightIndex ? accent : .white.opacity(0.48))
-                                    .frame(width: index == spotlightIndex ? 13 : 6, height: 6)
-                                    .contentShape(Rectangle().inset(by: -8))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Show spotlight \(index + 1)")
-                        }
-                    }
-                    .padding(.top, 5)
+
                 }
                 .padding(.leading, 22).padding(.vertical, 24)
             }
-            .frame(height: 380)
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 8) {
+                    ForEach(Array(spotlightItems.indices), id: \.self) { index in
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.35)) {
+                                spotlightIndex = index
+                            }
+                        } label: {
+                            Capsule()
+                                .fill(index == spotlightIndex ? accent : .white.opacity(0.48))
+                                .frame(width: index == spotlightIndex ? 15 : 6, height: 6)
+                                .contentShape(Rectangle().inset(by: -8))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Show spotlight \(index + 1)")
+                    }
+                }
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity)
+            }
+            .frame(height: 392)
             .clipShape(RoundedRectangle(cornerRadius: 18))
         }
         .padding(.horizontal, 0)
