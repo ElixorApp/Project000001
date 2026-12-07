@@ -68,17 +68,14 @@ struct ElixorDiscoveryView: View {
                                 if !watchHistory.continueWatching.isEmpty {
                                     continueWatchingRow
                                 }
-                                editorialHeading(eyebrow: "THE WORLD IS WATCHING", title: "Now in the conversation", detail: "A live pulse of film and television")
-                                posterRow(title: "Trending This Week", items: trending)
-                                worldsSection
-                                editorialHeading(eyebrow: "SELECTED AROUND YOUR TASTE", title: "Unexpected Finds", detail: "Recommendations shaped by what you watch")
                                 if !recommendationSeeds.isEmpty && !personalizedRecommendations.isEmpty {
-                                    posterRow(title: "Chosen for your next watch", items: personalizedRecommendations)
+                                    posterRow(title: "Picked For You", items: personalizedRecommendations)
                                 } else {
-                                    posterRow(title: "Critically Loved", items: topRatedMovies)
+                                    posterRow(title: "Picked For You", items: topRatedMovies)
                                 }
-                                posterRow(title: "The Essential Ten · Films", items: topMovies, ranked: true)
-                                posterRow(title: "The Essential Ten · Series", items: topShows, ranked: true)
+                                posterRow(title: "Top 10 Movies", items: topMovies, ranked: true)
+                                posterRow(title: "Top 10 Shows", items: topShows, ranked: true)
+                                posterRow(title: "Trending This Week", items: trending)
                                 posterRow(title: "In Theaters Now", items: nowPlayingMovies)
                             }
                             } else if selectedHomeFilter == "Movies" {
