@@ -111,6 +111,11 @@ final class MPVVideoController: ObservableObject {
     private var lastObservedAudioTrackID: Int?
     private var lastObservedSubtitleTrackID: Int?
     private var pendingAudioSwitch: (trackID: Int, startedAt: CFTimeInterval, reason: String)?
+    private var manualAudioOverrideForCurrentFile = false
+    private var audioSwitchProbeTimer: DispatchSourceTimer?
+    private var audioSwitchProbeStartedAt: CFTimeInterval = 0
+    private var audioSwitchProbeLastAt: CFTimeInterval = 0
+    private var audioSwitchProbeLastPosition: Double = .nan
     private var pendingSubtitleSwitch: (trackID: Int?, startedAt: CFTimeInterval, reason: String)?
     private var subtitleTelemetryUntil: CFTimeInterval = 0
     private var lastSubtitleTelemetryAt: CFTimeInterval = 0
@@ -418,6 +423,9 @@ final class MPVVideoController: ObservableObject {
                 lastAudioPreferenceSignature = ""
                 lastObservedAudioTrackID = nil
                 pendingAudioSwitch = nil
+                manualAudioOverrideForCurrentFile = false
+                audioSwitchProbeTimer?.cancel()
+                audioSwitchProbeTimer = nil
                 lastSubtitlePreferenceSignature = ""
                 lastObservedSubtitleTrackID = nil
                 pendingSubtitleSwitch = nil
@@ -560,7 +568,11 @@ final class MPVVideoController: ObservableObject {
             audioCandidates.map { "\($0.id):\($0.language):\($0.codec):\($0.channels)" }.joined(separator: ";")
         if !audioCandidates.isEmpty && signature != lastAudioPreferenceSignature {
             lastAudioPreferenceSignature = signature
-            selectPreferredAudioTrack(audioCandidates, preferences: preferences, currentID: audio)
+            if manualAudioOverrideForCurrentFile {
+                log("AUTO AUDIO SELECTION SKIPPED: manual track choice is locked for this file.")
+            } else {
+                selectPreferredAudioTrack(audioCandidates, preferences: preferences, currentID: audio)
+            }
         }
         DispatchQueue.main.async {
             self.position = time.isFinite ? max(0, time) : 0
@@ -583,6 +595,9 @@ final class MPVVideoController: ObservableObject {
         didReachEnd = false
         lastObservedAudioTrackID = nil
         pendingAudioSwitch = nil
+        manualAudioOverrideForCurrentFile = false
+        audioSwitchProbeTimer?.cancel()
+        audioSwitchProbeTimer = nil
         lastAudioPreferenceSignature = ""
         lastSubtitlePreferenceSignature = ""
         lastObservedSubtitleTrackID = nil
@@ -705,6 +720,8 @@ final class MPVVideoController: ObservableObject {
     }
 
     func selectAudio(_ id: Int) {
+        manualAudioOverrideForCurrentFile = true
+        log("MANUAL AUDIO OVERRIDE: track=\(id); automatic preference selection locked until next file or preference change.")
         requestAudioTrack(id, reason: "manual")
     }
 
@@ -714,7 +731,9 @@ final class MPVVideoController: ObservableObject {
             log("AUDIO TRACK SWITCH SKIPPED: track=\(id) is already selected.")
             return
         }
-        pendingAudioSwitch = (trackID: id, startedAt: CACurrentMediaTime(), reason: reason)
+        let started = CACurrentMediaTime()
+        pendingAudioSwitch = (trackID: id, startedAt: started, reason: reason)
+        audioSwitchTelemetryWindow(until: started + 8.0)
         log("AUDIO TRACK SWITCH REQUESTED: track=\(id), reason=\(reason)")
         let result = mpv_set_property_string(mpv, "aid", String(id))
         if result < 0 {
@@ -726,6 +745,8 @@ final class MPVVideoController: ObservableObject {
     func applyAudioPreferences(_ preferences: ElixorAudioPreferences) {
         guard mpv != nil else { return }
         lastAudioPreferenceSignature = ""
+        manualAudioOverrideForCurrentFile = false
+        log("AUDIO PREFERENCES REAPPLIED: automatic selection unlocked for current file.")
         if !preferences.mpvLanguageList.isEmpty {
             setStringProperty("alang", preferences.mpvLanguageList)
         }
@@ -946,6 +967,47 @@ final class MPVVideoController: ObservableObject {
         }
     }
 
+    // Audio-switch sampler runs independently of MPV property notifications so a
+    // stall cannot hide itself by starving refresh(). It records playback clocks,
+    // cache state, seek state, and active audio output for eight seconds.
+    private func audioSwitchTelemetryWindow(until deadline: CFTimeInterval) {
+        eventQueue.async { [weak self] in
+            guard let self, let context = self.mpv, !self.isStopping else { return }
+            self.audioSwitchProbeTimer?.cancel()
+            let started = CACurrentMediaTime()
+            self.audioSwitchProbeStartedAt = started
+            self.audioSwitchProbeLastAt = started
+            self.audioSwitchProbeLastPosition = self.getDouble(context, "time-pos")
+            let timer = DispatchSource.makeTimerSource(queue: self.eventQueue)
+            self.audioSwitchProbeTimer = timer
+            timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(10))
+            timer.setEventHandler { [weak self] in
+                guard let self, let context = self.mpv, !self.isStopping else {
+                    self?.audioSwitchProbeTimer?.cancel()
+                    self?.audioSwitchProbeTimer = nil
+                    return
+                }
+                let now = CACurrentMediaTime()
+                let elapsed = now - self.audioSwitchProbeStartedAt
+                if now >= deadline || elapsed > 8.0 {
+                    self.audioSwitchProbeTimer?.cancel()
+                    self.audioSwitchProbeTimer = nil
+                    self.log("AUDIO SWITCH TIMELINE END: duration_ms=8000")
+                    return
+                }
+                let position = self.getDouble(context, "time-pos")
+                let delta = self.audioSwitchProbeLastPosition.isFinite && position.isFinite
+                    ? (position - self.audioSwitchProbeLastPosition) * 1000 : .nan
+                let interval = (now - self.audioSwitchProbeLastAt) * 1000
+                self.audioSwitchProbeLastAt = now
+                self.audioSwitchProbeLastPosition = position
+                self.log("AUDIO SWITCH TIMELINE: elapsed_ms=\(String(format: "%.0f", elapsed * 1000)), sample_interval_ms=\(String(format: "%.0f", interval)), time_pos=\(String(format: "%.3f", position)), position_delta_ms=\(String(format: "%.1f", delta)), pause=\(self.getFlag(context, "pause")), paused_for_cache=\(self.getFlag(context, "paused-for-cache")), seeking=\(self.getFlag(context, "seeking")), core_idle=\(self.getFlag(context, "core-idle")), aid=\(self.getString(context, "aid") ?? "none"), audio_codec=\(self.getString(context, "audio-codec-name") ?? "unknown"), current_ao=\(self.getString(context, "current-ao") ?? "unknown"), audio_pts=\(String(format: "%.3f", self.getDouble(context, "audio-pts"))), avsync=\(String(format: "%.3f", self.getDouble(context, "avsync")))")
+            }
+            timer.resume()
+            self.log("AUDIO SWITCH TIMELINE BEGIN: independent 100ms sampler started on MPV event queue.")
+        }
+    }
+
     // Independent event-queue sampler: MPV property-change events can become sparse
     // during a stall, so sampling only from refresh() can miss the interruption.
     private func startSubtitleFrameTimelineProbe() {
@@ -1061,6 +1123,8 @@ final class MPVVideoController: ObservableObject {
         guard mpv != nil else { return }
         subtitleRangeProbe?.cancel()
         subtitleRangeProbe = nil
+        audioSwitchProbeTimer?.cancel()
+        audioSwitchProbeTimer = nil
         subtitleFrameProbeTimer?.cancel()
         subtitleFrameProbeTimer = nil
         for (_, sidecar) in externalPGSByTrackID {
