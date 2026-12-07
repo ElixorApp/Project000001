@@ -9,6 +9,9 @@ struct MyListView: View {
     @State private var listBeingDeleted: ElixorSavedList?
     @State private var statusMessage: String?
     @State private var showingTorBoxLibrary = false
+    @State private var selectedTitle: TMDBTitle?
+    @State private var selectedResumePosition: Double = 0
+    @State private var selectedResumeEpisode: ElixorWatchHistoryEntry?
 
     private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
 
@@ -19,6 +22,9 @@ struct MyListView: View {
                     header
                     libraryPrelude
                     libraryOverview
+                    if !watchHistory.continueWatching.isEmpty {
+                        continueWatchingShelf
+                    }
                     Button {
                         listNameInput = ""
                         showingCreateList = true
@@ -126,6 +132,9 @@ struct MyListView: View {
         .sheet(isPresented: $showingTorBoxLibrary) {
             TorBoxLibraryView()
         }
+        .fullScreenCover(item: $selectedTitle) { title in
+            ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition, resumeEpisode: selectedResumeEpisode)
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -147,6 +156,67 @@ struct MyListView: View {
             libraryStat(value: "\(store.titles.count)", label: "SAVED TITLES", icon: "bookmark.fill")
             libraryStat(value: "\(store.lists.count)", label: "COLLECTIONS", icon: "square.stack.3d.up.fill")
             libraryStat(value: "\(watchHistory.continueWatching.count)", label: "IN PROGRESS", icon: "play.circle.fill")
+        }
+    }
+
+    private var continueWatchingShelf: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Continue Watching")
+                    .font(.system(size: 22, weight: .medium, design: .serif))
+                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                Spacer()
+                Text("RESUME")
+                    .font(.system(size: 8, weight: .bold))
+                    .tracking(1.5)
+                    .foregroundStyle(accent)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 11) {
+                    ForEach(watchHistory.continueWatching) { entry in
+                        Button {
+                            selectedResumePosition = entry.isEpisode ? 0 : entry.position
+                            selectedResumeEpisode = entry.isEpisode ? entry : nil
+                            selectedTitle = entry.title
+                        } label: {
+                            VStack(alignment: .leading, spacing: 7) {
+                                ZStack(alignment: .bottomLeading) {
+                                    Group {
+                                        if let url = entry.title.backdropURL ?? entry.title.posterURL {
+                                            AsyncImage(url: url) { phase in
+                                                if let image = phase.image { image.resizable().scaledToFill() }
+                                                else { Rectangle().fill(Color.white.opacity(0.07)) }
+                                            }
+                                        } else {
+                                            Rectangle().fill(Color.white.opacity(0.07))
+                                        }
+                                    }
+                                    .frame(width: 226, height: 116)
+                                    .clipped()
+                                    LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .center, endPoint: .bottom)
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(9)
+                                        .background(.black.opacity(0.5), in: Circle())
+                                        .padding(9)
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                ProgressView(value: entry.progress)
+                                    .tint(accent)
+                                    .frame(width: 226)
+                                Text(entry.isEpisode ? "\(entry.episodeCode ?? "") · \(entry.episodeName ?? entry.title.displayTitle)" : entry.title.displayTitle)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.78))
+                                    .lineLimit(1)
+                                    .frame(width: 226, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
     }
 
@@ -240,9 +310,6 @@ struct MyListView: View {
                         .font(.system(size: 9)).foregroundStyle(.white.opacity(0.48)).lineLimit(1)
                 }
                 HStack {
-                    Text("\(list.titles.count) titles")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.48))
                     Spacer()
                     Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
                 }
