@@ -169,6 +169,9 @@ final class MPVVideoController: ObservableObject {
             ("target-colorspace-hint", "yes"),
             ("ao", "audiounit"),
             ("audio-channels", "auto"),
+            // Keep AudioUnit alive across compatible track changes; MPV converts the new
+            // decoder format into the existing output format instead of rebuilding AO.
+            ("gapless-audio", "yes"),
             ("hwdec", "auto-safe"),
             ("force-window", "yes"),
             ("keep-open", "yes"),
