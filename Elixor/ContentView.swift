@@ -436,10 +436,9 @@ struct ContentView: View {
         }
         .padding(.top, 12)
         .padding(.bottom, 9)
-        .background(.ultraThinMaterial)
-        .background(Color(red: 0.035, green: 0.044, blue: 0.070))
+        .background(background)
         .overlay(alignment: .top) {
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            Rectangle().fill(.white.opacity(0.055)).frame(height: 1)
         }
     }
 
