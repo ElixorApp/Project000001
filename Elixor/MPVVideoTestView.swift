@@ -130,7 +130,7 @@ final class MPVVideoController: ObservableObject {
     private var externalPGSByTrackID: [Int: URL] = [:]
     @Published private(set) var isSubtitleProbeRunning = false
     @Published private(set) var subtitleProbeReport = ""
-    private var videoFitMode = false
+    @Published private(set) var videoDisplayMode = UserDefaults.standard.string(forKey: "com.elixor.player.videoDisplayMode") ?? "fit"
     @Published private(set) var volume: Double = 100
 
     func setVolume(_ value: Double) {
@@ -139,10 +139,22 @@ final class MPVVideoController: ObservableObject {
         setStringProperty("volume", String(format: "%.1f", clamped))
     }
 
-    func setVideoFitMode(fill: Bool) {
-        videoFitMode = fill
-        setStringProperty("panscan", fill ? "1" : "0")
-        log("VIDEO FIT MODE: " + (fill ? "Fill" : "Fit"))
+    func setVideoDisplayMode(_ mode: String) {
+        let selected = ["fit", "fill", "stretch"].contains(mode) ? mode : "fit"
+        videoDisplayMode = selected
+        UserDefaults.standard.set(selected, forKey: "com.elixor.player.videoDisplayMode")
+        switch selected {
+        case "fill":
+            setStringProperty("keepaspect", "yes")
+            setStringProperty("panscan", "1")
+        case "stretch":
+            setStringProperty("panscan", "0")
+            setStringProperty("keepaspect", "no")
+        default:
+            setStringProperty("panscan", "0")
+            setStringProperty("keepaspect", "yes")
+        }
+        log("VIDEO DISPLAY MODE: \\(selected.uppercased()); keepaspect=\\(selected == "stretch" ? "no" : "yes"); panscan=\\(selected == "fill" ? "1" : "0")")
     }
 
     func start(url: URL, layer: CAMetalLayer) {
@@ -232,6 +244,7 @@ final class MPVVideoController: ObservableObject {
             return
         }
 
+        setVideoDisplayMode(videoDisplayMode)
         logLinkedFFmpegCapabilities()
         logBuildCapabilities(context)
         observe(context)
