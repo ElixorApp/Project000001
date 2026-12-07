@@ -485,7 +485,7 @@ struct ElixorDiscoveryView: View {
                                     .foregroundStyle(.white.opacity(0.78)).lineLimit(1)
                                     .frame(width: 226, alignment: .leading)
                             }.frame(width: 226, alignment: .leading)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(ElixorPressButtonStyle())
                     }
                 }.padding(.horizontal, 20)
             }
@@ -563,7 +563,7 @@ struct ElixorDiscoveryView: View {
                                 .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
                                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.7), lineWidth: 1))
                         }
-                    }.buttonStyle(.plain).padding(.top, 2)
+                    }.buttonStyle(ElixorPressButtonStyle()).padding(.top, 2)
 
                 }
                 .padding(.leading, 22).padding(.vertical, 24)
@@ -1152,7 +1152,7 @@ struct ElixorDiscoveryView: View {
             }
             .frame(width: width, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ElixorPressButtonStyle())
     }
 
     private var posterPlaceholder: some View {
