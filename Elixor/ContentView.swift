@@ -11,9 +11,9 @@ struct ContentView: View {
     @State private var showingDeleteProfileConfirmation = false
     @ObservedObject private var profiles = ProfileManager.shared
 
-    private let background = Color(red: 0.025, green: 0.03, blue: 0.045)
-    private let surface = Color(red: 0.075, green: 0.085, blue: 0.115)
-    private let accent = Color(red: 0.38, green: 0.57, blue: 1.0)
+    private let background = Color(red: 0.027, green: 0.035, blue: 0.058)
+    private let surface = Color(red: 0.075, green: 0.086, blue: 0.125)
+    private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
 
     var body: some View {
         ZStack {
@@ -77,24 +77,32 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 9) {
+            HStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(LinearGradient(
-                            colors: [accent, Color(red: 0.22, green: 0.31, blue: 0.72)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ))
-                        .frame(width: 35, height: 35)
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 17, weight: .black))
-                        .foregroundStyle(.white)
+                    RoundedRectangle(cornerRadius: 11)
+                        .fill(Color.white.opacity(0.045))
+                        .frame(width: 36, height: 36)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 11)
+                                .strokeBorder(accent.opacity(0.55), lineWidth: 1)
+                        }
+                    Text("e")
+                        .font(.system(size: 27, weight: .medium, design: .serif))
+                        .italic()
+                        .foregroundStyle(accent)
+                        .offset(y: -2)
                 }
 
-                Text("ELIXOR")
-                    .font(.system(size: 20, weight: .black, design: .rounded))
-                    .tracking(2.4)
-                    .foregroundStyle(.white)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("elixor")
+                        .font(.system(size: 24, weight: .medium, design: .serif))
+                        .tracking(0.8)
+                        .foregroundStyle(Color(red: 0.96, green: 0.95, blue: 0.92))
+                    Text("YOUR PERSONAL CINEMA")
+                        .font(.system(size: 7, weight: .bold))
+                        .tracking(2.05)
+                        .foregroundStyle(accent.opacity(0.82))
+                }
             }
 
             Spacer()
@@ -398,9 +406,9 @@ struct ContentView: View {
             navigationItem("Library", icon: "rectangle.stack")
             navigationItem("Profile", icon: "person.crop.circle")
         }
-        .padding(.top, 11)
-        .padding(.bottom, 8)
-        .background(Color(red: 0.045, green: 0.052, blue: 0.072))
+        .padding(.top, 12)
+        .padding(.bottom, 9)
+        .background(Color(red: 0.035, green: 0.044, blue: 0.070))
         .overlay(alignment: .top) {
             Rectangle().fill(.white.opacity(0.07)).frame(height: 1)
         }
