@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var selectedTab = "Home"
+    @State private var libraryNavigationIdentity = UUID()
     @State private var showingProfileChooser = false
     @State private var newProfileName = ""
     @State private var profileStatus = ""
@@ -30,6 +31,7 @@ struct ContentView: View {
                         settingsScreen
                     case "Library":
                         MyListView()
+                            .id(libraryNavigationIdentity)
                     case "Profile":
                         profileHub
                     case "Search":
@@ -427,26 +429,41 @@ struct ContentView: View {
 
     private var bottomNavigation: some View {
         HStack(spacing: 0) {
-            navigationItem("Home", icon: "house")
+            navigationItem("Home", icon: "house.fill")
             navigationItem("Search", icon: "magnifyingglass")
-            navigationItem("Library", icon: "rectangle.stack")
-            navigationItem("Profile", icon: "person.crop.circle")
+            navigationItem("Library", icon: "rectangle.stack.fill")
+            navigationItem("Profile", icon: "person.crop.circle.fill")
         }
         .padding(.top, 12)
         .padding(.bottom, 9)
+        .background(.ultraThinMaterial)
         .background(Color(red: 0.035, green: 0.044, blue: 0.070))
         .overlay(alignment: .top) {
-            Rectangle().fill(.white.opacity(0.07)).frame(height: 1)
+            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
         }
     }
 
     private func navigationItem(_ title: String, icon: String) -> some View {
         Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { selectedTab = title }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                if title == "Library", selectedTab == "Library" {
+                    // Recreate the Library navigation stack so tapping its tab
+                    // always returns to the Library landing page.
+                    libraryNavigationIdentity = UUID()
+                } else {
+                    selectedTab = title
+                }
+            }
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
+                Capsule()
+                    .fill(selectedTab == title ? accent : .clear)
+                    .frame(width: 20, height: 2)
+                    .padding(.bottom, 2)
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 19, weight: selectedTab == title ? .semibold : .regular))
+                    .scaleEffect(selectedTab == title ? 1.04 : 1.0)
+                    .animation(.spring(response: 0.32, dampingFraction: 0.72), value: selectedTab)
                 Text(title)
                     .font(.system(size: 10, weight: selectedTab == title ? .bold : .medium))
             }
@@ -519,5 +536,16 @@ struct ContentView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+
+/// Shared tactile response for interactive Elixor cards and controls.
+struct ElixorPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.975 : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .animation(.spring(response: 0.23, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }

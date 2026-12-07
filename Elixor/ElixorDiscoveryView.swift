@@ -31,6 +31,7 @@ struct ElixorDiscoveryView: View {
     @State private var isLoadingGenreMore = false
     @State private var genreMediaType = "movie"
     @State private var spotlightIndex = 0
+    @GestureState private var isSpotlightHorizontalDrag = false
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var myListStore = MyListStore.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
@@ -133,6 +134,9 @@ struct ElixorDiscoveryView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 30)
             }
+            // While the user is swiping the hero horizontally, temporarily hand
+            // scroll ownership to the spotlight. Vertical drags remain page scrolls.
+            .scrollDisabled(isSpotlightHorizontalDrag)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -481,7 +485,7 @@ struct ElixorDiscoveryView: View {
                                     .foregroundStyle(.white.opacity(0.78)).lineLimit(1)
                                     .frame(width: 226, alignment: .leading)
                             }.frame(width: 226, alignment: .leading)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(ElixorPressButtonStyle())
                     }
                 }.padding(.horizontal, 20)
             }
@@ -559,7 +563,7 @@ struct ElixorDiscoveryView: View {
                                 .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9))
                                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.7), lineWidth: 1))
                         }
-                    }.buttonStyle(.plain).padding(.top, 2)
+                    }.buttonStyle(ElixorPressButtonStyle()).padding(.top, 2)
 
                 }
                 .padding(.leading, 22).padding(.vertical, 24)
@@ -589,15 +593,22 @@ struct ElixorDiscoveryView: View {
         }
         .padding(.horizontal, 0)
         .simultaneousGesture(
-            DragGesture(minimumDistance: 35)
+            DragGesture(minimumDistance: 12)
+                .updating($isSpotlightHorizontalDrag) { value, state, _ in
+                    let horizontal = abs(value.translation.width)
+                    let vertical = abs(value.translation.height)
+                    state = horizontal > 12 && horizontal > vertical * 1.25
+                }
                 .onEnded { value in
                     guard spotlightItems.count > 1 else { return }
-                    if value.translation.width < -40 {
-                        withAnimation(.easeInOut(duration: 0.35)) {
+                    let horizontal = value.translation.width
+                    let vertical = abs(value.translation.height)
+                    // Ignore vertical and diagonal gestures so the page can scroll naturally.
+                    guard abs(horizontal) > 40, abs(horizontal) > vertical * 1.25 else { return }
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
+                        if horizontal < 0 {
                             spotlightIndex = (spotlightIndex + 1) % spotlightItems.count
-                        }
-                    } else if value.translation.width > 40 {
-                        withAnimation(.easeInOut(duration: 0.35)) {
+                        } else {
                             spotlightIndex = (spotlightIndex - 1 + spotlightItems.count) % spotlightItems.count
                         }
                     }
@@ -1141,7 +1152,7 @@ struct ElixorDiscoveryView: View {
             }
             .frame(width: width, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ElixorPressButtonStyle())
     }
 
     private var posterPlaceholder: some View {

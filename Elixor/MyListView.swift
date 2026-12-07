@@ -58,7 +58,7 @@ struct MyListView: View {
                             } label: {
                                 listCard(list)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(ElixorPressButtonStyle())
                             .contextMenu {
                                 Button {
                                     editingList = list
@@ -323,11 +323,12 @@ struct MyListView: View {
 }
 
 private struct MyListCollectionView: View {
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = MyListStore.shared
     let listID: UUID
     @State private var selectedFilter = "All"
 
-    private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
+    private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
     private let filters = ["All", "Movies", "Shows"]
 
     private var list: ElixorSavedList? { store.lists.first { $0.id == listID } }
@@ -342,10 +343,27 @@ private struct MyListCollectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
-            Text(list?.name ?? "My List")
-                .font(.system(size: 27, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.top, 14)
+            HStack(spacing: 12) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) { dismiss() }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(.white.opacity(0.075), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to Library")
+
+                Text(list?.name ?? "My List")
+                    .font(.system(size: 25, weight: .medium, design: .serif))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 10)
 
             HStack(spacing: 8) {
                 ForEach(filters, id: \.self) { filter in
