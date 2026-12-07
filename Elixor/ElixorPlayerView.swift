@@ -1107,10 +1107,21 @@ struct ElixorPlayerView: View {
     private func finishCinemaOpening() {
         cinemaOpeningTask?.cancel()
         cinemaOpeningTask = nil
+
+        // Let the title card clear the screen before revealing the player chrome.
+        // This avoids the controls and moving video being visible through the
+        // final portion of the opening fade.
+        let fadeDuration: UInt64 = reduceMotion ? 120_000_000 : 560_000_000
         withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
             isCinemaOpeningVisible = false
         }
-        revealControls()
+
+        cinemaOpeningTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: fadeDuration)
+            guard !Task.isCancelled else { return }
+            cinemaOpeningTask = nil
+            revealControls()
+        }
     }
 
     private func startIntroLookupIfNeeded() {
@@ -1564,6 +1575,9 @@ private struct ElixorCinemaOpeningView: View {
                                 .scaledToFill()
                                 .scaleEffect(hasRevealed || reduceMotion ? 1.0 : 1.055)
                                 .overlay(Color.black.opacity(0.48))
+                                .transition(.opacity)
+                                .opacity(1)
+                                .animation(.easeInOut(duration: 0.5), value: phase.image != nil)
                         } else {
                             Color.black
                         }
