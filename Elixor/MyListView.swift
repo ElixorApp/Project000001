@@ -9,13 +9,14 @@ struct MyListView: View {
     @State private var statusMessage: String?
     @State private var showingTorBoxLibrary = false
 
-    private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
+    private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 19) {
+                VStack(alignment: .leading, spacing: 23) {
                     header
+                    libraryPrelude
                     Button {
                         listNameInput = ""
                         showingCreateList = true
@@ -31,11 +32,11 @@ struct MyListView: View {
                     .buttonStyle(.plain)
 
                     VStack(alignment: .leading, spacing: 7) {
-                        Text("MY LISTS")
+                        Text("YOUR COLLECTIONS")
                             .font(.system(size: 10, weight: .bold))
                             .tracking(1.8)
                             .foregroundStyle(.white.opacity(0.48))
-                        Text("Collections you’ve made your own.")
+                        Text("A personal archive of the stories you want to keep.")
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.42))
                     }
@@ -72,7 +73,7 @@ struct MyListView: View {
                 .padding(.top, 15)
                 .padding(.bottom, 28)
             }
-            .background(Color.black.ignoresSafeArea())
+            .background(Color(red: 0.027, green: 0.035, blue: 0.058).ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .alert("Create list", isPresented: $showingCreateList) {
                 TextField("List name", text: $listNameInput)
@@ -126,6 +127,19 @@ struct MyListView: View {
         .preferredColorScheme(.dark)
     }
 
+    private var libraryPrelude: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("KEEP WHAT MOVES YOU")
+                .font(.system(size: 9, weight: .bold)).tracking(2.5).foregroundStyle(accent)
+            Text("Your cinema,\nbeautifully collected.")
+                .font(.system(size: 30, weight: .medium, design: .serif))
+                .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Build collections around the films, worlds, and stories you love.")
+                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.52))
+        }.padding(.top, 8)
+    }
+
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
@@ -162,37 +176,42 @@ struct MyListView: View {
     }
 
     private func listCard(_ list: ElixorSavedList) -> some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(LinearGradient(colors: [accent.opacity(0.34), Color.white.opacity(0.06)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 64, height: 78)
+        HStack(spacing: 16) {
+            ZStack(alignment: .bottomLeading) {
+                RoundedRectangle(cornerRadius: 15)
+                    .fill(LinearGradient(colors: [Color(red: 0.18, green: 0.20, blue: 0.34), Color(red: 0.07, green: 0.09, blue: 0.16)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 104, height: 126)
+                if let first = list.titles.first, let url = first.posterURL {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() }
+                        else { Color.white.opacity(0.08) }
+                    }
+                    .frame(width: 66, height: 98).clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .rotationEffect(.degrees(-7)).offset(x: 13, y: -10)
+                }
                 Image(systemName: list.name == "My List" ? "bookmark.fill" : "rectangle.stack.fill")
-                    .font(.system(size: 23, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+                    .padding(9).background(.black.opacity(0.55), in: Circle()).padding(9)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(list.name)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(list.name.uppercased()).font(.system(size: 9, weight: .bold)).tracking(1.7).foregroundStyle(accent)
+                Text(list.name == "My List" ? "Saved for later." : "A collection of your own.")
+                    .font(.system(size: 17, weight: .medium, design: .serif))
+                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93)).lineLimit(2)
                 Text("\(list.titles.count) \(list.titles.count == 1 ? "title" : "titles")")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.48))
                 if !list.titles.isEmpty {
-                    Text(list.titles.prefix(3).map(\.displayTitle).joined(separator: " · "))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.48))
-                        .lineLimit(1)
+                    Text(list.titles.prefix(2).map(\.displayTitle).joined(separator: " · "))
+                        .font(.system(size: 9)).foregroundStyle(.white.opacity(0.48)).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.white.opacity(0.4))
+            Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
         }
-        .padding(13)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
+        .padding(14)
+        .background(LinearGradient(colors: [Color.white.opacity(0.065), Color.white.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 19))
+        .overlay(RoundedRectangle(cornerRadius: 19).stroke(.white.opacity(0.08), lineWidth: 1))
     }
 }
 
