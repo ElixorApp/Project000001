@@ -20,8 +20,13 @@ struct ElixorPlayerView: View {
     @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
+    @AppStorage("com.elixor.player.cinemaOpening") private var cinemaOpening = "cinematic"
     @State private var didApplyResumePosition = false
+    @State private var isCinemaOpeningVisible = false
+    @State private var didPresentCinemaOpening = false
+    @State private var cinemaOpeningTask: Task<Void, Never>?
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -118,6 +123,17 @@ struct ElixorPlayerView: View {
                 .onTapGesture { toggleControls() }
 
             overlay
+
+            if isCinemaOpeningVisible {
+                ElixorCinemaOpeningView(
+                    title: title,
+                    backdropURL: historyTitle?.backdropURL,
+                    style: cinemaOpening,
+                    onSkip: finishCinemaOpening
+                )
+                .transition(.opacity)
+                .zIndex(30)
+            }
 
             if isIntroSkipVisible || isCreditsSkipVisible {
                 Button {
@@ -217,7 +233,11 @@ struct ElixorPlayerView: View {
             }
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
+                beginCinemaOpeningIfNeeded()
             }
+        }
+        .onDisappear {
+            cinemaOpeningTask?.cancel()
         }
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled && !didRequestNextEpisode { beginNextEpisodeCountdownIfReady() }
@@ -234,6 +254,7 @@ struct ElixorPlayerView: View {
         }
         .onChange(of: controller.loadedFileCount) { count in
             if count > 0 {
+                beginCinemaOpeningIfNeeded()
                 if isEpisodeHandoffLoading {
                     // Do not unlock autoplay merely because MPV reports a loaded file;
                     // the previous episode can still be reporting its final position.
@@ -450,6 +471,23 @@ struct ElixorPlayerView: View {
                 Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
                 Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("CINEMA OPENING")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.58))
+                    Picker("Cinema opening", selection: $cinemaOpening) {
+                        Text("Full").tag("cinematic")
+                        Text("Minimal").tag("minimal")
+                        Text("Off").tag("off")
+                    }
+                    .pickerStyle(.segmented)
+                    Text("A brief gold Elixor presentation appears when a stream starts. It never pauses playback.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.48))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 Divider().overlay(.white.opacity(0.12))
                 VStack(alignment: .leading, spacing: 9) {
@@ -1047,6 +1085,36 @@ struct ElixorPlayerView: View {
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
     }
 
+    private func beginCinemaOpeningIfNeeded() {
+        guard !didPresentCinemaOpening else { return }
+        didPresentCinemaOpening = true
+
+        guard cinemaOpening != "off" else { return }
+
+        hideControlsTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) {
+            controlsVisible = false
+            isCinemaOpeningVisible = true
+        }
+
+        let duration: UInt64 = cinemaOpening == "minimal" ? 850_000_000 : (reduceMotion ? 1_000_000_000 : 2_450_000_000)
+        cinemaOpeningTask?.cancel()
+        cinemaOpeningTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: duration)
+            guard !Task.isCancelled else { return }
+            finishCinemaOpening()
+        }
+    }
+
+    private func finishCinemaOpening() {
+        cinemaOpeningTask?.cancel()
+        cinemaOpeningTask = nil
+        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
+            isCinemaOpeningVisible = false
+        }
+        revealControls()
+    }
+
     private func startIntroLookupIfNeeded() {
         guard !introLookupStarted,
               historyTitle?.isTV == true,
@@ -1467,5 +1535,165 @@ private struct SystemVolumeSlider: UIViewRepresentable {
             }
         }
         @objc func changed(_ sender: UISlider) { value = sender.value }
+    }
+}
+
+
+// MARK: - Elixor Cinema Opening
+
+private struct ElixorCinemaOpeningView: View {
+    let title: String
+    let backdropURL: URL?
+    let style: String
+    let onSkip: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasRevealed = false
+    @State private var lightSweep = false
+
+    private let gold = Color(red: 0.84, green: 0.70, blue: 0.43)
+    private let ivory = Color(red: 0.96, green: 0.94, blue: 0.88)
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color.black
+
+                if let backdropURL {
+                    AsyncImage(url: backdropURL) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                                .blur(radius: style == "minimal" ? 8 : 18)
+                                .overlay(Color.black.opacity(style == "minimal" ? 0.78 : 0.58))
+                        } else {
+                            Color.black
+                        }
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                }
+
+                LinearGradient(
+                    colors: [.black.opacity(0.72), .black.opacity(0.24), .black.opacity(0.84)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                if style != "minimal" && !reduceMotion {
+                    Rectangle()
+                        .fill(LinearGradient(
+                            colors: [.clear, gold.opacity(0.04), ivory.opacity(0.23), gold.opacity(0.07), .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                        .frame(width: 110)
+                        .rotationEffect(.degrees(16))
+                        .offset(x: lightSweep ? geometry.size.width + 180 : -180)
+                        .blur(radius: 12)
+                        .allowsHitTesting(false)
+                }
+
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("A PRIVATE CINEMA EXPERIENCE")
+                            .font(.system(size: 8, weight: .semibold))
+                            .tracking(2.2)
+                            .foregroundStyle(gold.opacity(0.72))
+                        Spacer()
+                        Button(action: onSkip) {
+                            Text("SKIP")
+                                .font(.system(size: 9, weight: .bold))
+                                .tracking(1.5)
+                                .foregroundStyle(ivory.opacity(0.72))
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 9)
+                                .background(.white.opacity(0.07), in: Capsule())
+                                .overlay(Capsule().stroke(gold.opacity(0.24), lineWidth: 0.7))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Skip cinema opening")
+                    }
+                    .padding(.horizontal, 25)
+                    .padding(.top, max(geometry.safeAreaInsets.top + 12, 28))
+
+                    Spacer(minLength: 20)
+
+                    VStack(spacing: style == "minimal" ? 12 : 19) {
+                        ZStack {
+                            Circle()
+                                .stroke(gold.opacity(0.65), lineWidth: 0.8)
+                                .frame(width: style == "minimal" ? 43 : 58, height: style == "minimal" ? 43 : 58)
+                            Text("e")
+                                .font(.system(size: style == "minimal" ? 32 : 43, weight: .regular, design: .serif))
+                                .italic()
+                                .foregroundStyle(
+                                    LinearGradient(colors: [ivory, gold, Color(red: 0.66, green: 0.47, blue: 0.25)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                                )
+                                .offset(y: -2)
+                        }
+                        .shadow(color: gold.opacity(0.22), radius: 22)
+                        .scaleEffect(hasRevealed || reduceMotion ? 1 : 0.9)
+                        .opacity(hasRevealed || reduceMotion ? 1 : 0)
+
+                        Text("ELIXOR")
+                            .font(.system(size: style == "minimal" ? 21 : 29, weight: .medium, design: .serif))
+                            .tracking(style == "minimal" ? 5 : 8)
+                            .foregroundStyle(ivory)
+                            .opacity(hasRevealed || reduceMotion ? 1 : 0)
+
+                        if style != "minimal" {
+                            Rectangle()
+                                .fill(LinearGradient(colors: [.clear, gold, ivory.opacity(0.85), gold, .clear],
+                                                     startPoint: .leading, endPoint: .trailing))
+                                .frame(width: 142, height: 0.8)
+                                .padding(.top, 2)
+
+                            Text("PRESENTS")
+                                .font(.system(size: 8, weight: .semibold))
+                                .tracking(4.2)
+                                .foregroundStyle(gold.opacity(0.86))
+                                .padding(.top, 2)
+
+                            Text(title)
+                                .font(.system(size: 22, weight: .medium, design: .serif))
+                                .foregroundStyle(ivory)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.75)
+                                .padding(.horizontal, 30)
+                                .padding(.top, 8)
+                                .opacity(hasRevealed || reduceMotion ? 1 : 0)
+                                .offset(y: hasRevealed || reduceMotion ? 0 : 8)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.85), value: hasRevealed)
+
+                    Spacer(minLength: 20)
+
+                    Text("YOUR PERSONAL CINEMA")
+                        .font(.system(size: 8, weight: .medium))
+                        .tracking(2.8)
+                        .foregroundStyle(ivory.opacity(0.38))
+                        .padding(.bottom, max(geometry.safeAreaInsets.bottom + 18, 34))
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onSkip)
+            .onAppear {
+                hasRevealed = true
+                guard style != "minimal", !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 1.35).delay(0.25)) {
+                    lightSweep = true
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityElement(children: .contain)
     }
 }
