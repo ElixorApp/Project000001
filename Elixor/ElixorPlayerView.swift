@@ -871,18 +871,21 @@ struct ElixorPlayerView: View {
                         hideControlsTask?.cancel()
                         dismiss()
                     } label: {
-                        Image(systemName: "chevron.down").font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white).frame(width: 38, height: 38)
-                            .background(.black.opacity(0.55), in: Circle())
+                        Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white).frame(width: 40, height: 40)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 1))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.system(size: 14, weight: .bold)).lineLimit(1)
-                        if !hideProviderName { Text(activeSourceLabel).font(.system(size: 10)).foregroundStyle(.white.opacity(0.65)).lineLimit(1) }
+                        Text(title).font(.system(size: 15, weight: .semibold, design: .serif)).lineLimit(1)
+                        if !hideProviderName { Text(activeSourceLabel).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.62)).lineLimit(1) }
                     }
                     Spacer()
-                    Text("MPV").font(.system(size: 9, weight: .bold))
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(.white.opacity(0.16), in: Capsule())
+                    Text("ELIXOR · MPV").font(.system(size: 8, weight: .bold))
+                        .tracking(1.0)
+                        .padding(.horizontal, 10).padding(.vertical, 7)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
                 }
                 .padding(.horizontal, 16).padding(.top, 12)
 
@@ -907,7 +910,7 @@ struct ElixorPlayerView: View {
                         isScrubbing = editing
                         if !editing { controller.seek(to: scrubValue); revealControls() }
                     })
-                    .tint(.white)
+                    .tint(Color(red: 0.72, green: 0.68, blue: 1.0))
                     .controlSize(.mini)
 
                     HStack {
@@ -916,7 +919,7 @@ struct ElixorPlayerView: View {
                         Text(showTimeRemaining ? "-" + time(max(0, controller.duration - controller.position)) : time(controller.duration))
                     }
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(0.78))
 
                     HStack(spacing: 0) {
                         option("arrow.left.arrow.right", "Sources", "(streams.count)") { showSources = true }
@@ -931,7 +934,8 @@ struct ElixorPlayerView: View {
                     }
                     .padding(.top, 3)
                 }
-                .padding(.horizontal, 18).padding(.bottom, 12)
+                .padding(.horizontal, 18).padding(.bottom, 14)
+                .background(.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 18))
             }
 
             if shouldShowNextEpisodeCard, let nextEpisode, !isCreditsSkipVisible {
@@ -961,8 +965,10 @@ struct ElixorPlayerView: View {
                         revealControls()
                     } label: {
                         Image(systemName: controller.paused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 24, weight: .bold)).frame(width: 58, height: 58)
-                            .background(.white.opacity(0.2), in: Circle())
+                            .font(.system(size: 23, weight: .bold)).frame(width: 66, height: 66)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.30), lineWidth: 1))
+                            .shadow(color: Color(red: 0.66, green: 0.65, blue: 1.0).opacity(0.20), radius: 20, x: 0, y: 0)
                     }
                     Button {
                         controller.seek(to: controller.position + 10)
