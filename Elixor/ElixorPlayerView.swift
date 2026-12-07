@@ -956,10 +956,6 @@ struct ElixorPlayerView: View {
                             SystemVolumeSlider(value: $systemVolume)
                                 .frame(width: 104, height: 22)
                                 .accessibilityLabel("iPhone volume")
-                            Text("\(Int((systemVolume * 100).rounded()))%")
-                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.72))
-                                .frame(width: 31, alignment: .trailing)
                         }
                         Spacer(minLength: 4)
                         Button { revealControls(); showAudioPanel = true } label: {
@@ -1440,6 +1436,14 @@ private struct SystemVolumeSlider: UIViewRepresentable {
             slider.minimumTrackTintColor = UIColor(red: 0.84, green: 0.70, blue: 0.43, alpha: 1)
             slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.24)
             slider.thumbTintColor = UIColor(red: 0.96, green: 0.84, blue: 0.61, alpha: 1)
+            let thumbSize = CGSize(width: 14, height: 14)
+            let renderer = UIGraphicsImageRenderer(size: thumbSize)
+            let thumb = renderer.image { context in
+                UIColor(red: 0.96, green: 0.84, blue: 0.61, alpha: 1).setFill()
+                context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: thumbSize))
+            }
+            slider.setThumbImage(thumb, for: .normal)
+            slider.setThumbImage(thumb, for: .highlighted)
             slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
             slider.value = value
         }
