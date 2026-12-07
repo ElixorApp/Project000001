@@ -144,7 +144,7 @@ struct MyListView: View {
 
     private var libraryOverview: some View {
         HStack(spacing: 10) {
-            libraryStat(value: "\(store.savedTitles.count)", label: "SAVED TITLES", icon: "bookmark.fill")
+            libraryStat(value: "\(store.titles.count)", label: "SAVED TITLES", icon: "bookmark.fill")
             libraryStat(value: "\(store.lists.count)", label: "COLLECTIONS", icon: "square.stack.3d.up.fill")
             libraryStat(value: "\(watchHistory.continueWatching.count)", label: "IN PROGRESS", icon: "play.circle.fill")
         }
