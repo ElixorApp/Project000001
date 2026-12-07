@@ -15,7 +15,7 @@ struct ContentView: View {
 
     private let background = Color(red: 0.027, green: 0.035, blue: 0.058)
     private let surface = Color(red: 0.075, green: 0.086, blue: 0.125)
-    private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
+    private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
 
     var body: some View {
         ZStack {
@@ -45,6 +45,7 @@ struct ContentView: View {
                 bottomNavigation
             }
         }
+        .tint(accent)
         .fullScreenCover(isPresented: $showingProfileChooser) {
             profileChooser
         }
