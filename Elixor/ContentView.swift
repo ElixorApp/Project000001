@@ -10,6 +10,8 @@ struct ContentView: View {
     @State private var showingEditProfile = false
     @State private var showingDeleteProfileConfirmation = false
     @ObservedObject private var profiles = ProfileManager.shared
+    @ObservedObject private var watchHistory = WatchHistoryStore.shared
+    @ObservedObject private var myListStore = MyListStore.shared
 
     private let background = Color(red: 0.027, green: 0.035, blue: 0.058)
     private let surface = Color(red: 0.075, green: 0.086, blue: 0.125)
@@ -81,13 +83,13 @@ struct ContentView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 11)
                         .fill(Color.white.opacity(0.045))
-                        .frame(width: 36, height: 36)
+                        .frame(width: 42, height: 42)
                         .overlay {
                             RoundedRectangle(cornerRadius: 11)
                                 .strokeBorder(accent.opacity(0.55), lineWidth: 1)
                         }
                     Text("e")
-                        .font(.system(size: 27, weight: .medium, design: .serif))
+                        .font(.system(size: 31, weight: .medium, design: .serif))
                         .italic()
                         .foregroundStyle(accent)
                         .offset(y: -2)
@@ -95,7 +97,7 @@ struct ContentView: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text("elixor")
-                        .font(.system(size: 24, weight: .medium, design: .serif))
+                        .font(.system(size: 27, weight: .medium, design: .serif))
                         .tracking(0.8)
                         .foregroundStyle(Color(red: 0.96, green: 0.95, blue: 0.92))
                     Text("YOUR PERSONAL CINEMA")
@@ -199,6 +201,12 @@ struct ContentView: View {
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(accent.opacity(0.18), lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: 20))
 
+                HStack(spacing: 10) {
+                    profileStat(value: "\(watchHistory.recentlyWatched.count)", label: "WATCHED", icon: "play.rectangle")
+                    profileStat(value: "\(watchHistory.continueWatching.count)", label: "IN PROGRESS", icon: "clock")
+                    profileStat(value: "\(myListStore.titles.count)", label: "SAVED", icon: "bookmark")
+                }
+
                 VStack(alignment: .leading, spacing: 13) {
                     sectionHeading("YOUR PROFILES")
                     Text("Use the ••• menu on any profile to edit its name or delete it.")
@@ -294,6 +302,28 @@ struct ContentView: View {
             .padding(.top, 12)
             .padding(.bottom, 35)
         }
+    }
+
+    private func profileStat(value: String, label: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(accent)
+            Text(value)
+                .font(.system(size: 22, weight: .medium, design: .serif))
+                .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+            Text(label)
+                .font(.system(size: 8, weight: .bold))
+                .tracking(1.1)
+                .foregroundStyle(.white.opacity(0.42))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(surface)
+        .clipShape(RoundedRectangle(cornerRadius: 15))
+        .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.07), lineWidth: 1))
     }
 
     private var profileChooser: some View {
