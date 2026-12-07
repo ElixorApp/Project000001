@@ -1442,8 +1442,8 @@ private struct SystemVolumeSlider: UIViewRepresentable {
                 UIColor(red: 0.96, green: 0.84, blue: 0.61, alpha: 1).setFill()
                 context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: thumbSize))
             }
-            slider.setThumbImage(thumb, for: .normal)
-            slider.setThumbImage(thumb, for: .highlighted)
+            view.setVolumeThumbImage(thumb, for: .normal)
+            view.setVolumeThumbImage(thumb, for: .highlighted)
             slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
             slider.value = value
         }
