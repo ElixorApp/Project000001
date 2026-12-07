@@ -444,6 +444,18 @@ struct ElixorPlayerView: View {
     private func playerSettingsPanel(in size: CGSize) -> some View {
         floatingSettingsPanel(title: "Player Settings", subtitle: "Playback, diagnostics and on-screen display", size: size) {
             VStack(alignment: .leading, spacing: 18) {
+                Button {
+                    controller.cycleVideoFitMode()
+                    revealControls()
+                } label: {
+                    Label("Change video fit", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 5)
+                }
+                .buttonStyle(.plain)
+
                 Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
                 Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
@@ -881,11 +893,6 @@ struct ElixorPlayerView: View {
                         if !hideProviderName { Text(activeSourceLabel).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.62)).lineLimit(1) }
                     }
                     Spacer()
-                    Text("ELIXOR · MPV").font(.system(size: 8, weight: .bold))
-                        .tracking(1.0)
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
                 }
                 .padding(.horizontal, 16).padding(.top, 12)
 
@@ -922,20 +929,14 @@ struct ElixorPlayerView: View {
                     .foregroundStyle(.white.opacity(0.78))
 
                     HStack(spacing: 0) {
-                        option("arrow.left.arrow.right", "Sources", "(streams.count)") { showSources = true }
-                        Spacer(minLength: 0)
-                        option("waveform", "Audio", "(audioTracks.count) tracks") { showAudioPanel = true }
-                        Spacer(minLength: 0)
-                        option("captions.bubble", "Subtitles", subtitleTracks.first(where: { $0.selected })?.name ?? "Off") { showSubtitles = true }
-                        Spacer(minLength: 0)
-                        option("arrow.up.left.and.arrow.down.right", "Resize", "Fit / Fill") { controller.cycleVideoFitMode() }
-                        Spacer(minLength: 0)
-                        option("gearshape", "Settings", "Player") { showPlayerSettings = true }
+                        option("square.stack.3d.up", "Sources") { showSources = true }
+                        option("waveform", "Audio") { showAudioPanel = true }
+                        option("captions.bubble", "Subtitles") { showSubtitles = true }
+                        option("ellipsis.circle", "More") { showPlayerSettings = true }
                     }
-                    .padding(.top, 3)
+                    .padding(.top, 10)
                 }
-                .padding(.horizontal, 18).padding(.bottom, 14)
-                .background(.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 18))
+                .padding(.horizontal, 12).padding(.bottom, 18)
             }
 
             if shouldShowNextEpisodeCard, let nextEpisode, !isCreditsSkipVisible {
@@ -1267,32 +1268,25 @@ struct ElixorPlayerView: View {
         .buttonStyle(.plain)
     }
 
-    private func option(_ icon: String, _ label: String, _ detail: String, action: @escaping () -> Void) -> some View {
+    private func option(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button {
             revealControls()
             action()
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
                 Image(systemName: icon)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.72, green: 0.69, blue: 1.0))
-                    .frame(width: 42, height: 34)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 11))
-                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(.white.opacity(0.12), lineWidth: 1))
+                    .font(.system(size: 19, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .frame(height: 24)
                 Text(label)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(detail)
-                    .font(.system(size: 8, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.58))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.78))
             }
-            .frame(minWidth: 58)
-            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
             .contentShape(Rectangle())
         }
-        .buttonStyle(ElixorPlayerControlButtonStyle())
+        .buttonStyle(.plain)
     }
 
     private func toggleControls() {
