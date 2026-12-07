@@ -27,7 +27,11 @@ struct ElixorDiscoveryView: View {
     @State private var holidayTitles: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
     @State private var genreTotalPages = 1
+    @State private var genrePage = 1
+    @State private var isLoadingGenreMore = false
     @State private var genreMediaType = "movie"
+    @State private var spotlightIndex = 0
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var myListStore = MyListStore.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @State private var selectedResumePosition: Double = 0
@@ -39,6 +43,24 @@ struct ElixorDiscoveryView: View {
 
     private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
     private let background = Color(red: 0.027, green: 0.035, blue: 0.058)
+
+    private var spotlightItems: [TMDBTitle] {
+        var items = trending
+        for candidate in topMovies where !items.contains(where: {
+            $0.id == candidate.id && $0.mediaType == candidate.mediaType
+        }) {
+            items.append(candidate)
+            if items.count == 4 { break }
+        }
+        return Array(items.prefix(4))
+    }
+
+    private var spotlightRotationActive: Bool {
+        !searchMode &&
+        selectedHomeFilter == "For You" &&
+        spotlightItems.count > 1 &&
+        scenePhase == .active
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,8 +82,11 @@ struct ElixorDiscoveryView: View {
                         } else if let errorMessage, trending.isEmpty {
                             errorView(errorMessage)
                         } else {
-                            if selectedHomeFilter == "For You", let featured = trending.first {
-                                featuredCard(featured)
+                            if selectedHomeFilter == "For You", !spotlightItems.isEmpty {
+                                featuredCard(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)])
+                                    .id(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)].id)
+                                    .transition(.opacity)
+                                    .animation(.easeInOut(duration: 0.45), value: spotlightIndex)
                             }
 
                             if selectedHomeFilter == "For You" {
@@ -91,8 +116,8 @@ struct ElixorDiscoveryView: View {
                                 posterRow(title: "Airing Today", items: airingTodayShows)
                                 posterRow(title: "Currently On Air", items: onTheAirShows)
                                 posterRow(title: "Top Rated Shows", items: topRatedShows)
-                            } else if let selectedGenre {
-                                posterRow(title: selectedGenre.name, items: selectedGenre.name == "Holiday" ? holidayTitles : genreResults)
+                            } else if selectedGenre != nil {
+                                selectedGenreGrid
                             }
 
                             if !isLoading, trending.isEmpty && movies.isEmpty && shows.isEmpty {
@@ -123,6 +148,20 @@ struct ElixorDiscoveryView: View {
         }
         .task(id: recommendationSeedKey) {
             await loadPersonalizedRecommendations()
+        }
+        .task(id: spotlightRotationActive) {
+            guard spotlightRotationActive else { return }
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 7_000_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, spotlightRotationActive else { return }
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    spotlightIndex = (spotlightIndex + 1) % spotlightItems.count
+                }
+            }
         }
         .onDisappear {
             searchTask?.cancel()
@@ -189,7 +228,9 @@ struct ElixorDiscoveryView: View {
                                 let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
                                 selectedGenre = genre
                                 genreMediaType = mediaType
+                                genrePage = 1
                                 selectedHomeFilter = "Categories"
+                                spotlightIndex = 0
                                 isCategoryMenuPresented = false
                                 await loadGenre(genre, mediaType: mediaType)
                             }
@@ -515,12 +556,23 @@ struct ElixorDiscoveryView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.7), lineWidth: 1))
                         }
                     }.buttonStyle(.plain).padding(.top, 2)
-                    HStack(spacing: 7) {
-                        Capsule().fill(accent).frame(width: 12, height: 6)
-                        Circle().fill(.white.opacity(0.48)).frame(width: 6, height: 6)
-                        Circle().fill(.white.opacity(0.48)).frame(width: 6, height: 6)
-                        Circle().fill(.white.opacity(0.48)).frame(width: 6, height: 6)
-                    }.padding(.top, 5)
+                    HStack(spacing: 8) {
+                        ForEach(Array(spotlightItems.indices), id: \.self) { index in
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.35)) {
+                                    spotlightIndex = index
+                                }
+                            } label: {
+                                Capsule()
+                                    .fill(index == spotlightIndex ? accent : .white.opacity(0.48))
+                                    .frame(width: index == spotlightIndex ? 13 : 6, height: 6)
+                                    .contentShape(Rectangle().inset(by: -8))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Show spotlight \(index + 1)")
+                        }
+                    }
+                    .padding(.top, 5)
                 }
                 .padding(.leading, 22).padding(.vertical, 24)
             }
@@ -528,6 +580,21 @@ struct ElixorDiscoveryView: View {
             .clipShape(RoundedRectangle(cornerRadius: 18))
         }
         .padding(.horizontal, 0)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 35)
+                .onEnded { value in
+                    guard spotlightItems.count > 1 else { return }
+                    if value.translation.width < -40 {
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            spotlightIndex = (spotlightIndex + 1) % spotlightItems.count
+                        }
+                    } else if value.translation.width > 40 {
+                        withAnimation(.easeInOut(duration: 0.35)) {
+                            spotlightIndex = (spotlightIndex - 1 + spotlightItems.count) % spotlightItems.count
+                        }
+                    }
+                }
+        )
     }
 
     private func editorialHeading(eyebrow: String, title: String, detail: String) -> some View {
@@ -580,8 +647,94 @@ struct ElixorDiscoveryView: View {
         myListStore.toggle(item)
     }
 
+    private var selectedGenreGrid: some View {
+        let items = selectedGenre?.name == "Holiday" ? holidayTitles : genreResults
+        return VStack(alignment: .leading, spacing: 15) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(selectedGenre?.name ?? "Categories")
+                    .font(.system(size: 23, weight: .medium, design: .serif))
+                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                Spacer()
+                Text("\(items.count) titles")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            .padding(.horizontal, 20)
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12)
+                ],
+                alignment: .center,
+                spacing: 18
+            ) {
+                ForEach(items) { item in
+                    posterCard(item, width: nil)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .onAppear {
+                            if item.id == items.last?.id {
+                                Task { await loadNextGenrePageIfNeeded() }
+                            }
+                        }
+                }
+            }
+            .padding(.horizontal, 20)
+
+            if isLoadingGenreMore {
+                ProgressView().tint(accent).padding(.vertical, 18)
+            } else if selectedGenre?.name != "Holiday", genrePage < genreTotalPages {
+                Button("Load More") {
+                    Task { await loadNextGenrePageIfNeeded() }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(accent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+            } else if items.isEmpty {
+                Text("No titles found in this category.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 30)
+            }
+        }
+    }
+
+    @MainActor
+    private func loadNextGenrePageIfNeeded() async {
+        guard let genre = selectedGenre,
+              genre.name != "Holiday",
+              genrePage < genreTotalPages,
+              !isLoadingGenreMore else { return }
+        let nextPage = genrePage + 1
+        let genreID = genreMediaType == "tv" ? genre.tvID : genre.movieID
+        guard genreID > 0 else { return }
+
+        isLoadingGenreMore = true
+        defer { isLoadingGenreMore = false }
+        do {
+            let page = try await TMDBService.shared.fetchByGenrePage(
+                genreID,
+                mediaType: genreMediaType,
+                page: nextPage
+            )
+            let existingIDs = Set(genreResults.map { "\($0.mediaType)-\($0.id)" })
+            genreResults.append(contentsOf: page.results.filter {
+                !existingIDs.contains("\($0.mediaType)-\($0.id)")
+            })
+            genrePage = nextPage
+            genreTotalPages = page.totalPages
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     @MainActor
     private func loadGenre(_ genre: (name: String, movieID: Int, tvID: Int), mediaType: String) async {
+        genrePage = 1
+        isLoadingGenreMore = false
         do {
             if genre.name == "Holiday" {
                 holidayTitles = try await TMDBService.shared.fetchHolidayTitles()
@@ -595,6 +748,7 @@ struct ElixorDiscoveryView: View {
             }
             let page = try await TMDBService.shared.fetchByGenrePage(genreID, mediaType: mediaType, page: 1)
             genreResults = page.results
+            genrePage = 1
             genreTotalPages = page.totalPages
         } catch {
             errorMessage = error.localizedDescription
