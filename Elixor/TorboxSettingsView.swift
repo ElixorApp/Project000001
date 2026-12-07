@@ -19,7 +19,7 @@ struct TorBoxSettingsView: View {
 
     @ObservedObject private var profiles = ProfileManager.shared
     @ObservedObject private var subtitlePreferences = SubtitlePreferences.shared
-    private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
+    private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
 
     @State private var selectedSettingsSection: String?
 
@@ -51,14 +51,19 @@ struct TorBoxSettingsView: View {
     private var settingsHome: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("YOUR CINEMA, YOUR RULES")
+                        .font(.system(size: 9, weight: .bold))
+                        .tracking(2.4)
+                        .foregroundStyle(accent)
                     Text("Settings")
-                        .font(.system(size: 29, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text("Control how Elixor connects, plays, and feels.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 32, weight: .medium, design: .serif))
+                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                    Text("A considered space for the way you watch.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.52))
                 }
+                .padding(.top, 7)
 
                 settingsCategory(
                     "Connections",
@@ -114,8 +119,8 @@ struct TorBoxSettingsView: View {
                 .buttonStyle(.plain)
 
                 Text(section == "Playback" ? "Playback & diagnostics" : section)
-                    .font(.system(size: 25, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 29, weight: .medium, design: .serif))
+                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
 
                 if section == "Connections" {
                     torBoxSection
@@ -169,10 +174,11 @@ struct TorBoxSettingsView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
-            .padding(15)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.045))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .background(LinearGradient(colors: [Color.white.opacity(0.065), Color.white.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.075), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
