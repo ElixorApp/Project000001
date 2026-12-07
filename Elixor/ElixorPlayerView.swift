@@ -128,7 +128,6 @@ struct ElixorPlayerView: View {
                 ElixorCinemaOpeningView(
                     title: title,
                     backdropURL: historyTitle?.backdropURL,
-                    style: cinemaOpening,
                     onSkip: finishCinemaOpening
                 )
                 .transition(.opacity)
@@ -477,13 +476,12 @@ struct ElixorPlayerView: View {
                         .font(.system(size: 10, weight: .bold))
                         .tracking(1.2)
                         .foregroundStyle(.white.opacity(0.58))
-                    Picker("Cinema opening", selection: $cinemaOpening) {
-                        Text("Full").tag("cinematic")
-                        Text("Minimal").tag("minimal")
-                        Text("Off").tag("off")
-                    }
-                    .pickerStyle(.segmented)
-                    Text("A brief gold Elixor presentation appears when a stream starts. It never pauses playback.")
+                    Toggle("Cinema opening", isOn: Binding(
+                        get: { cinemaOpening != "off" },
+                        set: { cinemaOpening = $0 ? "cinematic" : "off" }
+                    ))
+                    .tint(Color(red: 0.84, green: 0.70, blue: 0.43))
+                    Text("A short cinematic title reveal appears when playback starts. It never pauses the stream.")
                         .font(.system(size: 10))
                         .foregroundStyle(.white.opacity(0.48))
                         .fixedSize(horizontal: false, vertical: true)
@@ -1097,7 +1095,7 @@ struct ElixorPlayerView: View {
             isCinemaOpeningVisible = true
         }
 
-        let duration: UInt64 = cinemaOpening == "minimal" ? 850_000_000 : (reduceMotion ? 1_000_000_000 : 2_450_000_000)
+        let duration: UInt64 = reduceMotion ? 1_150_000_000 : 2_250_000_000
         cinemaOpeningTask?.cancel()
         cinemaOpeningTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: duration)
@@ -1544,12 +1542,11 @@ private struct SystemVolumeSlider: UIViewRepresentable {
 private struct ElixorCinemaOpeningView: View {
     let title: String
     let backdropURL: URL?
-    let style: String
     let onSkip: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRevealed = false
-    @State private var lightSweep = false
+    @State private var titleRuleRevealed = false
 
     private let gold = Color(red: 0.84, green: 0.70, blue: 0.43)
     private let ivory = Color(red: 0.96, green: 0.94, blue: 0.88)
@@ -1565,8 +1562,8 @@ private struct ElixorCinemaOpeningView: View {
                             image
                                 .resizable()
                                 .scaledToFill()
-                                .blur(radius: style == "minimal" ? 8 : 18)
-                                .overlay(Color.black.opacity(style == "minimal" ? 0.78 : 0.58))
+                                .scaleEffect(hasRevealed || reduceMotion ? 1.0 : 1.055)
+                                .overlay(Color.black.opacity(0.48))
                         } else {
                             Color.black
                         }
@@ -1576,120 +1573,97 @@ private struct ElixorCinemaOpeningView: View {
                 }
 
                 LinearGradient(
-                    colors: [.black.opacity(0.72), .black.opacity(0.24), .black.opacity(0.84)],
+                    stops: [
+                        .init(color: .black.opacity(0.58), location: 0),
+                        .init(color: .black.opacity(0.12), location: 0.42),
+                        .init(color: .black.opacity(0.42), location: 0.72),
+                        .init(color: .black.opacity(0.88), location: 1)
+                    ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
 
-                if style != "minimal" && !reduceMotion {
-                    Rectangle()
-                        .fill(LinearGradient(
-                            colors: [.clear, gold.opacity(0.04), ivory.opacity(0.23), gold.opacity(0.07), .clear],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ))
-                        .frame(width: 110)
-                        .rotationEffect(.degrees(16))
-                        .offset(x: lightSweep ? geometry.size.width + 180 : -180)
-                        .blur(radius: 12)
-                        .allowsHitTesting(false)
-                }
-
-                VStack(spacing: 0) {
-                    HStack {
-                        Text("A PRIVATE CINEMA EXPERIENCE")
-                            .font(.system(size: 8, weight: .semibold))
-                            .tracking(2.2)
-                            .foregroundStyle(gold.opacity(0.72))
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center, spacing: 9) {
+                        Text("e")
+                            .font(.system(size: 22, weight: .regular, design: .serif).italic())
+                            .foregroundStyle(gold)
+                        Text("ELIXOR")
+                            .font(.system(size: 11, weight: .medium, design: .serif))
+                            .tracking(3.8)
+                            .foregroundStyle(ivory.opacity(0.92))
                         Spacer()
                         Button(action: onSkip) {
                             Text("SKIP")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.system(size: 9, weight: .semibold))
                                 .tracking(1.5)
-                                .foregroundStyle(ivory.opacity(0.72))
+                                .foregroundStyle(ivory.opacity(0.76))
                                 .padding(.horizontal, 13)
                                 .padding(.vertical, 9)
-                                .background(.white.opacity(0.07), in: Capsule())
-                                .overlay(Capsule().stroke(gold.opacity(0.24), lineWidth: 0.7))
+                                .background(.black.opacity(0.24), in: Capsule())
+                                .overlay(Capsule().stroke(.white.opacity(0.20), lineWidth: 0.7))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Skip cinema opening")
                     }
-                    .padding(.horizontal, 25)
-                    .padding(.top, max(geometry.safeAreaInsets.top + 12, 28))
+                    .padding(.top, max(geometry.safeAreaInsets.top + 14, 30))
 
-                    Spacer(minLength: 20)
+                    Spacer()
 
-                    VStack(spacing: style == "minimal" ? 12 : 19) {
-                        ZStack {
-                            Circle()
-                                .stroke(gold.opacity(0.65), lineWidth: 0.8)
-                                .frame(width: style == "minimal" ? 43 : 58, height: style == "minimal" ? 43 : 58)
-                            Text("e")
-                                .font(.system(size: style == "minimal" ? 32 : 43, weight: .regular, design: .serif))
-                                .italic()
-                                .foregroundStyle(
-                                    LinearGradient(colors: [ivory, gold, Color(red: 0.66, green: 0.47, blue: 0.25)],
-                                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                                )
-                                .offset(y: -2)
-                        }
-                        .shadow(color: gold.opacity(0.22), radius: 22)
-                        .scaleEffect(hasRevealed || reduceMotion ? 1 : 0.9)
-                        .opacity(hasRevealed || reduceMotion ? 1 : 0)
-
-                        Text("ELIXOR")
-                            .font(.system(size: style == "minimal" ? 21 : 29, weight: .medium, design: .serif))
-                            .tracking(style == "minimal" ? 5 : 8)
-                            .foregroundStyle(ivory)
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text("NOW SHOWING")
+                            .font(.system(size: 9, weight: .semibold))
+                            .tracking(3.1)
+                            .foregroundStyle(gold)
                             .opacity(hasRevealed || reduceMotion ? 1 : 0)
 
-                        if style != "minimal" {
-                            Rectangle()
-                                .fill(LinearGradient(colors: [.clear, gold, ivory.opacity(0.85), gold, .clear],
-                                                     startPoint: .leading, endPoint: .trailing))
-                                .frame(width: 142, height: 0.8)
-                                .padding(.top, 2)
+                        Rectangle()
+                            .fill(gold.opacity(0.9))
+                            .frame(width: titleRuleRevealed || reduceMotion ? 54 : 0, height: 1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                            Text("PRESENTS")
-                                .font(.system(size: 8, weight: .semibold))
-                                .tracking(4.2)
-                                .foregroundStyle(gold.opacity(0.86))
-                                .padding(.top, 2)
-
-                            Text(title)
-                                .font(.system(size: 22, weight: .medium, design: .serif))
-                                .foregroundStyle(ivory)
-                                .multilineTextAlignment(.center)
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.75)
-                                .padding(.horizontal, 30)
-                                .padding(.top, 8)
-                                .opacity(hasRevealed || reduceMotion ? 1 : 0)
-                                .offset(y: hasRevealed || reduceMotion ? 0 : 8)
-                        }
+                        Text(title)
+                            .font(.system(size: 34, weight: .regular, design: .serif))
+                            .foregroundStyle(ivory)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.72)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .opacity(hasRevealed || reduceMotion ? 1 : 0)
+                            .offset(y: hasRevealed || reduceMotion ? 0 : 12)
                     }
-                    .frame(maxWidth: .infinity)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.85), value: hasRevealed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 54)
 
-                    Spacer(minLength: 20)
-
-                    Text("YOUR PERSONAL CINEMA")
-                        .font(.system(size: 8, weight: .medium))
-                        .tracking(2.8)
-                        .foregroundStyle(ivory.opacity(0.38))
-                        .padding(.bottom, max(geometry.safeAreaInsets.bottom + 18, 34))
+                    HStack {
+                        Text("YOUR PERSONAL CINEMA")
+                            .font(.system(size: 8, weight: .medium))
+                            .tracking(2.4)
+                            .foregroundStyle(ivory.opacity(0.42))
+                        Spacer()
+                        Circle()
+                            .fill(gold.opacity(0.7))
+                            .frame(width: 4, height: 4)
+                    }
+                    .padding(.bottom, max(geometry.safeAreaInsets.bottom + 18, 34))
                 }
+                .padding(.horizontal, 27)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
             .contentShape(Rectangle())
             .onTapGesture(perform: onSkip)
             .onAppear {
-                hasRevealed = true
-                guard style != "minimal", !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.35).delay(0.25)) {
-                    lightSweep = true
+                if reduceMotion {
+                    hasRevealed = true
+                    titleRuleRevealed = true
+                } else {
+                    withAnimation(.easeOut(duration: 1.15)) {
+                        hasRevealed = true
+                    }
+                    withAnimation(.easeOut(duration: 0.7).delay(0.28)) {
+                        titleRuleRevealed = true
+                    }
                 }
             }
         }
