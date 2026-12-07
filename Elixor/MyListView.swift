@@ -58,7 +58,7 @@ struct MyListView: View {
                             } label: {
                                 listCard(list)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(ElixorPressButtonStyle())
                             .contextMenu {
                                 Button {
                                     editingList = list
