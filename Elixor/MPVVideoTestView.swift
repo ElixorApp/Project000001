@@ -1070,7 +1070,14 @@ final class MPVVideoController: ObservableObject {
                 let interval = (now - self.subtitleFrameProbeLastAt) * 1000
                 self.subtitleFrameProbeLastAt = now
                 self.subtitleFrameProbeLastPosition = position
-                self.log("SUBTITLE FRAME TIMELINE: elapsed_ms=\(String(format: "%.0f", elapsed * 1000)), sample_interval_ms=\(String(format: "%.0f", interval)), time_pos=\(String(format: "%.3f", position)), position_delta_ms=\(String(format: "%.1f", delta)), pause=\(self.getFlag(context, "pause")), paused_for_cache=\(self.getFlag(context, "paused-for-cache")), seeking=\(self.getFlag(context, "seeking")), core_idle=\(self.getFlag(context, "core-idle")), sid=\(self.getString(context, "sid") ?? "none"), secondary_sid=\(self.getString(context, "secondary-sid") ?? "none"), sub_visible=\(self.getFlag(context, "sub-visibility")), secondary_visible=\(self.getFlag(context, "secondary-sub-visibility")), decoder_drops=\(self.getInt(context, "decoder-frame-drop-count")), vo_drops=\(self.getInt(context, "frame-drop-count")), vo_delayed=\(self.getInt(context, "vo-delayed-frame-count")), current_vo=\(self.getString(context, "current-vo") ?? "unknown"))")
+
+                // Distinguish a selected/visible text track from an actual cue
+                // reaching MPV's subtitle output. Do not log subtitle contents.
+                let subtitleText = self.getString(context, "sub-text") ?? ""
+                let subtitleStart = self.getDouble(context, "sub-start")
+                let subtitleEnd = self.getDouble(context, "sub-end")
+                let subtitleTextBytes = subtitleText.utf8.count
+                self.log("SUBTITLE FRAME TIMELINE: elapsed_ms=\(String(format: "%.0f", elapsed * 1000)), sample_interval_ms=\(String(format: "%.0f", interval)), time_pos=\(String(format: "%.3f", position)), position_delta_ms=\(String(format: "%.1f", delta)), pause=\(self.getFlag(context, "pause")), paused_for_cache=\(self.getFlag(context, "paused-for-cache")), seeking=\(self.getFlag(context, "seeking")), core_idle=\(self.getFlag(context, "core-idle")), sid=\(self.getString(context, "sid") ?? "none"), secondary_sid=\(self.getString(context, "secondary-sid") ?? "none"), sub_visible=\(self.getFlag(context, "sub-visibility")), secondary_visible=\(self.getFlag(context, "secondary-sub-visibility")), sub_text_bytes=\(subtitleTextBytes), sub_text_present=\(subtitleTextBytes > 0), sub_start=\(String(format: "%.3f", subtitleStart)), sub_end=\(String(format: "%.3f", subtitleEnd)), decoder_drops=\(self.getInt(context, "decoder-frame-drop-count")), vo_drops=\(self.getInt(context, "frame-drop-count")), vo_delayed=\(self.getInt(context, "vo-delayed-frame-count")), current_vo=\(self.getString(context, "current-vo") ?? "unknown"))")
             }
             timer.resume()
             self.log("SUBTITLE FRAME TIMELINE BEGIN: independent 100ms sampler started on MPV event queue.")
