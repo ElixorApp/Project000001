@@ -78,13 +78,14 @@ struct ElixorDiscoveryView: View {
                             }
 
                             if selectedHomeFilter == "For You" {
-                                posterRow(title: "TOP 10 MOVIES · TMDB POPULARITY", items: topMovies, ranked: true)
-                                posterRow(title: "TOP 10 SHOWS · TMDB POPULARITY", items: topShows, ranked: true)
+                                editorialHeading(eyebrow: "WHAT'S MOVING", title: "The Current", detail: "Stories everyone is watching")
                                 posterRow(title: "Trending This Week", items: trending)
-                                posterRow(title: "Popular Movies", items: movies.filter { movie in !topMovies.contains(where: { $0.id == movie.id }) })
-                                posterRow(title: "Popular Shows", items: shows.filter { show in !topShows.contains(where: { $0.id == show.id }) })
-                                posterRow(title: "Now Playing", items: nowPlayingMovies)
-                                posterRow(title: "Airing Today", items: airingTodayShows)
+                                editorialHeading(eyebrow: "A LITTLE OFF THE RADAR", title: "Unexpected Finds", detail: "Worth staying in for")
+                                posterRow(title: "Picked For You", items: personalizedRecommendations.isEmpty ? topMovies : personalizedRecommendations)
+                                worldsSection
+                                posterRow(title: "The Essential Ten · Films", items: topMovies, ranked: true)
+                                posterRow(title: "The Essential Ten · Series", items: topShows, ranked: true)
+                                posterRow(title: "In Theaters Now", items: nowPlayingMovies)
                             } else if selectedHomeFilter == "Movies" {
                                 posterRow(title: "Top 10 Movies · TMDB Popularity", items: topMovies, ranked: true)
                                 posterRow(title: "Popular Movies", items: movies)
@@ -489,7 +490,7 @@ struct ElixorDiscoveryView: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.28), .black.opacity(0.96)], startPoint: .center, endPoint: .bottom)
 
                 VStack(alignment: .leading, spacing: 9) {
-                    Text("THE SPOTLIGHT  /  SELECTED FOR YOU")
+                    Text("ELIXOR CURATES  /  THE SPOTLIGHT")
                         .font(.system(size: 10, weight: .bold))
                         .tracking(2)
                         .foregroundStyle(accent)
@@ -542,11 +543,53 @@ struct ElixorDiscoveryView: View {
                 }
                 .padding(19)
             }
-            .frame(height: 475)
+            .frame(height: 525)
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.09), lineWidth: 1))
         }
         .padding(.horizontal, 20)
+    }
+
+    private func editorialHeading(eyebrow: String, title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(eyebrow.uppercased()).font(.system(size: 9, weight: .bold)).tracking(2.2).foregroundStyle(accent)
+            Text(title).font(.system(size: 27, weight: .medium, design: .serif)).foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+            Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.48))
+        }.padding(.horizontal, 21).padding(.top, 4)
+    }
+
+    private var worldsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            editorialHeading(eyebrow: "FOLLOW A FEELING", title: "Enter a world", detail: "Collections for whatever you're in the mood for")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 11) {
+                    worldTile("After Dark", detail: "Mystery · Thriller", symbol: "moon.stars.fill", colors: [Color(red: 0.20, green: 0.17, blue: 0.34), Color(red: 0.06, green: 0.08, blue: 0.15)]) { chooseWorld("Mystery") }
+                    worldTile("Other Worlds", detail: "Sci-fi · Fantasy", symbol: "sparkles", colors: [Color(red: 0.12, green: 0.27, blue: 0.39), Color(red: 0.08, green: 0.10, blue: 0.20)]) { chooseWorld("Science Fiction") }
+                    worldTile("The Human Story", detail: "Drama · Biography", symbol: "heart.text.square.fill", colors: [Color(red: 0.36, green: 0.22, blue: 0.25), Color(red: 0.12, green: 0.09, blue: 0.14)]) { chooseWorld("Drama") }
+                    worldTile("Weekend Cinema", detail: "Adventure · Comedy", symbol: "sun.max.fill", colors: [Color(red: 0.36, green: 0.29, blue: 0.17), Color(red: 0.13, green: 0.12, blue: 0.12)]) { chooseWorld("Adventure") }
+                }.padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private func worldTile(_ title: String, detail: String, symbol: String, colors: [Color], action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 7) {
+                Image(systemName: symbol).font(.system(size: 23, weight: .light)).foregroundStyle(.white.opacity(0.88))
+                Spacer(minLength: 10)
+                Text(title).font(.system(size: 16, weight: .medium, design: .serif)).foregroundStyle(.white)
+                Text(detail.uppercased()).font(.system(size: 8, weight: .bold)).tracking(1.1).foregroundStyle(.white.opacity(0.56))
+            }.padding(15).frame(width: 168, height: 128, alignment: .leading)
+            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.10), lineWidth: 1))
+        }.buttonStyle(.plain)
+    }
+
+    private func chooseWorld(_ name: String) {
+        guard let genre = genreOptions.first(where: { $0.name == name }) else { return }
+        selectedGenre = genre
+        selectedHomeFilter = "Categories"
+        Task { await loadGenre(genre, mediaType: "movie") }
     }
 
     private func isInMyList(_ item: TMDBTitle) -> Bool {
