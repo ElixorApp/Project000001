@@ -64,28 +64,23 @@ struct ElixorDiscoveryView: View {
                                 featuredCard(featured)
                             }
 
-                            if !watchHistory.continueWatching.isEmpty {
-                                continueWatchingRow
-                            }
-
-                            if selectedHomeFilter == "For You",
-                               !recommendationSeeds.isEmpty,
-                               !personalizedRecommendations.isEmpty {
-                                posterRow(
-                                    title: "Picked For You",
-                                    items: personalizedRecommendations
-                                )
-                            }
-
                             if selectedHomeFilter == "For You" {
-                                editorialHeading(eyebrow: "WHAT'S MOVING", title: "The Current", detail: "Stories everyone is watching")
+                                if !watchHistory.continueWatching.isEmpty {
+                                    continueWatchingRow
+                                }
+                                editorialHeading(eyebrow: "THE WORLD IS WATCHING", title: "Now in the conversation", detail: "A live pulse of film and television")
                                 posterRow(title: "Trending This Week", items: trending)
-                                editorialHeading(eyebrow: "A LITTLE OFF THE RADAR", title: "Unexpected Finds", detail: "Worth staying in for")
-                                posterRow(title: "Picked For You", items: personalizedRecommendations.isEmpty ? topMovies : personalizedRecommendations)
                                 worldsSection
+                                editorialHeading(eyebrow: "SELECTED AROUND YOUR TASTE", title: "Unexpected Finds", detail: "Recommendations shaped by what you watch")
+                                if !recommendationSeeds.isEmpty && !personalizedRecommendations.isEmpty {
+                                    posterRow(title: "Chosen for your next watch", items: personalizedRecommendations)
+                                } else {
+                                    posterRow(title: "Critically Loved", items: topRatedMovies)
+                                }
                                 posterRow(title: "The Essential Ten · Films", items: topMovies, ranked: true)
                                 posterRow(title: "The Essential Ten · Series", items: topShows, ranked: true)
                                 posterRow(title: "In Theaters Now", items: nowPlayingMovies)
+                            }
                             } else if selectedHomeFilter == "Movies" {
                                 posterRow(title: "Top 10 Movies · TMDB Popularity", items: topMovies, ranked: true)
                                 posterRow(title: "Popular Movies", items: movies)
