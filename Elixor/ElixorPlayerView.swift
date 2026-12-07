@@ -979,8 +979,8 @@ struct ElixorPlayerView: View {
                     }
                 }
                 .foregroundStyle(.white)
+                .buttonStyle(ElixorPlayerControlButtonStyle())
             }
-            .buttonStyle(ElixorPlayerControlButtonStyle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
