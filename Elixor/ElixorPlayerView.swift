@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import UIKit
+import MediaPlayer
 
 private struct ElixorLanguageOption: Identifiable {
     let name: String
@@ -1375,7 +1376,7 @@ private struct CinematicTimeline: View {
     @Binding var isScrubbing: Bool
     let onPreview: (Double) -> Void
     let onSeek: (Double) -> Void
-    @Environment(\\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shimmerPhase: CGFloat = -1.2
 
     private var progress: CGFloat { CGFloat(min(1, max(0, value / max(duration, 1)))) }
@@ -1457,7 +1458,7 @@ private struct SystemVolumeSlider: UIViewRepresentable {
         init(value: Binding<Float>) {
             _value = value
             super.init()
-            observation = AVAudioSession.sharedInstance().observe(\\.outputVolume, options: [.initial, .new]) { [weak self] session, _ in
+            observation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.initial, .new]) { [weak self] session, _ in
                 DispatchQueue.main.async { self?.value = session.outputVolume }
             }
         }
