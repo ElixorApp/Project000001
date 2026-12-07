@@ -37,8 +37,8 @@ struct ElixorDiscoveryView: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
 
-    private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
-    private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
+    private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
+    private let background = Color(red: 0.027, green: 0.035, blue: 0.058)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -489,13 +489,13 @@ struct ElixorDiscoveryView: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.28), .black.opacity(0.96)], startPoint: .center, endPoint: .bottom)
 
                 VStack(alignment: .leading, spacing: 9) {
-                    Text("ELIXOR FEATURED")
+                    Text("THE SPOTLIGHT  /  SELECTED FOR YOU")
                         .font(.system(size: 10, weight: .bold))
                         .tracking(2)
                         .foregroundStyle(accent)
                     Text(item.displayTitle)
-                        .font(.system(size: 29, weight: .bold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 31, weight: .semibold, design: .serif))
+                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
                         .lineLimit(2)
                     HStack(spacing: 10) {
                         Label(item.rating, systemImage: "star.fill")
