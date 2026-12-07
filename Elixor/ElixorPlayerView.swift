@@ -1378,7 +1378,7 @@ private struct CinematicTimeline: View {
     @Environment(\\.accessibilityReduceMotion) private var reduceMotion
     @State private var shimmerPhase: CGFloat = -1.2
 
-    private var progress: CGFloat { CGFloat(min(1, max(0, value / max(duration, 1))) }
+    private var progress: CGFloat { CGFloat(min(1, max(0, value / max(duration, 1)))) }
 
     var body: some View {
         GeometryReader { geometry in
