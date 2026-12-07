@@ -474,7 +474,7 @@ final class MPVVideoController: ObservableObject {
                 let trackSelected = getFlag(context, "\(prefix)/selected")
                 found.append(MPVVideoTrack(
                     id: trackID,
-                    ffIndex: getString(context, "\(prefix)/ff-index").flatMap(Int.init),
+                    ffIndex: getOptionalInt(context, "\(prefix)/ff-index"),
                     type: type,
                     title: getString(context, "\(prefix)/title") ?? "",
                     language: getString(context, "\(prefix)/lang") ?? "",
@@ -1076,6 +1076,12 @@ final class MPVVideoController: ObservableObject {
     private func getInt(_ context: OpaquePointer, _ name: String) -> Int {
         var value: Int64 = 0
         _ = mpv_get_property(context, name, MPV_FORMAT_INT64, &value)
+        return Int(value)
+    }
+    private func getOptionalInt(_ context: OpaquePointer, _ name: String) -> Int? {
+        var value: Int64 = 0
+        let result = mpv_get_property(context, name, MPV_FORMAT_INT64, &value)
+        guard result >= 0 else { return nil }
         return Int(value)
     }
 
