@@ -1148,24 +1148,40 @@ final class MPVVideoController: ObservableObject {
     }
 
     func stop() {
-        guard mpv != nil else { return }
+        guard let context = mpv, !isStopping else { return }
+        let stopStartedAt = ProcessInfo.processInfo.systemUptime
+        let stopThread = Thread.isMainThread ? "main" : "background"
+        func recordStopStage(_ stage: String) {
+            let elapsedMS = (ProcessInfo.processInfo.systemUptime - stopStartedAt) * 1_000
+            log(String(format: "MPV TEARDOWN: %@; elapsed=%.1fms; caller=%@", stage, elapsedMS, stopThread))
+        }
+
+        isStopping = true
+        recordStopStage("begin")
         subtitleRangeProbe?.cancel()
         subtitleRangeProbe = nil
         audioSwitchProbeTimer?.cancel()
         audioSwitchProbeTimer = nil
         subtitleFrameProbeTimer?.cancel()
         subtitleFrameProbeTimer = nil
-        for (_, sidecar) in externalPGSByTrackID {
+        recordStopStage("probe timers cancelled")
+
+        let sidecars = Array(externalPGSByTrackID.values)
+        externalPGSByTrackID.removeAll()
+        for sidecar in sidecars {
             try? FileManager.default.removeItem(at: sidecar)
         }
-        externalPGSByTrackID.removeAll()
-        isStopping = true
-        if let context = mpv {
-            mpv_set_wakeup_callback(context, nil, nil)
-            eventQueue.sync {}
-            mpv = nil
-            mpv_terminate_destroy(context)
-        }
+        recordStopStage("sidecar cleanup complete")
+
+        mpv_set_wakeup_callback(context, nil, nil)
+        recordStopStage("wakeup callback disabled")
+        eventQueue.sync {}
+        recordStopStage("event queue drained")
+
+        mpv = nil
+        mpv_terminate_destroy(context)
+        recordStopStage("mpv_terminate_destroy returned")
+
         DispatchQueue.main.async { self.status = "MPV stopped." }
         log("MPV engine stopped.")
     }
