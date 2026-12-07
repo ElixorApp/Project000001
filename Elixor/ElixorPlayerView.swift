@@ -44,6 +44,8 @@ struct ElixorPlayerView: View {
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
     @State private var controlsVisible = true
+    @State private var systemVolume = AVAudioSession.sharedInstance().outputVolume
+    @AppStorage("com.elixor.player.videoDisplayMode") private var videoDisplayMode = "fit"
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var nextEpisodeCountdown = 60
     @State private var nextEpisodeTask: Task<Void, Never>?
@@ -924,15 +926,18 @@ struct ElixorPlayerView: View {
                 Spacer(minLength: 0)
 
                 VStack(spacing: 5) {
-                    Slider(value: Binding(
-                        get: { isScrubbing ? scrubValue : controller.position },
-                        set: { scrubValue = $0 }
-                    ), in: 0...max(controller.duration, 1), onEditingChanged: { editing in
-                        isScrubbing = editing
-                        if !editing { controller.seek(to: scrubValue); revealControls() }
-                    })
-                    .tint(Color(red: 0.84, green: 0.70, blue: 0.43))
-                    .controlSize(.mini)
+                    CinematicTimeline(
+                        value: isScrubbing ? scrubValue : controller.position,
+                        duration: max(controller.duration, 1),
+                        isScrubbing: $isScrubbing,
+                        onPreview: { scrubValue = $0 },
+                        onSeek: { target in
+                            scrubValue = target
+                            controller.seek(to: target)
+                            revealControls()
+                        }
+                    )
+                    .frame(height: 22)
 
                     HStack {
                         Text(time(controller.position))
@@ -944,11 +949,16 @@ struct ElixorPlayerView: View {
 
                     HStack(spacing: 12) {
                         HStack(spacing: 7) {
-                            Image(systemName: controller.volume <= 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .font(.system(size: 13, weight: .medium)).foregroundStyle(Color(red: 0.88, green: 0.75, blue: 0.51))
-                            Slider(value: Binding(get: { controller.volume }, set: { controller.setVolume($0) }), in: 0...100)
-                                .tint(Color(red: 0.84, green: 0.70, blue: 0.43)).frame(width: 104).controlSize(.mini)
-                                .accessibilityLabel("Playback volume")
+                            Image(systemName: systemVolume <= 0.001 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Color(red: 0.88, green: 0.75, blue: 0.51))
+                            SystemVolumeSlider(value: $systemVolume)
+                                .frame(width: 104, height: 22)
+                                .accessibilityLabel("iPhone volume")
+                            Text("\(Int((systemVolume * 100).rounded()))%")
+                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.72))
+                                .frame(width: 31, alignment: .trailing)
                         }
                         Spacer(minLength: 4)
                         Button { revealControls(); showAudioPanel = true } label: {
@@ -958,8 +968,18 @@ struct ElixorPlayerView: View {
                                 .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
                         }.buttonStyle(.plain)
                         Menu {
-                            Button("Fit") { controller.setVideoFitMode(fill: false) }
-                            Button("Fill") { controller.setVideoFitMode(fill: true) }
+                            Button {
+                                videoDisplayMode = "fit"
+                                controller.setVideoDisplayMode("fit")
+                            } label: { Label("Fit", systemImage: videoDisplayMode == "fit" ? "checkmark" : "rectangle") }
+                            Button {
+                                videoDisplayMode = "fill"
+                                controller.setVideoDisplayMode("fill")
+                            } label: { Label("Fill", systemImage: videoDisplayMode == "fill" ? "checkmark" : "rectangle.portrait") }
+                            Button {
+                                videoDisplayMode = "stretch"
+                                controller.setVideoDisplayMode("stretch")
+                            } label: { Label("Stretch", systemImage: videoDisplayMode == "stretch" ? "checkmark" : "arrow.up.left.and.arrow.down.right") }
                         } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.white).frame(width: 36, height: 36)
@@ -1345,5 +1365,102 @@ struct ElixorPlayerView: View {
         let m = (total % 3600) / 60
         let s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+}
+
+
+private struct CinematicTimeline: View {
+    let value: Double
+    let duration: Double
+    @Binding var isScrubbing: Bool
+    let onPreview: (Double) -> Void
+    let onSeek: (Double) -> Void
+    @Environment(\\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shimmerPhase: CGFloat = -1.2
+
+    private var progress: CGFloat { CGFloat(min(1, max(0, value / max(duration, 1))) }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = max(1, geometry.size.width)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.22)).frame(height: 3)
+                Capsule().fill(LinearGradient(
+                    colors: [Color(red: 0.62, green: 0.45, blue: 0.23), Color(red: 0.94, green: 0.80, blue: 0.54)],
+                    startPoint: .leading, endPoint: .trailing
+                )).frame(width: max(0, width * progress), height: 3)
+                if !reduceMotion && !isScrubbing && progress > 0.025 {
+                    Capsule()
+                        .fill(LinearGradient(colors: [.clear, .white.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 30, height: 3)
+                        .offset(x: (width * progress + 30) * shimmerPhase - 30)
+                        .mask(alignment: .leading) { Capsule().frame(width: width * progress, height: 5) }
+                }
+                Circle().fill(Color(red: 0.96, green: 0.84, blue: 0.61))
+                    .frame(width: isScrubbing ? 11 : 8, height: isScrubbing ? 11 : 8)
+                    .shadow(color: Color(red: 0.84, green: 0.70, blue: 0.43).opacity(0.55), radius: 5)
+                    .offset(x: min(width - 4, max(0, width * progress - 4)))
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { gesture in
+                    isScrubbing = true
+                    onPreview(min(1, max(0, gesture.location.x / width)) * duration)
+                }
+                .onEnded { gesture in
+                    let target = min(1, max(0, gesture.location.x / width)) * duration
+                    isScrubbing = false
+                    onSeek(target)
+                })
+        }
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.linear(duration: 1.7).repeatForever(autoreverses: false)) { shimmerPhase = 1.2 }
+        }
+        .onChange(of: reduceMotion) { reduced in
+            shimmerPhase = -1.2
+            if !reduced {
+                withAnimation(.linear(duration: 1.7).repeatForever(autoreverses: false)) { shimmerPhase = 1.2 }
+            }
+        }
+    }
+}
+
+private struct SystemVolumeSlider: UIViewRepresentable {
+    @Binding var value: Float
+    func makeCoordinator() -> Coordinator { Coordinator(value: $value) }
+
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: .zero)
+        view.showsRouteButton = false
+        DispatchQueue.main.async {
+            guard let slider = view.subviews.compactMap({ $0 as? UISlider }).first else { return }
+            slider.minimumTrackTintColor = UIColor(red: 0.84, green: 0.70, blue: 0.43, alpha: 1)
+            slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.24)
+            slider.thumbTintColor = UIColor(red: 0.96, green: 0.84, blue: 0.61, alpha: 1)
+            slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+            slider.value = value
+        }
+        return view
+    }
+
+    func updateUIView(_ view: MPVolumeView, context: Context) {
+        if let slider = view.subviews.compactMap({ $0 as? UISlider }).first, abs(slider.value - value) > 0.015 {
+            slider.value = value
+        }
+    }
+
+    final class Coordinator: NSObject {
+        @Binding var value: Float
+        private var observation: NSKeyValueObservation?
+        init(value: Binding<Float>) {
+            _value = value
+            super.init()
+            observation = AVAudioSession.sharedInstance().observe(\\.outputVolume, options: [.initial, .new]) { [weak self] session, _ in
+                DispatchQueue.main.async { self?.value = session.outputVolume }
+            }
+        }
+        @objc func changed(_ sender: UISlider) { value = sender.value }
     }
 }
