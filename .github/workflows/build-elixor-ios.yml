@@ -223,10 +223,6 @@ jobs:
             echo "ERROR: TMDB_READ_ACCESS_TOKEN repository secret is empty or unavailable."
             exit 1
           fi
-          APP_BUNDLE="build/Build/Products/Release-iphoneos/Elixor.app"
-          test -s "$APP_BUNDLE/NotoSans-Regular.ttf"
-          test -s "$APP_BUNDLE/NotoSans-OFL.txt"
-          echo "PASS: Noto Sans font and license are packaged in Elixor.app."
           xcodebuild \
             -project Elixor.xcodeproj \
             -scheme Elixor \
@@ -234,6 +230,10 @@ jobs:
             -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
+          APP_BUNDLE="build/Build/Products/Release-iphoneos/Elixor.app"
+          test -s "$APP_BUNDLE/NotoSans-Regular.ttf"
+          test -s "$APP_BUNDLE/NotoSans-OFL.txt"
+          echo "PASS: Noto Sans font and license are packaged in Elixor.app."
 
       - name: Inject and verify TMDB token in app bundle
         env:
