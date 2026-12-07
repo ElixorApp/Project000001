@@ -589,7 +589,7 @@ struct ElixorPlayerView: View {
     }
 
     private func audioPanel(in size: CGSize) -> some View {
-        floatingSettingsPanel(title: "Audio", subtitle: "Choose your language and playback preferences", size: size) {
+        floatingSettingsPanel(title: "Audio & Subtitles", subtitle: "Choose tracks, languages and subtitle appearance", size: size) {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("LANGUAGE PREFERENCES")
@@ -917,7 +917,7 @@ struct ElixorPlayerView: View {
                         isScrubbing = editing
                         if !editing { controller.seek(to: scrubValue); revealControls() }
                     })
-                    .tint(Color(red: 0.72, green: 0.68, blue: 1.0))
+                    .tint(Color(red: 0.84, green: 0.70, blue: 0.43))
                     .controlSize(.mini)
 
                     HStack {
@@ -928,18 +928,31 @@ struct ElixorPlayerView: View {
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.78))
 
-                    HStack(spacing: 0) {
-                        option("arrow.left.arrow.right", "Sources", "(streams.count)") { showSources = true }
-                        Spacer(minLength: 0)
-                        option("waveform", "Audio", "(audioTracks.count) tracks") { showAudioPanel = true }
-                        Spacer(minLength: 0)
-                        option("captions.bubble", "Subtitles", subtitleTracks.first(where: { $0.selected })?.name ?? "Off") { showSubtitles = true }
-                        Spacer(minLength: 0)
-                        option("arrow.up.left.and.arrow.down.right", "Resize", "Fit / Fill") { controller.cycleVideoFitMode() }
-                        Spacer(minLength: 0)
-                        option("gearshape", "Settings", "Player") { showPlayerSettings = true }
-                    }
-                    .padding(.top, 3)
+                    HStack(spacing: 12) {
+                        HStack(spacing: 7) {
+                            Image(systemName: controller.volume <= 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 13, weight: .medium)).foregroundStyle(Color(red: 0.88, green: 0.75, blue: 0.51))
+                            Slider(value: Binding(get: { controller.volume }, set: { controller.setVolume($0) }), in: 0...100)
+                                .tint(Color(red: 0.84, green: 0.70, blue: 0.43)).frame(width: 104).controlSize(.mini)
+                                .accessibilityLabel("Playback volume")
+                        }
+                        Spacer(minLength: 4)
+                        Button { revealControls(); showAudioPanel = true } label: {
+                            Label("Audio & Subs", systemImage: "waveform").font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 36)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+                        }.buttonStyle(.plain)
+                        Menu {
+                            Button("Fit") { controller.setVideoFitMode(fill: false) }
+                            Button("Fill") { controller.setVideoFitMode(fill: true) }
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white).frame(width: 36, height: 36)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 1))
+                        }
+                    }                    .padding(.top, 3)
                 }
                 .padding(.horizontal, 18).padding(.bottom, 14)
                 .background(.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 18))
@@ -972,10 +985,10 @@ struct ElixorPlayerView: View {
                         revealControls()
                     } label: {
                         Image(systemName: controller.paused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 23, weight: .bold)).frame(width: 66, height: 66)
+                            .font(.system(size: 23, weight: .bold)).frame(width: 58, height: 58)
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().stroke(.white.opacity(0.30), lineWidth: 1))
-                            .shadow(color: Color(red: 0.66, green: 0.65, blue: 1.0).opacity(0.20), radius: 20, x: 0, y: 0)
+                            .shadow(color: Color(red: 0.84, green: 0.70, blue: 0.43).opacity(0.16), radius: 20, x: 0, y: 0)
                     }
                     Button {
                         controller.seek(to: controller.position + 10)
