@@ -144,19 +144,14 @@ struct ContentView: View {
     }
 
     private var settingsScreen: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            pageHeading("Settings", subtitle: "Make Elixor yours.")
-                .padding(.horizontal, 20)
-                .padding(.top, 10)
-            TorBoxSettingsView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        TorBoxSettingsView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var profileHub: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 23) {
-                pageHeading("Your space", subtitle: "Profiles, preferences, and everything Elixor.")
+                pageHeading("Your Cinema", subtitle: "Your profiles, your taste, your personal cinema.")
 
                 VStack(alignment: .leading, spacing: 15) {
                     HStack(spacing: 14) {
@@ -196,11 +191,12 @@ struct ContentView: View {
                 .padding(17)
                 .background(
                     LinearGradient(
-                        colors: [Color(red: 0.12, green: 0.17, blue: 0.29), surface],
+                        colors: [Color(red: 0.18, green: 0.16, blue: 0.34), Color(red: 0.075, green: 0.086, blue: 0.125), background],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(accent.opacity(0.18), lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: 20))
 
                 VStack(alignment: .leading, spacing: 13) {
@@ -448,15 +444,19 @@ struct ContentView: View {
     }
 
     private func pageHeading(_ title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("ELIXOR · PERSONAL CINEMA")
+                .font(.system(size: 9, weight: .bold))
+                .tracking(2.2)
+                .foregroundStyle(accent)
             Text(title)
-                .font(.system(size: 29, weight: .bold))
-                .foregroundStyle(.white)
+                .font(.system(size: 31, weight: .medium, design: .serif))
+                .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
             Text(subtitle)
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.52))
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, 5)
     }
 
     private func sectionHeading(_ title: String) -> some View {
