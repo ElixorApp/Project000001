@@ -7,6 +7,7 @@ struct MyListView: View {
     @State private var listNameInput = ""
     @State private var listBeingDeleted: ElixorSavedList?
     @State private var statusMessage: String?
+    @State private var showingTorBoxLibrary = false
 
     private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
 
@@ -28,6 +29,18 @@ struct MyListView: View {
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.35), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("MY LISTS")
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(1.8)
+                            .foregroundStyle(.white.opacity(0.48))
+                        Text("Collections you’ve made your own.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.42))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 5)
 
                     LazyVStack(spacing: 12) {
                         ForEach(store.lists) { list in
@@ -107,6 +120,9 @@ struct MyListView: View {
                 Text(statusMessage ?? "")
             }
         }
+        .sheet(isPresented: $showingTorBoxLibrary) {
+            TorBoxLibraryView()
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -121,11 +137,27 @@ struct MyListView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Image(systemName: "rectangle.stack.fill")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(accent)
-                .frame(width: 43, height: 43)
-                .background(accent.opacity(0.13), in: Circle())
+            Menu {
+                Button {
+                    showingTorBoxLibrary = true
+                } label: {
+                    Label("TorBox Library", systemImage: "externaldrive.fill")
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "externaldrive.fill")
+                    Text("TorBox")
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(red: 0.82, green: 0.81, blue: 1.0))
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
+                .background(accent.opacity(0.14), in: Capsule())
+                .overlay(Capsule().stroke(accent.opacity(0.28), lineWidth: 1))
+            }
+            .accessibilityLabel("Open TorBox Library")
         }
     }
 
