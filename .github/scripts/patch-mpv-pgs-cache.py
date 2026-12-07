@@ -139,13 +139,36 @@ replace_once(
     "                            newest_pts = packet_pts;\n"
     "                        cached_count++;\n"
     "                    }\n"
-    "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; using normal refresh seek.\\n\",\n"
+    "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; no nearby cue retained.\\n\",\n"
     "                            stream->index, switch_pts, cached_count, oldest_pts, newest_pts);\n"
     "                }\n"
-    "                refresh_track(in, stream, ref_pts);\n"
+    "                // PGS cache misses must not trigger MPV's blocking global refresh seek.\n"
+    "                // Continue from the live demux cursor; the next cue enters the selected queue.\n"
+    "                if (!ds->cache_unselected)\n"
+    "                    refresh_track(in, stream, ref_pts);\n"
+    "                else\n"
+    "                    MP_INFO(in, \"PGS cache miss now avoids a blocking refresh seek for stream %d; live packet flow continues.\\n\", stream->index);\n"
     "            }\n"
     "        }\n",
     "Using retained PGS subtitle packets for stream"
+)
+
+replace_once(
+    "demux/demux.c",
+    "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; using normal refresh seek.\\n\",\n"
+    "                            stream->index, switch_pts, cached_count, oldest_pts, newest_pts);\n"
+    "                }\n"
+    "                refresh_track(in, stream, ref_pts);\n",
+    "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; no nearby cue retained.\\n\",\n"
+    "                            stream->index, switch_pts, cached_count, oldest_pts, newest_pts);\n"
+    "                }\n"
+    "                // PGS cache misses must not trigger MPV's blocking global refresh seek.\n"
+    "                // Continue from the live demux cursor; the next cue enters the selected queue.\n"
+    "                if (!ds->cache_unselected)\n"
+    "                    refresh_track(in, stream, ref_pts);\n"
+    "                else\n"
+    "                    MP_INFO(in, \"PGS cache miss now avoids a blocking refresh seek for stream %d; live packet flow continues.\\n\", stream->index);\n",
+    "PGS cache miss now avoids a blocking refresh seek"
 )
 
 replace_once(
@@ -303,4 +326,4 @@ replace_once(
 print("PASS: inactive network PGS packets are retained in MPV's bounded back cache.")
 print("PASS: a cached subtitle switch restores the reader pointer without a refresh seek.")
 print("PASS: cache lookup prefers a past packet and accepts a near-future cue when startup/resume left no preroll.")
-print("PASS: cache misses without a usable packet fall back to MPV's normal refresh seek.")
+print("PASS: cache hits restore retained packets; PGS cache misses switch live without a blocking refresh seek.")
