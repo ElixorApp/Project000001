@@ -71,7 +71,7 @@ replace_once(
     "demux/demux.c",
     "    bool drop = !ds->selected || in->seeking || ds->sh->attached_picture;\n",
     "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
-    "                in->seeking || ds->sh->attached_picture;\n",
+    "                (in->seeking && !ds->cache_unselected) || ds->sh->attached_picture;\n",
     "bool drop = (!ds->selected && !ds->cache_unselected)"
 )
 
@@ -284,7 +284,7 @@ replace_once(
     "        }\n"
     "    }\n\n"
     "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
-    "                in->seeking || ds->sh->attached_picture;\n",
+    "                (in->seeking && !ds->cache_unselected) || ds->sh->attached_picture;\n",
     "Give background PGS packets timestamped cache boundaries"
 )
 
