@@ -35,7 +35,7 @@ replace_once(
     "    bool eager;             // try to keep at least 1 packet queued\n",
     "    bool selected;          // user wants packets from this stream\n"
     "    bool cache_unselected; // retain bounded packets for background PGS subtitle switching\n"
-    "    double cache_keyframe_pts; // last synthetic cache boundary for inactive PGS\n"
+    "    double cache_keyframe_pts; // last synthetic cache boundary for inactive subtitle\n"
     "    bool eager;             // try to keep at least 1 packet queued\n",
     "bool cache_unselected;"
 )
@@ -47,15 +47,18 @@ replace_once(
     "    if (sh->ff_index < 0)\n",
     "    if (!sh->codec->codec)\n"
     "        sh->codec->codec = \"\";\n\n"
-    "    // Keep only network PGS tracks eligible for bounded background retention.\n"
+    "    // Keep only network PGS and SubRip tracks eligible for bounded background retention.\n"
+    "    // PGS needs retained packet state; SubRip needs cue packets available so\n"
+    "    // selecting a text track does not force MPV's global refresh seek.\n"
     "    ds->cache_unselected = in->d_thread->is_streaming &&\n"
     "        ds->type == STREAM_SUB &&\n"
-    "        strcmp(sh->codec->codec, \"hdmv_pgs_subtitle\") == 0;\n"
+    "        (strcmp(sh->codec->codec, \"hdmv_pgs_subtitle\") == 0 ||\n"
+    "         strcmp(sh->codec->codec, \"subrip\") == 0);\n"
     "    ds->cache_keyframe_pts = MP_NOPTS_VALUE;\n"
     "    if (ds->cache_unselected)\n"
-    "        MP_INFO(in, \"Enabling bounded inactive PGS packet retention for stream %d.\\n\", ds->index);\n\n"
+    "        MP_INFO(in, \"Enabling bounded inactive subtitle packet retention for stream %d.\\n\", ds->index);\n\n"
     "    if (sh->ff_index < 0)\n",
-    "Enabling bounded inactive PGS packet retention"
+    "Enabling bounded inactive subtitle packet retention"
 )
 
 replace_once(
@@ -112,12 +115,12 @@ replace_once(
     "                            if (newest_pts == MP_NOPTS_VALUE || queued_pts > newest_pts) newest_pts = queued_pts;\n"
     "                        }\n"
     "                        // PGS palette/object state persists across packets; this candidate is not proof of a decoder-safe resync point.\n"
-    "                        MP_INFO(in, \"PGS CACHE CANDIDATE stream=%d target=%.3f candidate_pts=%.3f age=%.3f candidate_keyframe=%d queue_packets=%d queue_keyframes=%d oldest_pts=%.3f newest_pts=%.3f\\n\",\n"
+    "                        MP_INFO(in, \"SUBTITLE CACHE CANDIDATE stream=%d target=%.3f candidate_pts=%.3f age=%.3f candidate_keyframe=%d queue_packets=%d queue_keyframes=%d oldest_pts=%.3f newest_pts=%.3f\\n\",\n"
     "                                stream->index, cache_pts, packet_pts, cache_pts - packet_pts, cached->keyframe, queue_packets, keyframe_packets, oldest_pts, newest_pts);\n"
     "                        ds->reader_head = cached;\n"
     "                        ds->skip_to_keyframe = false;\n"
     "                        ds->eof = false;\n"
-    "                        MP_INFO(in, \"Using retained PGS subtitle packets for stream %d at %.3f seconds.\\n\",\n"
+    "                        MP_INFO(in, \"Using retained subtitle packets for stream %d at %.3f seconds.\\n\",\n"
     "                                stream->index, cache_pts);\n"
     "                        wakeup_ds(ds);\n"
     "                        used_cached_packets = true;\n"
@@ -139,36 +142,36 @@ replace_once(
     "                            newest_pts = packet_pts;\n"
     "                        cached_count++;\n"
     "                    }\n"
-    "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; no nearby cue retained.\\n\",\n"
+    "                    MP_INFO(in, \"Subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; no nearby cue retained.\\n\",\n"
     "                            stream->index, switch_pts, cached_count, oldest_pts, newest_pts);\n"
     "                }\n"
-    "                // PGS cache misses must not trigger MPV's blocking global refresh seek.\n"
+    "                // Subtitle cache misses must not trigger MPV's blocking global refresh seek.\n"
     "                // Continue from the live demux cursor; the next cue enters the selected queue.\n"
     "                if (!ds->cache_unselected)\n"
     "                    refresh_track(in, stream, ref_pts);\n"
     "                else\n"
-    "                    MP_INFO(in, \"PGS cache miss now avoids a blocking refresh seek for stream %d; live packet flow continues.\\n\", stream->index);\n"
+    "                    MP_INFO(in, \"Subtitle cache miss now avoids a blocking refresh seek for stream %d; live packet flow continues.\\n\", stream->index);\n"
     "            }\n"
     "        }\n",
-    "Using retained PGS subtitle packets for stream"
+    "Using retained subtitle packets for stream"
 )
 
 replace_once(
     "demux/demux.c",
-    "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; using normal refresh seek.\\n\",\n"
+    "                    MP_INFO(in, \"Subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; using normal refresh seek.\\n\",\n"
     "                            stream->index, switch_pts, cached_count, oldest_pts, newest_pts);\n"
     "                }\n"
     "                refresh_track(in, stream, ref_pts);\n",
-    "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; no nearby cue retained.\\n\",\n"
+    "                    MP_INFO(in, \"Subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; no nearby cue retained.\\n\",\n"
     "                            stream->index, switch_pts, cached_count, oldest_pts, newest_pts);\n"
     "                }\n"
-    "                // PGS cache misses must not trigger MPV's blocking global refresh seek.\n"
+    "                // Subtitle cache misses must not trigger MPV's blocking global refresh seek.\n"
     "                // Continue from the live demux cursor; the next cue enters the selected queue.\n"
     "                if (!ds->cache_unselected)\n"
     "                    refresh_track(in, stream, ref_pts);\n"
     "                else\n"
-    "                    MP_INFO(in, \"PGS cache miss now avoids a blocking refresh seek for stream %d; live packet flow continues.\\n\", stream->index);\n",
-    "PGS cache miss now avoids a blocking refresh seek"
+    "                    MP_INFO(in, \"Subtitle cache miss now avoids a blocking refresh seek for stream %d; live packet flow continues.\\n\", stream->index);\n",
+    "Subtitle cache miss now avoids a blocking refresh seek"
 )
 
 replace_once(
@@ -193,7 +196,7 @@ replace_once(
     "    mp_mutex_unlock(&stream->ds->in->lock);\n"
     "    return r;\n"
     "}\n\n"
-    "// Demuxers use this to keep network PGS packets flowing into MPV's bounded back cache.\n"
+    "// Demuxers use this to keep network subtitle packets flowing into MPV's bounded back cache.\n"
     "bool demux_stream_should_demux(struct sh_stream *stream)\n"
     "{\n"
     "    if (!stream)\n"
@@ -320,10 +323,10 @@ replace_once(
     "    }\n\n"
     "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n"
     "                (in->seeking && !ds->cache_unselected) || ds->sh->attached_picture;\n",
-    "Give background PGS packets timestamped cache boundaries"
+    "Give background subtitle packets timestamped cache boundaries"
 )
 
-print("PASS: inactive network PGS packets are retained in MPV's bounded back cache.")
+print("PASS: inactive network subtitle packets are retained in MPV's bounded back cache.")
 print("PASS: a cached subtitle switch restores the reader pointer without a refresh seek.")
 print("PASS: cache lookup prefers a past packet and accepts a near-future cue when startup/resume left no preroll.")
-print("PASS: cache hits restore retained packets; PGS cache misses switch live without a blocking refresh seek.")
+print("PASS: cache hits restore retained packets; Subtitle cache misses switch live without a blocking refresh seek.")
