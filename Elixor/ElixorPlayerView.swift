@@ -1544,7 +1544,7 @@ private struct ElixorCinemaOpeningView: View {
     let backdropURL: URL?
     let onSkip: () -> Void
 
-    @Environment(\\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRevealed = false
     @State private var titleRuleRevealed = false
 
