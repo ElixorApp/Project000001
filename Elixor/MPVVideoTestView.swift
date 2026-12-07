@@ -106,6 +106,7 @@ final class MPVVideoController: ObservableObject {
     private weak var outputLayer: CAMetalLayer?
     private let eventQueue = DispatchQueue(label: "com.elixor.mpv.video.events", qos: .userInitiated)
     private var isStopping = false
+    private var isDestroying = false
     private var lastAudioPreferenceSignature = ""
     private var lastSubtitlePreferenceSignature = ""
     private var lastObservedAudioTrackID: Int?
@@ -160,7 +161,7 @@ final class MPVVideoController: ObservableObject {
     }
 
     func start(url: URL, layer: CAMetalLayer) {
-        guard mpv == nil else { return }
+        guard mpv == nil, !isDestroying else { return }
         isStopping = false
         didReachEnd = false
         activeStreamURL = url
@@ -1148,26 +1149,61 @@ final class MPVVideoController: ObservableObject {
     }
 
     func stop() {
-        guard mpv != nil else { return }
+        guard let context = mpv, !isStopping, !isDestroying else { return }
+        let stopStartedAt = ProcessInfo.processInfo.systemUptime
+        let stopThread = Thread.isMainThread ? "main" : "background"
+        func elapsedMS() -> Double {
+            (ProcessInfo.processInfo.systemUptime - stopStartedAt) * 1_000
+        }
+        func recordStopStage(_ stage: String) {
+            log(String(format: "MPV TEARDOWN: %@; elapsed=%.1fms; caller=%@",
+                       stage, elapsedMS(), stopThread))
+        }
+
+        // Mark the controller unavailable immediately. The event queue will
+        // finish any already-running drain before destroying the MPV context.
+        isStopping = true
+        isDestroying = true
+        mpv = nil
+        recordStopStage("begin")
+
         subtitleRangeProbe?.cancel()
         subtitleRangeProbe = nil
         audioSwitchProbeTimer?.cancel()
         audioSwitchProbeTimer = nil
         subtitleFrameProbeTimer?.cancel()
         subtitleFrameProbeTimer = nil
-        for (_, sidecar) in externalPGSByTrackID {
-            try? FileManager.default.removeItem(at: sidecar)
-        }
+        recordStopStage("probe timers cancelled")
+
+        let sidecars = Array(externalPGSByTrackID.values)
         externalPGSByTrackID.removeAll()
-        isStopping = true
-        if let context = mpv {
-            mpv_set_wakeup_callback(context, nil, nil)
-            eventQueue.sync {}
-            mpv = nil
-            mpv_terminate_destroy(context)
+        DispatchQueue.global(qos: .utility).async {
+            for sidecar in sidecars {
+                try? FileManager.default.removeItem(at: sidecar)
+            }
         }
-        DispatchQueue.main.async { self.status = "MPV stopped." }
-        log("MPV engine stopped.")
+        recordStopStage("sidecar cleanup scheduled")
+
+        // Do not synchronously wait for the MPV event queue or destroy MPV
+        // on the UI thread. Disabling the callback prevents new drains; the
+        // queued shutdown runs after any drain already in progress has exited.
+        mpv_set_wakeup_callback(context, nil, nil)
+        recordStopStage("wakeup callback disabled")
+
+        eventQueue.async { [self] in
+            let destroyStartedAt = ProcessInfo.processInfo.systemUptime
+            mpv_terminate_destroy(context)
+            let destroyMS = (ProcessInfo.processInfo.systemUptime - destroyStartedAt) * 1_000
+            let totalMS = elapsedMS()
+            log(String(format: "MPV TEARDOWN: destroy complete; destroy=%.1fms; total=%.1fms; caller=%@",
+                       destroyMS, totalMS, stopThread))
+            DispatchQueue.main.async {
+                self.isDestroying = false
+                self.status = "MPV stopped."
+            }
+            log("MPV engine stopped.")
+        }
+        recordStopStage("asynchronous destroy queued")
     }
 
     private func getOSDString(_ context: OpaquePointer, _ name: String) -> String? {
