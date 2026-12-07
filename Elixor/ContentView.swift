@@ -538,3 +538,14 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 }
+
+
+/// Shared tactile response for interactive Elixor cards and controls.
+struct ElixorPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.975 : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .animation(.spring(response: 0.23, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
