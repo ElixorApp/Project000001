@@ -154,7 +154,7 @@ final class MPVVideoController: ObservableObject {
             setStringProperty("panscan", "0")
             setStringProperty("keepaspect", "yes")
         }
-        log("VIDEO DISPLAY MODE: \\(selected.uppercased()); keepaspect=\\(selected == "stretch" ? "no" : "yes"); panscan=\\(selected == "fill" ? "1" : "0")")
+        log("VIDEO DISPLAY MODE: \(selected.uppercased()); keepaspect=\(selected == "stretch" ? "no" : "yes"); panscan=\(selected == "fill" ? "1" : "0")")
     }
 
     func start(url: URL, layer: CAMetalLayer) {
