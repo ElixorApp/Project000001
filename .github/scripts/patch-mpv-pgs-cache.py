@@ -97,7 +97,7 @@ replace_once(
     "                if (cached) {\n"
     "                    double packet_pts = MP_PTS_OR_DEF(cached->pts, cached->dts);\n"
     "                    // Do not mistake the first future cue for cached preroll.\n"
-    "                    if (packet_pts != MP_NOPTS_VALUE && packet_pts <= cache_pts + 0.1) {\n"
+    "                    if (packet_pts != MP_NOPTS_VALUE && packet_pts <= cache_pts + 15.0) {\n"
     "                        int queue_packets = 0;\n"
     "                        int keyframe_packets = 0;\n"
     "                        double oldest_pts = MP_NOPTS_VALUE;\n"
@@ -139,7 +139,7 @@ replace_once(
     "                        cached_count++;\n"
     "                    }\n"
     "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; using normal refresh seek.\\n\",\n"
-    "                            stream->index, MP_ADD_PTS(ref_pts, -in->ts_offset), cached_count, oldest_pts, newest_pts);\n"
+    "                            stream->index, cache_pts, cached_count, oldest_pts, newest_pts);\n"
     "                }\n"
     "                refresh_track(in, stream, ref_pts);\n"
     "            }\n"
@@ -219,20 +219,33 @@ replace_once(
     "                          double ref_pts, bool selected)\n",
     "static struct demux_packet *find_cached_subtitle_packet(struct demux_queue *queue, double pts)\n"
     "{\n"
-    "    struct demux_packet *best = NULL;\n"
-    "    double best_pts = MP_NOPTS_VALUE;\n"
+    "    struct demux_packet *best_before = NULL;\n"
+    "    struct demux_packet *first_after = NULL;\n"
+    "    double best_before_pts = MP_NOPTS_VALUE;\n"
+    "    double first_after_pts = MP_NOPTS_VALUE;\n"
     "    // Subtitle PTS is not guaranteed to be monotonic in demux queue order.\n"
-    "    // Scan the entire bounded queue and select the closest packet at/before target.\n"
+    "    // Prefer the closest packet at/before the switch point. If the retained\n"
+    "    // queue begins just after the switch point (common after a resume seek),\n"
+    "    // use the first near-future cue instead of forcing a network refresh seek.\n"
     "    for (struct demux_packet *dp = queue->head; dp; dp = dp->next) {\n"
     "        double packet_pts = MP_PTS_OR_DEF(dp->pts, dp->dts);\n"
-    "        if (packet_pts == MP_NOPTS_VALUE || packet_pts > pts)\n"
+    "        if (packet_pts == MP_NOPTS_VALUE)\n"
     "            continue;\n"
-    "        if (!best || packet_pts > best_pts) {\n"
-    "            best = dp;\n"
-    "            best_pts = packet_pts;\n"
+    "        if (packet_pts <= pts) {\n"
+    "            if (!best_before || packet_pts > best_before_pts) {\n"
+    "                best_before = dp;\n"
+    "                best_before_pts = packet_pts;\n"
+    "            }\n"
+    "        } else if (!first_after || packet_pts < first_after_pts) {\n"
+    "            first_after = dp;\n"
+    "            first_after_pts = packet_pts;\n"
     "        }\n"
     "    }\n"
-    "    return best;\n"
+    "    if (best_before)\n"
+    "        return best_before;\n"
+    "    // A short look-ahead is safe when no earlier cue survived the startup seek:\n"
+    "    // the selected track simply starts at its next subtitle event.\n"
+    "    return first_after && first_after_pts <= pts + 15.0 ? first_after : NULL;\n"
     "}\n\n"
     "void demuxer_select_track(struct demuxer *demuxer, struct sh_stream *stream,\n"
     "                          double ref_pts, bool selected)\n",
@@ -250,9 +263,10 @@ replace_once(
     "demux/demux.c",
     "                double cache_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n",
     "                double switch_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n"
-    "                // MPV's MKV high-resolution subtitle seek can add 10 seconds of index preroll.\n"
-    "                double cache_pts = switch_pts - 10.0;\n",
-    "double cache_pts = switch_pts - 10.0;"
+    "                // Use the actual playback position; the old extra 10-second\n"
+    "                // subtraction discarded usable packets after resume seeks.\n"
+    "                double cache_pts = switch_pts;\n",
+    "double cache_pts = switch_pts;"
 )
 
 replace_once(
@@ -276,4 +290,5 @@ replace_once(
 
 print("PASS: inactive network PGS packets are retained in MPV's bounded back cache.")
 print("PASS: a cached subtitle switch restores the reader pointer without a refresh seek.")
-print("PASS: cache misses fall back to MPV's normal refresh seek.")
+print("PASS: cache lookup prefers a past packet and accepts a near-future cue when startup/resume left no preroll.")
+print("PASS: cache misses without a usable packet fall back to MPV's normal refresh seek.")
