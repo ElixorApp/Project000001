@@ -877,15 +877,22 @@ struct ElixorPlayerView: View {
                             .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 1))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.system(size: 15, weight: .semibold, design: .serif)).lineLimit(1)
-                        if !hideProviderName { Text(activeSourceLabel).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.62)).lineLimit(1) }
+                        Text(title).font(.system(size: 14, weight: .semibold, design: .serif)).lineLimit(1)
+                        if !hideProviderName { Text(activeSourceLabel).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.58)).lineLimit(1) }
                     }
-                    Spacer()
-                    Text("ELIXOR · MPV").font(.system(size: 8, weight: .bold))
-                        .tracking(1.0)
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                    Spacer(minLength: 8)
+                    Button { revealControls(); showSources = true } label: {
+                        Label("Sources", systemImage: "arrow.left.arrow.right").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 36)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                    }.buttonStyle(.plain)
+                    Button { revealControls(); showPlayerSettings = true } label: {
+                        Image(systemName: "gearshape").font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.white).frame(width: 36, height: 36)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
+                    }.buttonStyle(.plain)
                 }
                 .padding(.horizontal, 16).padding(.top, 12)
 
