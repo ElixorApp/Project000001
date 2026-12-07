@@ -154,7 +154,9 @@ final class MPVVideoController: ObservableObject {
             setStringProperty("panscan", "0")
             setStringProperty("keepaspect", "yes")
         }
-        log("VIDEO DISPLAY MODE: \(selected.uppercased()); keepaspect=\(selected == "stretch" ? "no" : "yes"); panscan=\(selected == "fill" ? "1" : "0")")
+        let aspectSetting = selected == "stretch" ? "no" : "yes"
+        let panSetting = selected == "fill" ? "1" : "0"
+        log("VIDEO DISPLAY MODE: " + selected.uppercased() + "; keepaspect=" + aspectSetting + "; panscan=" + panSetting)
     }
 
     func start(url: URL, layer: CAMetalLayer) {
@@ -736,7 +738,9 @@ final class MPVVideoController: ObservableObject {
     }
 
     func cycleVideoFitMode() {
-        setVideoFitMode(fill: !videoFitMode)
+        let modes = ["fit", "fill", "stretch"]
+        let nextIndex = ((modes.firstIndex(of: videoDisplayMode) ?? 0) + 1) % modes.count
+        setVideoDisplayMode(modes[nextIndex])
     }
 
     func seek(to seconds: Double) {
