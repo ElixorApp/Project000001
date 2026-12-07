@@ -89,9 +89,10 @@ replace_once(
     "        if (ds->selected)\n"
     "            refresh_track(in, stream, ref_pts);\n",
     "        if (ds->selected) {\n"
+    "            double switch_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n"
     "            bool used_cached_packets = false;\n"
     "            if (ds->cache_unselected && ds->queue->head) {\n"
-    "                double cache_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n"
+    "                double cache_pts = switch_pts;\n"
     "                struct demux_packet *cached =\n"
     "                    find_cached_subtitle_packet(ds->queue, cache_pts);\n"
     "                if (cached) {\n"
@@ -139,7 +140,7 @@ replace_once(
     "                        cached_count++;\n"
     "                    }\n"
     "                    MP_INFO(in, \"PGS subtitle cache miss for stream %d; target=%.3f queue_packets=%d oldest_pts=%.3f newest_pts=%.3f; using normal refresh seek.\\n\",\n"
-    "                            stream->index, cache_pts, cached_count, oldest_pts, newest_pts);\n"
+    "                            stream->index, switch_pts, cached_count, oldest_pts, newest_pts);\n"
     "                }\n"
     "                refresh_track(in, stream, ref_pts);\n"
     "            }\n"
@@ -272,6 +273,17 @@ replace_once(
 replace_once(
     "demux/demux.c",
     "    bool drop = (!ds->selected && !ds->cache_unselected) ||\n",
+    "    // Add a synthetic cache boundary only every 15 seconds. Marking every\n"
+    "    // PGS packet as a keyframe makes MPV prune the queue down to a tiny tail.\n"
+    "    if (ds->cache_unselected && !ds->selected) {\n"
+    "        double packet_pts = MP_PTS_OR_DEF(dp->pts, dp->dts);\n"
+    "        if (packet_pts != MP_NOPTS_VALUE &&\n"
+    "            (ds->cache_keyframe_pts == MP_NOPTS_VALUE ||\n"
+    "             packet_pts >= ds->cache_keyframe_pts + 15.0)) {\n"
+    "            dp->keyframe = true;\n"
+    "            ds->cache_keyframe_pts = packet_pts;\n"
+    "        }\n"
+    "    }\n\n"
     "    // Add a synthetic cache boundary only every 15 seconds. Marking every\n"
     "    // PGS packet as a keyframe makes MPV prune the queue down to a tiny tail.\n"
     "    if (ds->cache_unselected && !ds->selected) {\n"
