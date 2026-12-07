@@ -24,6 +24,9 @@ targets:
           - FFmpegProbe/ElixorSubtitleProbe.c
           - FFmpegProbe/ElixorSUPValidator.c
           - FFmpegProbe/ElixorPGSSUPWriter.c
+    resources:
+      - path: Elixor/NotoSans-Regular.ttf
+      - path: Elixor/NotoSans-OFL.txt
     dependencies:
       - package: MPVKit
         product: MPVKit
