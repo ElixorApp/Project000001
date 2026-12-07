@@ -661,6 +661,20 @@ struct ElixorPlayerView: View {
                     }
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
                 }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("SUBTITLE TRACKS").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.white.opacity(0.5))
+                    VStack(spacing: 0) {
+                        subtitleTrackRow(title: "Off", detail: "Disable subtitles", selected: controller.selectedSubtitleID == nil) { controller.selectSubtitle(nil) }
+                        ForEach(subtitleTracks) { track in
+                            Divider().overlay(.white.opacity(0.08))
+                            subtitleTrackRow(title: track.name, detail: track.detail, selected: track.selected) { controller.selectSubtitle(track.id) }
+                        }
+                        if subtitleTracks.isEmpty { Text("No subtitle tracks found.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).padding(14) }
+                    }.background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                    Button { showAudioPanel = false; showSubtitleSettings = true } label: {
+                        settingsDestination(icon: "captions.bubble", title: "Subtitle Appearance", detail: "Position, size, delay and sync")
+                    }.buttonStyle(.plain)
+                }
             }
         }
     }
