@@ -62,6 +62,10 @@ struct ElixorDiscoveryView: View {
         scenePhase == .active
     }
 
+    private var spotlightRotationKey: String {
+        "\(spotlightRotationActive)-\(spotlightIndex)"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Keep primary discovery navigation outside the scrolling content so
@@ -149,7 +153,7 @@ struct ElixorDiscoveryView: View {
         .task(id: recommendationSeedKey) {
             await loadPersonalizedRecommendations()
         }
-        .task(id: spotlightRotationActive) {
+        .task(id: spotlightRotationKey) {
             guard spotlightRotationActive else { return }
             while !Task.isCancelled {
                 do {
@@ -735,6 +739,8 @@ struct ElixorDiscoveryView: View {
     private func loadGenre(_ genre: (name: String, movieID: Int, tvID: Int), mediaType: String) async {
         genrePage = 1
         isLoadingGenreMore = false
+        genreResults = []
+        holidayTitles = []
         do {
             if genre.name == "Holiday" {
                 holidayTitles = try await TMDBService.shared.fetchHolidayTitles()
