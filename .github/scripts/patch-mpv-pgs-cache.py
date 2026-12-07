@@ -284,13 +284,6 @@ replace_once(
 
 replace_once(
     "demux/demux.c",
-    "                    find_seek_target(ds->queue, cache_pts, SEEK_HR);",
-    "                    find_cached_subtitle_packet(ds->queue, cache_pts);",
-    "find_cached_subtitle_packet(ds->queue, cache_pts)"
-)
-
-replace_once(
-    "demux/demux.c",
     "                double cache_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n",
     "                double switch_pts = MP_ADD_PTS(ref_pts, -in->ts_offset);\n"
     "                // Use the actual playback position; the old extra 10-second\n"
