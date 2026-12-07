@@ -77,7 +77,6 @@ struct ElixorDiscoveryView: View {
                                 posterRow(title: "Top 10 Shows", items: topShows, ranked: true)
                                 posterRow(title: "Trending This Week", items: trending)
                                 posterRow(title: "In Theaters Now", items: nowPlayingMovies)
-                            }
                             } else if selectedHomeFilter == "Movies" {
                                 posterRow(title: "Top 10 Movies · TMDB Popularity", items: topMovies, ranked: true)
                                 posterRow(title: "Popular Movies", items: movies)
