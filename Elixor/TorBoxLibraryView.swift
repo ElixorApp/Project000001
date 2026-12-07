@@ -13,7 +13,7 @@ struct TorBoxLibraryView: View {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("My Library")
+                        Text("TorBox Library")
                             .font(.system(size: 28, weight: .bold))
 
                         Text("\(torrents.count) items in your TorBox library")
