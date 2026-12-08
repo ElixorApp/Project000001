@@ -735,15 +735,29 @@ struct ElixorDiscoveryView: View {
             // Keep the individual gradient fallbacks if artwork cannot load.
             print("Elixor world artwork error: \(error.localizedDescription)")
         }
+
+        // Seasonal programming is date-aware rather than permanently occupying
+        // a core-world slot. Holiday titles appear during the holiday window.
+        let month = Calendar.current.component(.month, from: Date())
+        if [11, 12, 1].contains(month) {
+            do {
+                holidayTitles = try await TMDBService.shared.fetchHolidayTitles()
+            } catch {
+                print("Elixor seasonal collection error: \(error.localizedDescription)")
+            }
+        }
     }
 
     private var featuredEditorialCollections: [(title: String, detail: String, items: [TMDBTitle])] {
         var usedArtwork = Set(worldArtwork.values.map(\.absoluteString))
-        let candidates: [(String, String, [TMDBTitle])] = [
+        var candidates: [(String, String, [TMDBTitle])] = [
             ("Trending This Week", "What's finding an audience", trending),
             ("Critics' Favorites", "The highest-rated stories", topRatedMovies),
             ("Popular Right Now", "The movies everyone is watching", topMovies)
         ]
+        if !holidayTitles.isEmpty {
+            candidates.append(("Holiday Movie Night", "Seasonal favorites", holidayTitles))
+        }
         var collections: [(title: String, detail: String, items: [TMDBTitle])] = []
         for (title, detail, items) in candidates {
             guard items.contains(where: { item in
