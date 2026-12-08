@@ -772,7 +772,8 @@ struct ElixorDiscoveryView: View {
                     editorialHeading(eyebrow: "FRESHLY CURATED", title: "Featured collections", detail: "A rotating selection, refreshed with what's popular")
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 11) {
-                            ForEach(Array(collections.enumerated()), id: \.offset) { _, collection in
+                            ForEach(Array(collections.enumerated()), id: \.offset) { entry in
+                                let collection = entry.element
                                 Button {
                                     selectedCollection = DiscoveryCollection(title: collection.title, items: collection.items)
                                 } label: {
