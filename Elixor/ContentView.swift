@@ -474,10 +474,17 @@ struct ContentView: View {
                             .shadow(color: accent.opacity(0.22), radius: 10, x: 0, y: 2)
                             .matchedGeometryEffect(id: "bottom-active-pill", in: navNamespace)
                             .overlay {
-                                LinearGradient(colors: [.clear, Color.white.opacity(0.34), .clear], startPoint: .top, endPoint: .bottom)
-                                    .rotationEffect(.degrees(18))
-                                    .offset(x: navShimmerOffset * 72)
-                                    .clipShape(Capsule())
+                                GeometryReader { geometry in
+                                    LinearGradient(
+                                        colors: [.clear, Color.white.opacity(0.30), .clear],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                    .frame(width: geometry.size.width * 0.42)
+                                    .offset(x: navShimmerOffset * geometry.size.width)
+                                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                                    .mask(Capsule())
+                                }
                             }
                     }
                     Image(systemName: icon)
