@@ -63,7 +63,9 @@ jobs:
           mkdir -p Elixor/Assets.xcassets/AppIcon.appiconset
           cp Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png Elixor/Assets.xcassets/ElixorWordmark.imageset/ElixorWordmark.png
           cp Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png Elixor/Assets.xcassets/ElixorAppIcon.imageset/ElixorAppIcon.png
-          cp Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png
+          sips -z 1024 1024 Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png --out Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png >/dev/null
+          test "$(sips -g pixelWidth Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png | awk '/pixelWidth/ {print $2}')" = "1024"
+          test "$(sips -g pixelHeight Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png | awk '/pixelHeight/ {print $2}')" = "1024"
           cat > Elixor/Assets.xcassets/ElixorWordmark.imageset/Contents.json <<'JSON'
           {
             "images": [{"filename":"ElixorWordmark.png","idiom":"universal"}],
