@@ -460,45 +460,45 @@ struct ContentView: View {
         return Button {
             withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) { selectedTab = title }
         } label: {
-            VStack(spacing: 4) {
-                ZStack {
-                    if isSelected {
-                        Capsule()
-                            .fill(.ultraThinMaterial)
-                            .overlay {
-                                Capsule().fill(LinearGradient(colors: [Color(red: 1.0, green: 0.91, blue: 0.70).opacity(0.40), accent.opacity(0.20), Color.white.opacity(0.035)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            ZStack {
+                if isSelected {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay {
+                            Capsule().fill(LinearGradient(colors: [Color(red: 1.0, green: 0.91, blue: 0.70).opacity(0.40), accent.opacity(0.20), Color.white.opacity(0.035)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        }
+                        .overlay {
+                            Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.78), accent.opacity(0.55), Color.white.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                        }
+                        .shadow(color: accent.opacity(0.20), radius: 8, x: 0, y: 2)
+                        .frame(width: 112, height: 52)
+                        .matchedGeometryEffect(id: "bottom-active-pill", in: navNamespace)
+                        .overlay {
+                            GeometryReader { geometry in
+                                LinearGradient(
+                                    colors: [.clear, Color.white.opacity(0.30), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: geometry.size.width * 0.42)
+                                .offset(x: navShimmerOffset * geometry.size.width)
+                                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                                .mask(Capsule())
                             }
-                            .overlay {
-                                Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.78), accent.opacity(0.55), Color.white.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-                            }
-                            .shadow(color: accent.opacity(0.22), radius: 10, x: 0, y: 2)
-                            .matchedGeometryEffect(id: "bottom-active-pill", in: navNamespace)
-                            .overlay {
-                                GeometryReader { geometry in
-                                    LinearGradient(
-                                        colors: [.clear, Color.white.opacity(0.30), .clear],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                    .frame(width: geometry.size.width * 0.42)
-                                    .offset(x: navShimmerOffset * geometry.size.width)
-                                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
-                                    .mask(Capsule())
-                                }
-                            }
-                    }
+                        }
+                }
+                VStack(spacing: 4) {
                     Image(systemName: icon)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.50))
-                        .offset(y: -1)
+                        .frame(height: 30)
+                    Text(title)
+                        .font(.system(size: 9, weight: isSelected ? .bold : .medium))
+                        .foregroundStyle(isSelected ? Color(red: 0.96, green: 0.88, blue: 0.70) : Color.white.opacity(0.48))
                 }
-                .frame(height: 30)
-                Text(title)
-                    .font(.system(size: 9, weight: isSelected ? .bold : .medium))
-                    .foregroundStyle(isSelected ? Color(red: 0.96, green: 0.88, blue: 0.70) : Color.white.opacity(0.48))
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 5)
+            .frame(height: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
