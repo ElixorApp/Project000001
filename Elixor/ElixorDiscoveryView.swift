@@ -1450,7 +1450,7 @@ struct ElixorTitleDetailView: View {
                     Text("No videos available yet")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("Trailers, teasers, clips and behind-the-scenes features will appear here when available.")
+                    Text("Official trailers will appear here when available.")
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.58))
                 }
