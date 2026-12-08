@@ -1317,7 +1317,7 @@ struct ElixorTitleDetailView: View {
                         switch selectedDetailTab {
                         case "Episodes": tvSeasonsSection
                         case "Cast & Crew": castSection
-                        case "Extras": extrasSection
+                        case "Trailers": extrasSection
                         case "Related": recommendationsSection
                         default: overviewContent
                         }
@@ -1360,8 +1360,8 @@ struct ElixorTitleDetailView: View {
 
     private var detailTabBar: some View {
         let tabs = currentTitle.isTV
-            ? ["Episodes", "Overview", "Cast & Crew", "Extras", "Related"]
-            : ["Overview", "Cast & Crew", "Extras", "Related"]
+            ? ["Episodes", "Overview", "Cast & Crew", "Trailers", "Related"]
+            : ["Overview", "Cast & Crew", "Trailers", "Related"]
         return HStack(spacing: 0) {
             ForEach(tabs, id: \.self) { tab in
                 Button {
@@ -1442,7 +1442,7 @@ struct ElixorTitleDetailView: View {
 
     private var extrasSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            sectionHeading("TRAILERS & EXTRAS")
+            sectionHeading("OFFICIAL TRAILERS")
             if extras.isEmpty && isLoading {
                 ProgressView().tint(accent).padding(.horizontal, 22)
             } else if extras.isEmpty {
