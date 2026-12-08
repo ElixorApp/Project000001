@@ -1,3 +1,4 @@
+# Ensure the build includes the complete restored subtitle probe source set.
 # Trigger a fresh app build against the latest successful custom MPVKit artifact.
 name: Build Elixor for iOS
 
