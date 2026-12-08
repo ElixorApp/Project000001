@@ -1256,6 +1256,7 @@ struct ElixorTitleDetailView: View {
     @State private var details: TMDBTitleDetails?
     @State private var cast: [TMDBCastMember] = []
     @State private var recommendations: [TMDBTitle] = []
+    @State private var extras: [TMDBVideo] = []
     @State private var seasons: [TMDBSeasonSummary] = []
     @State private var selectedSeasonNumber: Int?
     @State private var episodes: [TMDBEpisode] = []
@@ -1359,7 +1360,7 @@ struct ElixorTitleDetailView: View {
 
     private var detailTabBar: some View {
         let tabs = currentTitle.isTV
-            ? ["Episodes", "Overview", "Cast & Crew", "Related"]
+            ? ["Episodes", "Overview", "Cast & Crew", "Extras", "Related"]
             : ["Overview", "Cast & Crew", "Extras", "Related"]
         return HStack(spacing: 0) {
             ForEach(tabs, id: \.self) { tab in
@@ -1396,19 +1397,119 @@ struct ElixorTitleDetailView: View {
                         .padding(.horizontal, 22)
                 }
             }
+            ratingsSection
             metadataSection
-            if !cast.isEmpty { castSection }
-            if !recommendations.isEmpty { recommendationsSection }
         }
     }
 
-    private var extrasSection: some View {
+    private var ratingsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("EXTRAS")
-            Text("Trailers and behind-the-scenes features will appear here when available.")
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.58))
+            sectionHeading("AUDIENCE & CRITIC SCORES")
+            HStack(spacing: 12) {
+                ratingCard(
+                    title: "TMDB",
+                    score: currentTitle.rating,
+                    subtitle: "Community",
+                    symbol: "star.fill",
+                    color: accent
+                )
+                ratingCard(
+                    title: "ROTTEN TOMATOES",
+                    score: "—",
+                    subtitle: "Not connected",
+                    symbol: "popcorn.fill",
+                    color: Color(red: 0.35, green: 0.78, blue: 0.43)
+                )
+            }
+            .padding(.horizontal, 22)
+        }
+    }
+
+    private func ratingCard(title: String, score: String, subtitle: String, symbol: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 9, weight: .bold))
+                .tracking(1.2)
+                .foregroundStyle(.white.opacity(0.62))
+                .lineLimit(1)
+            HStack(spacing: 7) {
+                Image(systemName: symbol).foregroundStyle(color)
+                Text(score)
+                    .font(.system(size: 23, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+            }
+            Text(subtitle)
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.48))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.white.opacity(0.055))
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.10), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 13))
+    }
+
+    private var extrasSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            sectionHeading("TRAILERS & EXTRAS")
+            if extras.isEmpty && isLoading {
+                ProgressView().tint(accent).padding(.horizontal, 22)
+            } else if extras.isEmpty {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("No videos available yet")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text("Trailers, teasers, clips and behind-the-scenes features will appear here when available.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.58))
+                }
                 .padding(.horizontal, 22)
+            } else {
+                LazyVStack(spacing: 15) {
+                    ForEach(extras) { video in
+                        if let url = video.youtubeURL {
+                            Link(destination: url) {
+                                HStack(spacing: 12) {
+                                    ZStack(alignment: .center) {
+                                        AsyncImage(url: video.thumbnailURL) { phase in
+                                            if let image = phase.image {
+                                                image.resizable().scaledToFill()
+                                            } else {
+                                                Rectangle().fill(Color.white.opacity(0.08))
+                                            }
+                                        }
+                                        Image(systemName: "play.circle.fill")
+                                            .font(.system(size: 31))
+                                            .foregroundStyle(.white)
+                                            .shadow(color: .black.opacity(0.7), radius: 8)
+                                    }
+                                    .frame(width: 142, height: 82)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(video.type.uppercased())
+                                            .font(.system(size: 9, weight: .bold))
+                                            .tracking(1.1)
+                                            .foregroundStyle(accent)
+                                        Text(video.name)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                            .lineLimit(2)
+                                        Text(video.site)
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(.white.opacity(0.48))
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "arrow.up.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.6))
+                                }
+                                .padding(.horizontal, 22)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1881,6 +1982,7 @@ struct ElixorTitleDetailView: View {
                             details = nil
                             cast = []
                             recommendations = []
+                            extras = []
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 Group {
@@ -2142,16 +2244,19 @@ struct ElixorTitleDetailView: View {
             async let recommendationTask = TMDBService.shared.fetchRecommendations(
                 for: currentTitle
             )
+            async let extrasTask = TMDBService.shared.fetchVideos(for: currentTitle)
 
-            let (newDetails, newCast, newRecommendations) = try await (
+            let (newDetails, newCast, newRecommendations, newExtras) = try await (
                 detailTask,
                 castTask,
-                recommendationTask
+                recommendationTask,
+                extrasTask
             )
 
             details = newDetails
             cast = newCast
             recommendations = newRecommendations
+            extras = newExtras
 
             if currentTitle.isTV {
                 seasons = (newDetails.seasons ?? []).sorted { $0.season_number < $1.season_number }
