@@ -207,6 +207,7 @@ struct ElixorDiscoveryView: View {
                     }
                 } label: {
                     categoryFilterLabel(category)
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
             }
@@ -224,21 +225,23 @@ struct ElixorDiscoveryView: View {
                 }
                 .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? .white : .white.opacity(0.68))
                 .padding(.horizontal, 10)
-                .frame(height: 34)
+                .frame(maxWidth: .infinity, minHeight: 38)
                 .background(Capsule().fill(Color.white.opacity(isCategoryMenuPresented ? 0.10 : 0.045)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
         }
-        .padding(4)
+        .padding(5)
         .background {
             Capsule().fill(.ultraThinMaterial)
                 .overlay(Capsule().fill(Color(red: 0.055, green: 0.065, blue: 0.095).opacity(0.88)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
                 .shadow(color: .black.opacity(0.28), radius: 15, x: 0, y: 7)
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
     }
 
     @ViewBuilder
