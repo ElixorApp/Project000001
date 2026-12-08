@@ -14,6 +14,8 @@ struct ElixorDiscoveryView: View {
     @State private var searchError: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var selectedHomeFilter = "For You"
+    @Namespace private var categoryNamespace
+    @State private var shimmerOffset: CGFloat = -1.8
     @State private var isCategoryMenuPresented = false
     @State private var selectedGenre: (name: String, movieID: Int, tvID: Int)?
     @State private var topMovies: [TMDBTitle] = []
@@ -181,142 +183,190 @@ struct ElixorDiscoveryView: View {
     }
 
     private var homeCategoryBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("ELIXOR")
-                        .font(.system(size: 17, weight: .black, design: .rounded))
-                        .tracking(3.2)
-                        .foregroundStyle(Color(red: 0.96, green: 0.94, blue: 0.89))
-                    Text("YOUR NEXT FAVORITE STARTS HERE")
-                        .font(.system(size: 7, weight: .bold))
-                        .tracking(1.55)
-                        .foregroundStyle(accent.opacity(0.9))
-                }
-                Spacer()
-                Text("DISCOVER")
-                    .font(.system(size: 9, weight: .bold))
-                    .tracking(1.8)
-                    .foregroundStyle(.white.opacity(0.38))
-            }
-            .padding(.horizontal, 21)
-            .padding(.top, 7)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(["For You", "Movies", "Shows"], id: \.self) { category in
-                        Button {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                                selectedHomeFilter = category
-                                selectedGenre = nil
-                                isCategoryMenuPresented = false
-                            }
-                        } label: {
-                            Text(category.uppercased())
-                                .font(.system(size: 10, weight: .bold))
-                                .tracking(1.0)
-                                .foregroundStyle(selectedHomeFilter == category ? Color.black : .white.opacity(0.72))
-                                .padding(.horizontal, 15)
-                                .frame(height: 34)
-                                .background {
-                                    Capsule().fill(selectedHomeFilter == category ? accent : Color.white.opacity(0.055))
-                                }
-                                .overlay(Capsule().strokeBorder(selectedHomeFilter == category ? accent : Color.white.opacity(0.09), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Button {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                            isCategoryMenuPresented.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "square.grid.2x2")
-                            Text("GENRES")
-                            Image(systemName: "chevron.down")
-                                .rotationEffect(.degrees(isCategoryMenuPresented ? 180 : 0))
-                        }
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? accent : .white.opacity(0.72))
-                        .padding(.horizontal, 14)
-                        .frame(height: 34)
-                        .background(Capsule().fill(Color.white.opacity(0.055)))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 20)
-            }
-
+        VStack(spacing: 12) {
+            categoryFilterPills
             if isCategoryMenuPresented {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
-                    ForEach(genreOptions, id: \.name) { genre in
-                        Button {
-                            Task {
-                                let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
-                                selectedGenre = genre
-                                genreMediaType = mediaType
-                                genrePage = 1
-                                selectedHomeFilter = "Categories"
-                                spotlightIndex = 0
-                                isCategoryMenuPresented = false
-                                await loadGenre(genre, mediaType: mediaType)
-                            }
-                        } label: {
-                            HStack {
-                                Text(genre.name)
-                                    .font(.system(size: 13, weight: .semibold))
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.45))
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 12)
-                            .background(Color.white.opacity(0.075))
-                            .clipShape(RoundedRectangle(cornerRadius: 11))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(15)
-                .background {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(.ultraThinMaterial)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 20)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.10), Color.white.opacity(0.025)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        }
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 20)
-                                .strokeBorder(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.22), Color.white.opacity(0.045)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 1
-                                )
-                        }
-                        .shadow(color: .black.opacity(0.42), radius: 22, x: 0, y: 12)
-                }
-                .padding(.horizontal, 20)
-                .transition(
-                    .asymmetric(
-                        insertion: .scale(scale: 0.94, anchor: .top).combined(with: .opacity),
-                        removal: .scale(scale: 0.98, anchor: .top).combined(with: .opacity)
-                    )
-                )
+                categoryPickerPanel
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .padding(.top, 5)
+        .onAppear {
+            withAnimation(.linear(duration: 2.8).repeatForever(autoreverses: false)) {
+                shimmerOffset = 1.8
+            }
+        }
+    }
+
+    private var categoryFilterPills: some View {
+        HStack(spacing: 4) {
+            ForEach(["For You", "Movies", "Shows"], id: \.self) { category in
+                Button {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                        selectedHomeFilter = category
+                        selectedGenre = nil
+                        isCategoryMenuPresented = false
+                    }
+                } label: {
+                    categoryFilterLabel(category)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+            }
+            Button {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                    isCategoryMenuPresented.toggle()
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.grid.2x2.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("Genres")
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                        .rotationEffect(.degrees(isCategoryMenuPresented ? 180 : 0))
+                }
+                .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? Color.white : Color.white.opacity(0.72))
+                .padding(.horizontal, 7)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .background {
+                    Capsule()
+                        .fill(Color.white.opacity(isCategoryMenuPresented ? 0.12 : 0.045))
+                        .overlay(Capsule().strokeBorder(
+                            LinearGradient(colors: [accent.opacity(isCategoryMenuPresented ? 0.65 : 0.28), Color.white.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            lineWidth: 1
+                        ))
+                }
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+        }
+        .padding(5)
+        .background {
+            Capsule().fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(Color(red: 0.055, green: 0.065, blue: 0.095).opacity(0.88)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                .shadow(color: .black.opacity(0.28), radius: 15, x: 0, y: 7)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private func categoryFilterLabel(_ category: String) -> some View {
+        let selected = selectedHomeFilter == category
+        ZStack {
+            if selected {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.91, blue: 0.70).opacity(0.38),
+                                Color(red: 0.82, green: 0.65, blue: 0.34).opacity(0.17),
+                                Color.white.opacity(0.035)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    ))
+                    .overlay(Capsule().strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.72), accent.opacity(0.62), Color.white.opacity(0.12)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    ))
+                    .shadow(color: accent.opacity(0.20), radius: 10, x: 0, y: 3)
+                    .matchedGeometryEffect(id: "discovery-active-pill", in: categoryNamespace)
+                    .overlay {
+                        GeometryReader { geometry in
+                            LinearGradient(
+                                colors: [.clear, Color.white.opacity(0.42), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: geometry.size.width * 0.48)
+                            .offset(x: shimmerOffset * geometry.size.width)
+                            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                            .mask(Capsule())
+                        }
+                    }
+            }
+            Text(category)
+                .font(.system(size: 12, weight: selected ? .bold : .semibold))
+                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.60))
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+        }
+    }
+
+    private var categoryPickerPanel: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("EXPLORE BY GENRE")
+                        .font(.system(size: 9, weight: .bold)).tracking(1.8).foregroundStyle(accent)
+                    Text("Find your next world")
+                        .font(.system(size: 19, weight: .medium, design: .serif)).foregroundStyle(.white)
+                }
+                Spacer()
+                Text("TMDB")
+                    .font(.system(size: 8, weight: .bold)).tracking(1).foregroundStyle(.white.opacity(0.38))
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+                ForEach(genreOptions, id: \.name) { genre in
+                    genrePickerButton(genre)
+                }
+            }
+        }
+        .padding(15)
+        .background {
+            RoundedRectangle(cornerRadius: 20).fill(.ultraThinMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 20).fill(
+                    LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.018)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                ))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.24), accent.opacity(0.20), Color.white.opacity(0.045)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1
+                ))
+                .shadow(color: .black.opacity(0.42), radius: 22, x: 0, y: 12)
+        }
+        .padding(.horizontal, 17)
+    }
+
+    private func genrePickerButton(_ genre: (name: String, movieID: Int, tvID: Int)) -> some View {
+        Button {
+            Task {
+                let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
+                selectedGenre = genre
+                genreMediaType = mediaType
+                genrePage = 1
+                selectedHomeFilter = "Categories"
+                spotlightIndex = 0
+                isCategoryMenuPresented = false
+                await loadGenre(genre, mediaType: mediaType)
+            }
+        } label: {
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(LinearGradient(colors: [accent.opacity(0.75), accent.opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 3, height: 25)
+                Text(genre.name).font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.38))
+            }
+            .foregroundStyle(.white.opacity(0.92))
+            .padding(.horizontal, 10).padding(.vertical, 10)
+            .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.075), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private var genreOptions: [(name: String, movieID: Int, tvID: Int)] {
