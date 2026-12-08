@@ -33,6 +33,7 @@ struct MPVVideoTrack: Identifiable, Equatable {
     let language: String
     let codec: String
     let channels: String
+    let forced: Bool
     let selected: Bool
 
     var name: String {
@@ -106,6 +107,7 @@ final class MPVVideoController: ObservableObject {
     private weak var outputLayer: CAMetalLayer?
     private let eventQueue = DispatchQueue(label: "com.elixor.mpv.video.events", qos: .userInitiated)
     private var isStopping = false
+    private var isDestroying = false
     private var lastAudioPreferenceSignature = ""
     private var lastSubtitlePreferenceSignature = ""
     private var lastObservedAudioTrackID: Int?
@@ -130,10 +132,37 @@ final class MPVVideoController: ObservableObject {
     private var externalPGSByTrackID: [Int: URL] = [:]
     @Published private(set) var isSubtitleProbeRunning = false
     @Published private(set) var subtitleProbeReport = ""
-    private var videoFitMode = false
+    @Published private(set) var videoDisplayMode = UserDefaults.standard.string(forKey: "com.elixor.player.videoDisplayMode") ?? "fit"
+    @Published private(set) var volume: Double = 100
+
+    func setVolume(_ value: Double) {
+        let clamped = min(100, max(0, value))
+        volume = clamped
+        setStringProperty("volume", String(format: "%.1f", clamped))
+    }
+
+    func setVideoDisplayMode(_ mode: String) {
+        let selected = ["fit", "fill", "stretch"].contains(mode) ? mode : "fit"
+        videoDisplayMode = selected
+        UserDefaults.standard.set(selected, forKey: "com.elixor.player.videoDisplayMode")
+        switch selected {
+        case "fill":
+            setStringProperty("keepaspect", "yes")
+            setStringProperty("panscan", "1")
+        case "stretch":
+            setStringProperty("panscan", "0")
+            setStringProperty("keepaspect", "no")
+        default:
+            setStringProperty("panscan", "0")
+            setStringProperty("keepaspect", "yes")
+        }
+        let aspectSetting = selected == "stretch" ? "no" : "yes"
+        let panSetting = selected == "fill" ? "1" : "0"
+        log("VIDEO DISPLAY MODE: " + selected.uppercased() + "; keepaspect=" + aspectSetting + "; panscan=" + panSetting)
+    }
 
     func start(url: URL, layer: CAMetalLayer) {
-        guard mpv == nil else { return }
+        guard mpv == nil, !isDestroying else { return }
         isStopping = false
         didReachEnd = false
         activeStreamURL = url
@@ -230,6 +259,7 @@ final class MPVVideoController: ObservableObject {
             return
         }
 
+        setVideoDisplayMode(videoDisplayMode)
         logLinkedFFmpegCapabilities()
         logBuildCapabilities(context)
         observe(context)
@@ -517,6 +547,7 @@ final class MPVVideoController: ObservableObject {
                     language: getString(context, "\(prefix)/lang") ?? "",
                     codec: getString(context, "\(prefix)/codec") ?? "",
                     channels: getString(context, "\(prefix)/demux-channels") ?? "",
+                    forced: getFlag(context, "\(prefix)/forced"),
                     selected: trackSelected
                 ))
             }
@@ -551,7 +582,7 @@ final class MPVVideoController: ObservableObject {
         let subtitleCandidates = found.filter { $0.type == "sub" }
         let subtitlePrefs = SubtitlePreferences.shared.preferences
         let subtitleTrackSignature = subtitleCandidates
-            .map { String($0.id) + ":" + $0.language + ":" + $0.title }
+            .map { String($0.id) + ":" + $0.language + ":" + $0.title + ":forced=" + String($0.forced) }
             .joined(separator: ";")
         let subtitleSignature = [
             String(subtitlePrefs.enabled),
@@ -566,7 +597,7 @@ final class MPVVideoController: ObservableObject {
             if manualSubtitleOverrideForCurrentFile {
                 log("AUTO SUBTITLE SELECTION SKIPPED: manual track choice is locked for this file.")
             } else {
-                log("AUTO SUBTITLE EVALUATION: enabled=\(subtitlePrefs.enabled), primary=\(subtitlePrefs.primaryLanguage), secondary=\(subtitlePrefs.secondaryLanguage), preferFull=\(subtitlePrefs.preferFull), forcedFallback=\(subtitlePrefs.allowForcedFallback), current=\(subtitle.map(String.init) ?? "none"), candidates=\(subtitleCandidates.map { "\($0.id):\($0.language):\($0.title)" }.joined(separator: ","))")
+                log("AUTO SUBTITLE EVALUATION: enabled=\(subtitlePrefs.enabled), primary=\(subtitlePrefs.primaryLanguage), secondary=\(subtitlePrefs.secondaryLanguage), preferFull=\(subtitlePrefs.preferFull), forcedFallback=\(subtitlePrefs.allowForcedFallback), current=\(subtitle.map(String.init) ?? "none"), candidates=\(subtitleCandidates.map { "\($0.id):\($0.language):\($0.title):forced=\($0.forced)" }.joined(separator: ","))")
                 selectPreferredSubtitleTrack(subtitleCandidates, preferences: subtitlePrefs, currentID: subtitle)
             }
         } else if !subtitlePrefs.enabled && subtitle != nil && !manualSubtitleOverrideForCurrentFile {
@@ -721,9 +752,9 @@ final class MPVVideoController: ObservableObject {
     }
 
     func cycleVideoFitMode() {
-        videoFitMode.toggle()
-        setStringProperty("panscan", videoFitMode ? "1" : "0")
-        log("VIDEO FIT MODE: " + (videoFitMode ? "Fill" : "Fit"))
+        let modes = ["fit", "fill", "stretch"]
+        let nextIndex = ((modes.firstIndex(of: videoDisplayMode) ?? 0) + 1) % modes.count
+        setVideoDisplayMode(modes[nextIndex])
     }
 
     func seek(to seconds: Double) {
@@ -888,7 +919,9 @@ final class MPVVideoController: ObservableObject {
 
         func rank(_ track: MPVVideoTrack) -> Int {
             let label = (track.title + " " + track.language).lowercased()
-            let forced = label.contains("forced") || label.contains("signs") || label.contains("songs")
+            // Prefer MPV's structured track-list forced flag. Keep descriptive
+            // labels as a fallback for providers that omit the flag.
+            let forced = track.forced || label.contains("forced") || label.contains("signs") || label.contains("songs")
             let full = label.contains("full") || label.contains("complete")
             var score = 0
             if preferences.preferFull && full { score += 100 }
@@ -899,9 +932,9 @@ final class MPVVideoController: ObservableObject {
 
         let eligible = preferences.allowForcedFallback
             ? languageTracks
-            : languageTracks.filter {
-                let label = ($0.title + " " + $0.language).lowercased()
-                return !(label.contains("forced") || label.contains("signs") || label.contains("songs"))
+            : languageTracks.filter { track in
+                let label = (track.title + " " + track.language).lowercased()
+                return !(track.forced || label.contains("forced") || label.contains("signs") || label.contains("songs"))
             }
         guard !eligible.isEmpty else {
             if currentID != nil { selectSubtitle(nil, source: "automatic-preferences") }
@@ -910,7 +943,7 @@ final class MPVVideoController: ObservableObject {
         let chosen = eligible.max { rank($0) < rank($1) } ?? eligible[0]
         if chosen.id != currentID {
             selectSubtitle(chosen.id, source: "automatic-preferences")
-            log("AUTO SUBTITLE SELECTION: track=\(chosen.id), language=\(chosen.language), title=\(chosen.title)")
+            log("AUTO SUBTITLE SELECTION: track=\(chosen.id), language=\(chosen.language), title=\(chosen.title), forced=\(chosen.forced), allowForcedFallback=\(preferences.allowForcedFallback)")
         }
     }
 
@@ -1060,7 +1093,14 @@ final class MPVVideoController: ObservableObject {
                 let interval = (now - self.subtitleFrameProbeLastAt) * 1000
                 self.subtitleFrameProbeLastAt = now
                 self.subtitleFrameProbeLastPosition = position
-                self.log("SUBTITLE FRAME TIMELINE: elapsed_ms=\(String(format: "%.0f", elapsed * 1000)), sample_interval_ms=\(String(format: "%.0f", interval)), time_pos=\(String(format: "%.3f", position)), position_delta_ms=\(String(format: "%.1f", delta)), pause=\(self.getFlag(context, "pause")), paused_for_cache=\(self.getFlag(context, "paused-for-cache")), seeking=\(self.getFlag(context, "seeking")), core_idle=\(self.getFlag(context, "core-idle")), sid=\(self.getString(context, "sid") ?? "none"), secondary_sid=\(self.getString(context, "secondary-sid") ?? "none"), sub_visible=\(self.getFlag(context, "sub-visibility")), secondary_visible=\(self.getFlag(context, "secondary-sub-visibility")), decoder_drops=\(self.getInt(context, "decoder-frame-drop-count")), vo_drops=\(self.getInt(context, "frame-drop-count")), vo_delayed=\(self.getInt(context, "vo-delayed-frame-count")), current_vo=\(self.getString(context, "current-vo") ?? "unknown"))")
+
+                // Distinguish a selected/visible text track from an actual cue
+                // reaching MPV's subtitle output. Do not log subtitle contents.
+                let subtitleText = self.getString(context, "sub-text") ?? ""
+                let subtitleStart = self.getDouble(context, "sub-start")
+                let subtitleEnd = self.getDouble(context, "sub-end")
+                let subtitleTextBytes = subtitleText.utf8.count
+                self.log("SUBTITLE FRAME TIMELINE: elapsed_ms=\(String(format: "%.0f", elapsed * 1000)), sample_interval_ms=\(String(format: "%.0f", interval)), time_pos=\(String(format: "%.3f", position)), position_delta_ms=\(String(format: "%.1f", delta)), pause=\(self.getFlag(context, "pause")), paused_for_cache=\(self.getFlag(context, "paused-for-cache")), seeking=\(self.getFlag(context, "seeking")), core_idle=\(self.getFlag(context, "core-idle")), sid=\(self.getString(context, "sid") ?? "none"), secondary_sid=\(self.getString(context, "secondary-sid") ?? "none"), sub_visible=\(self.getFlag(context, "sub-visibility")), secondary_visible=\(self.getFlag(context, "secondary-sub-visibility")), sub_text_bytes=\(subtitleTextBytes), sub_text_present=\(subtitleTextBytes > 0), sub_start=\(String(format: "%.3f", subtitleStart)), sub_end=\(String(format: "%.3f", subtitleEnd)), decoder_drops=\(self.getInt(context, "decoder-frame-drop-count")), vo_drops=\(self.getInt(context, "frame-drop-count")), vo_delayed=\(self.getInt(context, "vo-delayed-frame-count")), current_vo=\(self.getString(context, "current-vo") ?? "unknown"))")
             }
             timer.resume()
             self.log("SUBTITLE FRAME TIMELINE BEGIN: independent 100ms sampler started on MPV event queue.")
@@ -1139,26 +1179,61 @@ final class MPVVideoController: ObservableObject {
     }
 
     func stop() {
-        guard mpv != nil else { return }
+        guard let context = mpv, !isStopping, !isDestroying else { return }
+        let stopStartedAt = ProcessInfo.processInfo.systemUptime
+        let stopThread = Thread.isMainThread ? "main" : "background"
+        func elapsedMS() -> Double {
+            (ProcessInfo.processInfo.systemUptime - stopStartedAt) * 1_000
+        }
+        func recordStopStage(_ stage: String) {
+            log(String(format: "MPV TEARDOWN: %@; elapsed=%.1fms; caller=%@",
+                       stage, elapsedMS(), stopThread))
+        }
+
+        // Mark the controller unavailable immediately. The event queue will
+        // finish any already-running drain before destroying the MPV context.
+        isStopping = true
+        isDestroying = true
+        mpv = nil
+        recordStopStage("begin")
+
         subtitleRangeProbe?.cancel()
         subtitleRangeProbe = nil
         audioSwitchProbeTimer?.cancel()
         audioSwitchProbeTimer = nil
         subtitleFrameProbeTimer?.cancel()
         subtitleFrameProbeTimer = nil
-        for (_, sidecar) in externalPGSByTrackID {
-            try? FileManager.default.removeItem(at: sidecar)
-        }
+        recordStopStage("probe timers cancelled")
+
+        let sidecars = Array(externalPGSByTrackID.values)
         externalPGSByTrackID.removeAll()
-        isStopping = true
-        if let context = mpv {
-            mpv_set_wakeup_callback(context, nil, nil)
-            eventQueue.sync {}
-            mpv = nil
-            mpv_terminate_destroy(context)
+        DispatchQueue.global(qos: .utility).async {
+            for sidecar in sidecars {
+                try? FileManager.default.removeItem(at: sidecar)
+            }
         }
-        DispatchQueue.main.async { self.status = "MPV stopped." }
-        log("MPV engine stopped.")
+        recordStopStage("sidecar cleanup scheduled")
+
+        // Do not synchronously wait for the MPV event queue or destroy MPV
+        // on the UI thread. Disabling the callback prevents new drains; the
+        // queued shutdown runs after any drain already in progress has exited.
+        mpv_set_wakeup_callback(context, nil, nil)
+        recordStopStage("wakeup callback disabled")
+
+        eventQueue.async { [self] in
+            let destroyStartedAt = ProcessInfo.processInfo.systemUptime
+            mpv_terminate_destroy(context)
+            let destroyMS = (ProcessInfo.processInfo.systemUptime - destroyStartedAt) * 1_000
+            let totalMS = elapsedMS()
+            log(String(format: "MPV TEARDOWN: destroy complete; destroy=%.1fms; total=%.1fms; caller=%@",
+                       destroyMS, totalMS, stopThread))
+            DispatchQueue.main.async {
+                self.isDestroying = false
+                self.status = "MPV stopped."
+            }
+            log("MPV engine stopped.")
+        }
+        recordStopStage("asynchronous destroy queued")
     }
 
     private func getOSDString(_ context: OpaquePointer, _ name: String) -> String? {
