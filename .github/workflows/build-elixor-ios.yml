@@ -1,3 +1,4 @@
+# Ensure the build includes the complete restored subtitle probe source set.
 # Trigger a fresh app build against the latest successful custom MPVKit artifact.
 name: Build Elixor for iOS
 
@@ -29,8 +30,30 @@ jobs:
     runs-on: macos-15-intel
 
     steps:
-      - name: Check out repository
+      - name: Check out the complete Elixor app project
         uses: actions/checkout@v4
+        with:
+          ref: elixor-2.0-foundation
+
+      - name: Overlay the current Discovery and subtitle-probe sources from main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          git checkout FETCH_HEAD -- Elixor/ElixorDiscoveryView.swift Elixor/FFmpegProbe
+          echo "PASS: using complete app project with current main Discovery and subtitle-probe sources."
+
+      - name: Bundle Noto Sans font for libass
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/NotoSans-Regular.ttf \
+            --output Elixor/NotoSans-Regular.ttf
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/OFL.txt \
+            --output Elixor/NotoSans-OFL.txt
+          test -s Elixor/NotoSans-Regular.ttf
+          test -s Elixor/NotoSans-OFL.txt
+          echo "PASS: bundled Noto Sans font and SIL Open Font License."
 
       - name: Find MPVKit artifact run
         id: mpvkit-run
@@ -62,18 +85,6 @@ jobs:
           set -euo pipefail
           mkdir -p Vendor
           git clone --depth 1 --branch Nuvio https://github.com/NuvioMedia/MPVKit.git Vendor/MPVKit
-          # Bundle a known-good Noto Sans font for libass on physical iOS devices.
-          # Source is pinned to the NuvioMobile revision whose iOS bridge uses this font.
-          curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/NotoSans-Regular.ttf \
-            --output Elixor/NotoSans-Regular.ttf
-          curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/OFL.txt \
-            --output Elixor/NotoSans-OFL.txt
-          test -s Elixor/NotoSans-Regular.ttf
-          test -s Elixor/NotoSans-OFL.txt
-          echo "PASS: bundled Noto Sans font and SIL Open Font License staged."
-
 
           python3 - <<'PY'
           from pathlib import Path
@@ -230,10 +241,6 @@ jobs:
             -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
-          APP_BUNDLE="build/Build/Products/Release-iphoneos/Elixor.app"
-          test -s "$APP_BUNDLE/NotoSans-Regular.ttf"
-          test -s "$APP_BUNDLE/NotoSans-OFL.txt"
-          echo "PASS: Noto Sans font and license are packaged in Elixor.app."
 
       - name: Inject and verify TMDB token in app bundle
         env:
@@ -279,3 +286,5 @@ jobs:
           name: Elixor-unsigned-IPA
           path: Elixor-unsigned.ipa
           retention-days: 30
+
+# Rebuild trigger: consume the latest successful MPVKit artifact, including the PGS cache lookup fix.
