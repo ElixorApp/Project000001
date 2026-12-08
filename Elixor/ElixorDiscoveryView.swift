@@ -2150,7 +2150,7 @@ struct ElixorTitleDetailView: View {
                     ],
                     spacing: 16
                 ) {
-                    ForEach(recommendations) { item in
+                    ForEach(recommendations, id: \\.id) { (item: TMDBTitle) in
                         Button {
                             currentTitle = item
                             details = nil
