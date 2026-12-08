@@ -1404,23 +1404,14 @@ struct ElixorTitleDetailView: View {
 
     private var ratingsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("AUDIENCE & CRITIC SCORES")
-            HStack(spacing: 12) {
-                ratingCard(
-                    title: "TMDB",
-                    score: currentTitle.rating,
-                    subtitle: "Community",
-                    symbol: "star.fill",
-                    color: accent
-                )
-                ratingCard(
-                    title: "ROTTEN TOMATOES",
-                    score: "—",
-                    subtitle: "Not connected",
-                    symbol: "popcorn.fill",
-                    color: Color(red: 0.35, green: 0.78, blue: 0.43)
-                )
-            }
+            sectionHeading("TMDB COMMUNITY RATING")
+            ratingCard(
+                title: "TMDB",
+                score: currentTitle.rating,
+                subtitle: "Community",
+                symbol: "star.fill",
+                color: accent
+            )
             .padding(.horizontal, 22)
         }
     }
