@@ -193,6 +193,38 @@ struct TMDBCastMember: Decodable, Identifiable {
     }
 }
 
+
+
+// MARK: - TMDB Video Extras
+
+struct TMDBVideosResponse: Decodable {
+    let results: [TMDBVideo]
+}
+
+struct TMDBVideo: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let key: String
+    let site: String
+    let type: String
+    let official: Bool?
+    let published_at: String?
+
+    var youtubeURL: URL? {
+        guard site.caseInsensitiveCompare("YouTube") == .orderedSame,
+              !key.isEmpty else { return nil }
+        var components = URLComponents(string: "https://www.youtube.com/watch")
+        components?.queryItems = [URLQueryItem(name: "v", value: key)]
+        return components?.url
+    }
+
+    var thumbnailURL: URL? {
+        guard site.caseInsensitiveCompare("YouTube") == .orderedSame,
+              !key.isEmpty else { return nil }
+        return URL(string: "https://img.youtube.com/vi/\\(key)/hqdefault.jpg")
+    }
+}
+
 // MARK: - TMDB Service
 
 final class TMDBService {
@@ -457,6 +489,20 @@ final class TMDBService {
 
     func fetchTVSeason(showID: Int, seasonNumber: Int) async throws -> TMDBSeasonDetails {
         try await request(path: "/tv/\(showID)/season/\(seasonNumber)")
+    }
+
+    func fetchVideos(for title: TMDBTitle) async throws -> [TMDBVideo] {
+        let response: TMDBVideosResponse = try await request(
+            path: "/\\(title.mediaType)/\\(title.id)/videos"
+        )
+        return response.results
+            .filter { $0.site.caseInsensitiveCompare("YouTube") == .orderedSame }
+            .sorted {
+                let lhsOfficial = $0.official ?? false
+                let rhsOfficial = $1.official ?? false
+                if lhsOfficial != rhsOfficial { return lhsOfficial && !rhsOfficial }
+                return ($0.published_at ?? "") > ($1.published_at ?? "")
+            }
     }
 
     // MARK: IMDb ID Lookup
