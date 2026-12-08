@@ -30,17 +30,17 @@ jobs:
     runs-on: macos-15-intel
 
     steps:
-      - name: Check out the complete Elixor app project
+      - name: Check out the complete cinematic Elixor app project
         uses: actions/checkout@v4
         with:
-          ref: elixor-2.0-foundation
+          ref: feature/cinematic-title-details
 
-      - name: Overlay the current Discovery and subtitle-probe sources from main
+      - name: Overlay the latest Worlds and editorial Discovery plus subtitle-probe sources
         run: |
           set -euo pipefail
           git fetch --no-tags --depth=1 origin main
           git checkout FETCH_HEAD -- Elixor/ElixorDiscoveryView.swift Elixor/FFmpegProbe
-          echo "PASS: using complete app project with current main Discovery and subtitle-probe sources."
+          echo "PASS: using the complete cinematic app project with the latest Worlds, editorial collections, and subtitle-probe sources."
 
       - name: Bundle Noto Sans font for libass
         run: |
