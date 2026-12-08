@@ -55,6 +55,35 @@ jobs:
           test -s Elixor/NotoSans-OFL.txt
           echo "PASS: bundled Noto Sans font and SIL Open Font License."
 
+      - name: Assemble official Elixor brand asset catalog
+        run: |
+          set -euo pipefail
+          mkdir -p Elixor/Assets.xcassets/ElixorWordmark.imageset
+          mkdir -p Elixor/Assets.xcassets/ElixorAppIcon.imageset
+          mkdir -p Elixor/Assets.xcassets/AppIcon.appiconset
+          cp Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png Elixor/Assets.xcassets/ElixorWordmark.imageset/ElixorWordmark.png
+          cp Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png Elixor/Assets.xcassets/ElixorAppIcon.imageset/ElixorAppIcon.png
+          cp Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png
+          cat > Elixor/Assets.xcassets/ElixorWordmark.imageset/Contents.json <<'JSON'
+          {
+            "images": [{"filename":"ElixorWordmark.png","idiom":"universal"}],
+            "info": {"author":"xcode","version":1}
+          }
+          JSON
+          cat > Elixor/Assets.xcassets/ElixorAppIcon.imageset/Contents.json <<'JSON'
+          {
+            "images": [{"filename":"ElixorAppIcon.png","idiom":"universal"}],
+            "info": {"author":"xcode","version":1}
+          }
+          JSON
+          cat > Elixor/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
+          {
+            "images": [{"filename":"ElixorAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],
+            "info": {"author":"xcode","version":1}
+          }
+          JSON
+          echo "PASS: assembled official Elixor wordmark and iOS app icon from uploaded original PNGs."
+
       - name: Find MPVKit artifact run
         id: mpvkit-run
         env:
