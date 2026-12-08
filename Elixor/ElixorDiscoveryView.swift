@@ -724,6 +724,9 @@ struct ElixorDiscoveryView: View {
             for (world, page) in pages {
                 if let title = page.results.first(where: { item in
                     guard let url = item.backdropURL else { return false }
+                    if world == "Other Worlds" && item.displayTitle.localizedCaseInsensitiveContains("doomsday") {
+                        return false
+                    }
                     return !usedArtwork.contains(url.absoluteString)
                 }), let url = title.backdropURL {
                     usedArtwork.insert(url.absoluteString)
