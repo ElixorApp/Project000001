@@ -33,6 +33,7 @@ struct MPVVideoTrack: Identifiable, Equatable {
     let language: String
     let codec: String
     let channels: String
+    let forced: Bool
     let selected: Bool
 
     var name: String {
@@ -535,6 +536,7 @@ final class MPVVideoController: ObservableObject {
                     language: getString(context, "\(prefix)/lang") ?? "",
                     codec: getString(context, "\(prefix)/codec") ?? "",
                     channels: getString(context, "\(prefix)/demux-channels") ?? "",
+                    forced: getFlag(context, "\(prefix)/forced"),
                     selected: trackSelected
                 ))
             }
@@ -569,7 +571,7 @@ final class MPVVideoController: ObservableObject {
         let subtitleCandidates = found.filter { $0.type == "sub" }
         let subtitlePrefs = SubtitlePreferences.shared.preferences
         let subtitleTrackSignature = subtitleCandidates
-            .map { String($0.id) + ":" + $0.language + ":" + $0.title }
+            .map { String($0.id) + ":" + $0.language + ":" + $0.title + ":forced=" + String($0.forced) }
             .joined(separator: ";")
         let subtitleSignature = [
             String(subtitlePrefs.enabled),
@@ -584,7 +586,7 @@ final class MPVVideoController: ObservableObject {
             if manualSubtitleOverrideForCurrentFile {
                 log("AUTO SUBTITLE SELECTION SKIPPED: manual track choice is locked for this file.")
             } else {
-                log("AUTO SUBTITLE EVALUATION: enabled=\(subtitlePrefs.enabled), primary=\(subtitlePrefs.primaryLanguage), secondary=\(subtitlePrefs.secondaryLanguage), preferFull=\(subtitlePrefs.preferFull), forcedFallback=\(subtitlePrefs.allowForcedFallback), current=\(subtitle.map(String.init) ?? "none"), candidates=\(subtitleCandidates.map { "\($0.id):\($0.language):\($0.title)" }.joined(separator: ","))")
+                log("AUTO SUBTITLE EVALUATION: enabled=\(subtitlePrefs.enabled), primary=\(subtitlePrefs.primaryLanguage), secondary=\(subtitlePrefs.secondaryLanguage), preferFull=\(subtitlePrefs.preferFull), forcedFallback=\(subtitlePrefs.allowForcedFallback), current=\(subtitle.map(String.init) ?? "none"), candidates=\(subtitleCandidates.map { "\($0.id):\($0.language):\($0.title):forced=\($0.forced)" }.joined(separator: ","))")
                 selectPreferredSubtitleTrack(subtitleCandidates, preferences: subtitlePrefs, currentID: subtitle)
             }
         } else if !subtitlePrefs.enabled && subtitle != nil && !manualSubtitleOverrideForCurrentFile {
@@ -906,7 +908,9 @@ final class MPVVideoController: ObservableObject {
 
         func rank(_ track: MPVVideoTrack) -> Int {
             let label = (track.title + " " + track.language).lowercased()
-            let forced = label.contains("forced") || label.contains("signs") || label.contains("songs")
+            // Prefer MPV's structured track-list forced flag. Keep descriptive
+            // labels as a fallback for providers that omit the flag.
+            let forced = track.forced || label.contains("forced") || label.contains("signs") || label.contains("songs")
             let full = label.contains("full") || label.contains("complete")
             var score = 0
             if preferences.preferFull && full { score += 100 }
@@ -917,9 +921,9 @@ final class MPVVideoController: ObservableObject {
 
         let eligible = preferences.allowForcedFallback
             ? languageTracks
-            : languageTracks.filter {
-                let label = ($0.title + " " + $0.language).lowercased()
-                return !(label.contains("forced") || label.contains("signs") || label.contains("songs"))
+            : languageTracks.filter { track in
+                let label = (track.title + " " + track.language).lowercased()
+                return !(track.forced || label.contains("forced") || label.contains("signs") || label.contains("songs"))
             }
         guard !eligible.isEmpty else {
             if currentID != nil { selectSubtitle(nil, source: "automatic-preferences") }
@@ -928,7 +932,7 @@ final class MPVVideoController: ObservableObject {
         let chosen = eligible.max { rank($0) < rank($1) } ?? eligible[0]
         if chosen.id != currentID {
             selectSubtitle(chosen.id, source: "automatic-preferences")
-            log("AUTO SUBTITLE SELECTION: track=\(chosen.id), language=\(chosen.language), title=\(chosen.title)")
+            log("AUTO SUBTITLE SELECTION: track=\(chosen.id), language=\(chosen.language), title=\(chosen.title), forced=\(chosen.forced), allowForcedFallback=\(preferences.allowForcedFallback)")
         }
     }
 
