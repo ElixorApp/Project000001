@@ -722,10 +722,20 @@ struct ElixorDiscoveryView: View {
                 ZStack {
                     LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
                     if let artwork {
-                        AsyncImage(url: artwork) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFill()
+                        GeometryReader { geometry in
+                            AsyncImage(url: artwork) { phase in
+                                if let image = phase.image {
+                                    image
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fill)
+                                        .frame(width: geometry.size.width, height: geometry.size.height)
+                                        .clipped()
+                                } else {
+                                    Color.clear
+                                }
                             }
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
                         }
                     }
                     LinearGradient(
