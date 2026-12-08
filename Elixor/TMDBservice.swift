@@ -531,14 +531,15 @@ final class TMDBService {
         let response: TMDBVideosResponse = try await request(
             path: "/\(title.mediaType)/\(title.id)/videos"
         )
-        let preferredTypes = ["Trailer", "Teaser", "Behind the Scenes", "Featurette", "Clip"]
+        // Keep Extras focused: only verified official YouTube trailers belong here.
         return response.results
-            .filter { $0.youtubeURL != nil && preferredTypes.contains($0.type) }
+            .filter {
+                $0.youtubeURL != nil &&
+                $0.type.caseInsensitiveCompare("Trailer") == .orderedSame &&
+                $0.official == true
+            }
             .sorted {
-                let left = preferredTypes.firstIndex(of: $0.type) ?? preferredTypes.count
-                let right = preferredTypes.firstIndex(of: $1.type) ?? preferredTypes.count
-                if left != right { return left < right }
-                return ($0.official ?? false) && !($1.official ?? false)
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }
     }
 
