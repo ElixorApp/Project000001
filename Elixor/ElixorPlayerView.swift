@@ -107,8 +107,15 @@ struct ElixorPlayerView: View {
         controller.tracks.filter { $0.type == "audio" }
     }
 
+    /// Tracks exposed to the viewer for manual selection. Forced tracks remain
+    /// available to MPV internally, but are hidden from both subtitle pickers
+    /// while forced-track playback is under investigation.
     private var subtitleTracks: [MPVVideoTrack] {
-        controller.tracks.filter { $0.type == "sub" }
+        controller.tracks.filter { track in
+            guard track.type == "sub" else { return false }
+            let title = track.title.lowercased()
+            return !track.forced && !title.contains("forced")
+        }
     }
 
     var body: some View {
