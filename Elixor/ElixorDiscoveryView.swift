@@ -31,6 +31,7 @@ struct ElixorDiscoveryView: View {
     @State private var isLoadingGenreMore = false
     @State private var genreMediaType = "movie"
     @State private var spotlightIndex = 0
+    @State private var worldArtwork: [String: URL] = [:]
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var myListStore = MyListStore.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
@@ -98,6 +99,7 @@ struct ElixorDiscoveryView: View {
                                     continueWatchingRow
                                 }
                                 worldsSection
+                                featuredCollectionsSection
                                 if !recommendationSeeds.isEmpty && !personalizedRecommendations.isEmpty {
                                     posterRow(title: "Picked For You", items: personalizedRecommendations)
                                 } else {
@@ -149,6 +151,7 @@ struct ElixorDiscoveryView: View {
         .task {
             watchHistory.syncProfile()
             await loadDiscovery()
+            await loadWorldArtwork()
         }
         .task(id: recommendationSeedKey) {
             await loadPersonalizedRecommendations()
@@ -637,29 +640,182 @@ struct ElixorDiscoveryView: View {
 
     private var worldsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            editorialHeading(eyebrow: "FOLLOW A FEELING", title: "Enter a world", detail: "Collections for whatever you're in the mood for")
+            editorialHeading(eyebrow: "THE ELIXOR COLLECTION", title: "Enter a world", detail: "Four signature worlds, always here")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 11) {
-                    worldTile("After Dark", detail: "Mystery · Thriller", symbol: "moon.stars.fill", colors: [Color(red: 0.20, green: 0.17, blue: 0.34), Color(red: 0.06, green: 0.08, blue: 0.15)]) { chooseWorld("Mystery") }
-                    worldTile("Other Worlds", detail: "Sci-fi · Fantasy", symbol: "sparkles", colors: [Color(red: 0.12, green: 0.27, blue: 0.39), Color(red: 0.08, green: 0.10, blue: 0.20)]) { chooseWorld("Science Fiction") }
-                    worldTile("The Human Story", detail: "Drama · Biography", symbol: "heart.text.square.fill", colors: [Color(red: 0.36, green: 0.22, blue: 0.25), Color(red: 0.12, green: 0.09, blue: 0.14)]) { chooseWorld("Drama") }
-                    worldTile("Weekend Cinema", detail: "Adventure · Comedy", symbol: "sun.max.fill", colors: [Color(red: 0.36, green: 0.29, blue: 0.17), Color(red: 0.13, green: 0.12, blue: 0.12)]) { chooseWorld("Adventure") }
+                    worldTile("After Dark", detail: "Mystery · Thriller", symbol: "moon.stars.fill", artwork: worldArtwork["After Dark"], colors: [Color(red: 0.20, green: 0.17, blue: 0.34), Color(red: 0.06, green: 0.08, blue: 0.15)]) { chooseWorld("Mystery") }
+                    worldTile("Other Worlds", detail: "Sci-fi · Fantasy", symbol: "sparkles", artwork: worldArtwork["Other Worlds"], colors: [Color(red: 0.12, green: 0.27, blue: 0.39), Color(red: 0.08, green: 0.10, blue: 0.20)]) { chooseWorld("Science Fiction") }
+                    worldTile("The Human Story", detail: "Drama · Biography", symbol: "heart.text.square.fill", artwork: worldArtwork["The Human Story"], colors: [Color(red: 0.36, green: 0.22, blue: 0.25), Color(red: 0.12, green: 0.09, blue: 0.14)]) { chooseWorld("Drama") }
+                    worldTile("Weekend Cinema", detail: "Adventure · Comedy", symbol: "sun.max.fill", artwork: worldArtwork["Weekend Cinema"], colors: [Color(red: 0.36, green: 0.29, blue: 0.17), Color(red: 0.13, green: 0.12, blue: 0.12)]) { chooseWorld("Adventure") }
                 }.padding(.horizontal, 20)
             }
         }
     }
 
-    private func worldTile(_ title: String, detail: String, symbol: String, colors: [Color], action: @escaping () -> Void) -> some View {
+    private func worldTile(_ title: String, detail: String, symbol: String, artwork: URL?, colors: [Color], action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 7) {
-                Image(systemName: symbol).font(.system(size: 23, weight: .light)).foregroundStyle(.white.opacity(0.88))
-                Spacer(minLength: 10)
-                Text(title).font(.system(size: 16, weight: .medium, design: .serif)).foregroundStyle(.white)
-                Text(detail.uppercased()).font(.system(size: 8, weight: .bold)).tracking(1.1).foregroundStyle(.white.opacity(0.56))
-            }.padding(15).frame(width: 168, height: 128, alignment: .leading)
-            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.10), lineWidth: 1))
-        }.buttonStyle(.plain)
+            ZStack(alignment: .bottomLeading) {
+                GeometryReader { geometry in
+                    Group {
+                        if let artwork {
+                            AsyncImage(url: artwork) { phase in
+                                if let image = phase.image {
+                                    image.resizable().scaledToFill()
+                                } else {
+                                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                                }
+                            }
+                        } else {
+                            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                        }
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                }
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.02), location: 0),
+                        .init(color: .black.opacity(0.16), location: 0.38),
+                        .init(color: .black.opacity(0.88), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                VStack(alignment: .leading, spacing: 6) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 21, weight: .light))
+                        .foregroundStyle(.white.opacity(0.94))
+                    Spacer(minLength: 8)
+                    Text(title)
+                        .font(.system(size: 16, weight: .medium, design: .serif))
+                        .foregroundStyle(.white)
+                    Text(detail.uppercased())
+                        .font(.system(size: 8, weight: .bold))
+                        .tracking(1.1)
+                        .foregroundStyle(.white.opacity(0.72))
+                }
+                .padding(14)
+            }
+            .frame(width: 168, height: 128)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.16), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @MainActor
+    private func loadWorldArtwork() async {
+        // Each permanent world requests its own genre feed. Select a different
+        // title/backdrop for every card so one title can never skin two worlds.
+        async let mysteryPage = TMDBService.shared.fetchByGenrePage(9648, mediaType: "movie", page: 1)
+        async let scienceFictionPage = TMDBService.shared.fetchByGenrePage(878, mediaType: "movie", page: 1)
+        async let dramaPage = TMDBService.shared.fetchByGenrePage(18, mediaType: "movie", page: 1)
+        async let adventurePage = TMDBService.shared.fetchByGenrePage(12, mediaType: "movie", page: 1)
+
+        do {
+            let pages = [
+                ("After Dark", try await mysteryPage),
+                ("Other Worlds", try await scienceFictionPage),
+                ("The Human Story", try await dramaPage),
+                ("Weekend Cinema", try await adventurePage)
+            ]
+            var usedArtwork = Set<String>()
+            var assignments: [String: URL] = [:]
+            for (world, page) in pages {
+                if let title = page.results.first(where: { item in
+                    guard let url = item.backdropURL else { return false }
+                    return !usedArtwork.contains(url.absoluteString)
+                }), let url = title.backdropURL {
+                    usedArtwork.insert(url.absoluteString)
+                    assignments[world] = url
+                }
+            }
+            worldArtwork = assignments
+        } catch {
+            // Keep the individual gradient fallbacks if artwork cannot load.
+            print("Elixor world artwork error: \(error.localizedDescription)")
+        }
+    }
+
+    private var featuredEditorialCollections: [(title: String, detail: String, items: [TMDBTitle])] {
+        var usedArtwork = Set(worldArtwork.values.map(\.absoluteString))
+        let candidates: [(String, String, [TMDBTitle])] = [
+            ("Trending This Week", "What's finding an audience", trending),
+            ("Critics' Favorites", "The highest-rated stories", topRatedMovies),
+            ("Popular Right Now", "The movies everyone is watching", topMovies)
+        ]
+        var collections: [(title: String, detail: String, items: [TMDBTitle])] = []
+        for (title, detail, items) in candidates {
+            guard items.contains(where: { item in
+                guard let url = item.backdropURL else { return false }
+                return !usedArtwork.contains(url.absoluteString)
+            }) else { continue }
+            let uniqueItems = items.filter { item in
+                guard let url = item.backdropURL else { return false }
+                return usedArtwork.insert(url.absoluteString).inserted
+            }
+            if !uniqueItems.isEmpty {
+                collections.append((title, detail, uniqueItems))
+            }
+        }
+        guard collections.count > 1 else { return collections }
+        let week = Calendar.current.component(.weekOfYear, from: Date())
+        let offset = week % collections.count
+        return Array(collections[offset...]) + Array(collections[..<offset])
+    }
+
+    private var featuredCollectionsSection: some View {
+        let collections = featuredEditorialCollections
+        return Group {
+            if !collections.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    editorialHeading(eyebrow: "FRESHLY CURATED", title: "Featured collections", detail: "A rotating selection, refreshed with what's popular")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 11) {
+                            ForEach(Array(collections.enumerated()), id: \.offset) { _, collection in
+                                Button {
+                                    selectedCollection = DiscoveryCollection(title: collection.title, items: collection.items)
+                                } label: {
+                                    ZStack(alignment: .bottomLeading) {
+                                        GeometryReader { geometry in
+                                            if let url = collection.items.first?.backdropURL {
+                                                AsyncImage(url: url) { phase in
+                                                    if let image = phase.image {
+                                                        image.resizable().scaledToFill()
+                                                    } else {
+                                                        featuredPlaceholder
+                                                    }
+                                                }
+                                                .frame(width: geometry.size.width, height: geometry.size.height)
+                                                .clipped()
+                                            } else {
+                                                featuredPlaceholder
+                                            }
+                                        }
+                                        LinearGradient(colors: [.clear, .black.opacity(0.88)], startPoint: .center, endPoint: .bottom)
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(collection.title)
+                                                .font(.system(size: 16, weight: .medium, design: .serif))
+                                                .foregroundStyle(.white)
+                                            Text(collection.detail.uppercased())
+                                                .font(.system(size: 8, weight: .bold))
+                                                .tracking(1)
+                                                .foregroundStyle(.white.opacity(0.7))
+                                        }
+                                        .padding(14)
+                                    }
+                                    .frame(width: 205, height: 112)
+                                    .clipShape(RoundedRectangle(cornerRadius: 15))
+                                    .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.14), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                }
+            }
+        }
     }
 
     private func chooseWorld(_ name: String) {
