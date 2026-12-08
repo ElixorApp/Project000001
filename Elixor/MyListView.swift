@@ -13,12 +13,12 @@ struct MyListView: View {
     @State private var selectedResumePosition: Double = 0
     @State private var selectedResumeEpisode: ElixorWatchHistoryEntry?
 
-    private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
+    private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 25) {
+                VStack(alignment: .leading, spacing: 19) {
                     header
                     libraryPrelude
                     libraryOverview
@@ -142,11 +142,11 @@ struct MyListView: View {
         VStack(alignment: .leading, spacing: 9) {
             Text("YOUR PERSONAL COLLECTION")
                 .font(.system(size: 9, weight: .bold)).tracking(2.6).foregroundStyle(accent)
-            Text("A cinema of\nyour own.")
-                .font(.system(size: 34, weight: .medium, design: .serif))
+            Text("A place for every story.")
+                .font(.system(size: 27, weight: .medium, design: .serif))
                 .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Every story you save, gathered in one beautiful place.")
+            Text("Your saved titles, collections, and unfinished stories.")
                 .font(.system(size: 12)).foregroundStyle(.white.opacity(0.52))
         }.padding(.top, 5)
     }
@@ -327,7 +327,7 @@ private struct MyListCollectionView: View {
     let listID: UUID
     @State private var selectedFilter = "All"
 
-    private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
+    private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
     private let filters = ["All", "Movies", "Shows"]
 
     private var list: ElixorSavedList? { store.lists.first { $0.id == listID } }
