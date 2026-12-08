@@ -189,55 +189,106 @@ struct ElixorDiscoveryView: View {
             }
         }
         .padding(.top, 5)
+        .onAppear {
+            withAnimation(.linear(duration: 2.8).repeatForever(autoreverses: false)) {
+                shimmerOffset = 1.8
+            }
+        }
     }
 
     private var categoryFilterPills: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(["For You", "Movies", "Shows"], id: \.self) { category in
                 Button {
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                         selectedHomeFilter = category
                         selectedGenre = nil
                         isCategoryMenuPresented = false
                     }
                 } label: {
-                    VStack(spacing: 10) {
-                        Text(category)
-                            .font(.system(size: 14, weight: selectedHomeFilter == category ? .semibold : .medium))
-                            .foregroundStyle(selectedHomeFilter == category ? Color.white : Color.white.opacity(0.62))
-                        Capsule()
-                            .fill(selectedHomeFilter == category ? accent : .clear)
-                            .frame(height: 3)
-                    }
-                    .frame(minWidth: 76)
-                    .contentShape(Rectangle())
+                    categoryFilterLabel(category)
                 }
                 .buttonStyle(.plain)
             }
             Button {
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                     isCategoryMenuPresented.toggle()
                 }
             } label: {
-                VStack(spacing: 10) {
-                    HStack(spacing: 5) {
-                        Text("Categories").font(.system(size: 14, weight: .medium))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .rotationEffect(.degrees(isCategoryMenuPresented ? 180 : 0))
-                    }
-                    .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? Color.white : Color.white.opacity(0.62))
-                    Capsule()
-                        .fill(isCategoryMenuPresented || selectedGenre != nil ? accent : .clear)
-                        .frame(height: 3)
+                HStack(spacing: 5) {
+                    Text("Categories")
+                        .font(.system(size: 12, weight: .semibold))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .rotationEffect(.degrees(isCategoryMenuPresented ? 180 : 0))
                 }
-                .frame(minWidth: 100)
-                .contentShape(Rectangle())
+                .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? .white : .white.opacity(0.68))
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                .background(Capsule().fill(Color.white.opacity(isCategoryMenuPresented ? 0.10 : 0.045)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 17)
-        .padding(.top, 3)
+        .padding(4)
+        .background {
+            Capsule().fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(Color(red: 0.055, green: 0.065, blue: 0.095).opacity(0.88)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                .shadow(color: .black.opacity(0.28), radius: 15, x: 0, y: 7)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func categoryFilterLabel(_ category: String) -> some View {
+        let selected = selectedHomeFilter == category
+        ZStack {
+            if selected {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.91, blue: 0.70).opacity(0.38),
+                                Color(red: 0.82, green: 0.65, blue: 0.34).opacity(0.17),
+                                Color.white.opacity(0.035)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    ))
+                    .overlay(Capsule().strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.72), accent.opacity(0.62), Color.white.opacity(0.12)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    ))
+                    .shadow(color: accent.opacity(0.20), radius: 10, x: 0, y: 3)
+                    .matchedGeometryEffect(id: "discovery-active-pill", in: categoryNamespace)
+                    .overlay {
+                        GeometryReader { geometry in
+                            LinearGradient(
+                                colors: [.clear, Color.white.opacity(0.42), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: geometry.size.width * 0.48)
+                            .offset(x: shimmerOffset * geometry.size.width)
+                            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                            .mask(Capsule())
+                        }
+                    }
+            }
+            Text(category)
+                .font(.system(size: 12, weight: selected ? .bold : .semibold))
+                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.60))
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+        }
     }
 
     private var categoryPickerPanel: some View {
