@@ -83,31 +83,18 @@ struct ContentView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11)
-                        .fill(Color.white.opacity(0.045))
-                        .frame(width: 42, height: 42)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 11)
-                                .strokeBorder(accent.opacity(0.55), lineWidth: 1)
-                        }
-                    Text("e")
-                        .font(.system(size: 31, weight: .medium, design: .serif))
-                        .italic()
-                        .foregroundStyle(accent)
-                        .offset(y: -2)
-                }
+                Image("ElixorAppIcon")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("ELIXOR")
-                        .font(.system(size: 25, weight: .semibold, design: .default))
-                        .tracking(2.8)
-                        .foregroundStyle(Color(red: 0.96, green: 0.95, blue: 0.92))
-                    Text("YOUR PERSONAL CINEMA")
-                        .font(.system(size: 7, weight: .bold))
-                        .tracking(2.05)
-                        .foregroundStyle(accent.opacity(0.82))
-                }
+                Image("ElixorWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 205, maxHeight: 48, alignment: .leading)
+                    .accessibilityLabel("Elixor — Your Personal Cinema")
             }
 
             Spacer()
