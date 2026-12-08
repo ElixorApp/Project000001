@@ -74,6 +74,8 @@ struct ElixorDiscoveryView: View {
             // Keep primary discovery navigation outside the scrolling content so
             // vertical scroll gesture handling can never swallow its taps.
             if !searchMode {
+                discoveryMasthead
+                    .zIndex(11)
                 homeCategoryBar
                     .zIndex(10)
             }
@@ -180,6 +182,27 @@ struct ElixorDiscoveryView: View {
             ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition, resumeEpisode: selectedResumeEpisode)
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var discoveryMasthead: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("YOUR NEXT FAVORITE STARTS HERE")
+                .font(.system(size: 9, weight: .bold))
+                .tracking(2.5)
+                .foregroundStyle(accent.opacity(0.9))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+
+            Spacer(minLength: 8)
+
+            Text("DISCOVER")
+                .font(.system(size: 9, weight: .bold))
+                .tracking(2.8)
+                .foregroundStyle(Color.white.opacity(0.42))
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 2)
+        .padding(.bottom, 7)
     }
 
     private var homeCategoryBar: some View {
