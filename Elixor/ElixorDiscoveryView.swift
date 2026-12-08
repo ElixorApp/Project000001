@@ -1529,7 +1529,7 @@ struct ElixorTitleDetailView: View {
             ], startPoint: .top, endPoint: .bottom)
 
             VStack(alignment: .leading, spacing: 13) {
-                Text(currentTitle.isTV ? "ELIXOR ORIGINAL SERIES" : "ELIXOR CINEMA")
+                Text(currentTitle.isTV ? "ELIXOR SERIES" : "ELIXOR CINEMA")
                     .font(.system(size: 9, weight: .bold))
                     .tracking(3.4)
                     .foregroundStyle(accent)
