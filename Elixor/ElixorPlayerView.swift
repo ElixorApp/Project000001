@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import UIKit
+import MediaPlayer
 
 private struct ElixorLanguageOption: Identifiable {
     let name: String
@@ -19,8 +20,13 @@ struct ElixorPlayerView: View {
     @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
+    @AppStorage("com.elixor.player.cinemaOpening") private var cinemaOpening = "cinematic"
     @State private var didApplyResumePosition = false
+    @State private var isCinemaOpeningVisible = false
+    @State private var didPresentCinemaOpening = false
+    @State private var cinemaOpeningTask: Task<Void, Never>?
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -44,6 +50,8 @@ struct ElixorPlayerView: View {
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
     @State private var controlsVisible = true
+    @State private var systemVolume = AVAudioSession.sharedInstance().outputVolume
+    @AppStorage("com.elixor.player.videoDisplayMode") private var videoDisplayMode = "fit"
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var nextEpisodeCountdown = 60
     @State private var nextEpisodeTask: Task<Void, Never>?
@@ -115,6 +123,16 @@ struct ElixorPlayerView: View {
                 .onTapGesture { toggleControls() }
 
             overlay
+
+            if isCinemaOpeningVisible {
+                ElixorCinemaOpeningView(
+                    title: title,
+                    backdropURL: historyTitle?.backdropURL,
+                    onSkip: finishCinemaOpening
+                )
+                .transition(.opacity)
+                .zIndex(30)
+            }
 
             if isIntroSkipVisible || isCreditsSkipVisible {
                 Button {
@@ -214,7 +232,11 @@ struct ElixorPlayerView: View {
             }
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
+                beginCinemaOpeningIfNeeded()
             }
+        }
+        .onDisappear {
+            cinemaOpeningTask?.cancel()
         }
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled && !didRequestNextEpisode { beginNextEpisodeCountdownIfReady() }
@@ -231,6 +253,7 @@ struct ElixorPlayerView: View {
         }
         .onChange(of: controller.loadedFileCount) { count in
             if count > 0 {
+                beginCinemaOpeningIfNeeded()
                 if isEpisodeHandoffLoading {
                     // Do not unlock autoplay merely because MPV reports a loaded file;
                     // the previous episode can still be reporting its final position.
@@ -448,6 +471,22 @@ struct ElixorPlayerView: View {
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
                 Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
 
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("CINEMA OPENING")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.58))
+                    Toggle("Cinema opening", isOn: Binding(
+                        get: { cinemaOpening != "off" },
+                        set: { cinemaOpening = $0 ? "cinematic" : "off" }
+                    ))
+                    .tint(Color(red: 0.84, green: 0.70, blue: 0.43))
+                    Text("A short cinematic title reveal appears when playback starts. It never pauses the stream.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.48))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Divider().overlay(.white.opacity(0.12))
                 VStack(alignment: .leading, spacing: 9) {
                     Text("DEVELOPER DIAGNOSTICS")
@@ -589,7 +628,7 @@ struct ElixorPlayerView: View {
     }
 
     private func audioPanel(in size: CGSize) -> some View {
-        floatingSettingsPanel(title: "Audio", subtitle: "Choose your language and playback preferences", size: size) {
+        floatingSettingsPanel(title: "Audio & Subtitles", subtitle: "Choose tracks, languages and subtitle appearance", size: size) {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("LANGUAGE PREFERENCES")
@@ -660,6 +699,20 @@ struct ElixorPlayerView: View {
                         }
                     }
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("SUBTITLE TRACKS").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.white.opacity(0.5))
+                    VStack(spacing: 0) {
+                        subtitleTrackRow(title: "Off", detail: "Disable subtitles", selected: controller.selectedSubtitleID == nil) { controller.selectSubtitle(nil) }
+                        ForEach(subtitleTracks) { track in
+                            Divider().overlay(.white.opacity(0.08))
+                            subtitleTrackRow(title: track.name, detail: track.detail, selected: track.selected) { controller.selectSubtitle(track.id) }
+                        }
+                        if subtitleTracks.isEmpty { Text("No subtitle tracks found.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).padding(14) }
+                    }.background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                    Button { showAudioPanel = false; showSubtitleSettings = true } label: {
+                        settingsDestination(icon: "captions.bubble", title: "Subtitle Appearance", detail: "Position, size, delay and sync")
+                    }.buttonStyle(.plain)
                 }
             }
         }
@@ -877,15 +930,22 @@ struct ElixorPlayerView: View {
                             .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 1))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.system(size: 15, weight: .semibold, design: .serif)).lineLimit(1)
-                        if !hideProviderName { Text(activeSourceLabel).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.62)).lineLimit(1) }
+                        Text(title).font(.system(size: 14, weight: .semibold, design: .serif)).lineLimit(1)
+                        if !hideProviderName { Text(activeSourceLabel).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.58)).lineLimit(1) }
                     }
-                    Spacer()
-                    Text("ELIXOR · MPV").font(.system(size: 8, weight: .bold))
-                        .tracking(1.0)
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                    Spacer(minLength: 8)
+                    Button { revealControls(); showSources = true } label: {
+                        Label("Sources", systemImage: "arrow.left.arrow.right").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 36)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                    }.buttonStyle(.plain)
+                    Button { revealControls(); showPlayerSettings = true } label: {
+                        Image(systemName: "gearshape").font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.white).frame(width: 36, height: 36)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
+                    }.buttonStyle(.plain)
                 }
                 .padding(.horizontal, 16).padding(.top, 12)
 
@@ -903,15 +963,18 @@ struct ElixorPlayerView: View {
                 Spacer(minLength: 0)
 
                 VStack(spacing: 5) {
-                    Slider(value: Binding(
-                        get: { isScrubbing ? scrubValue : controller.position },
-                        set: { scrubValue = $0 }
-                    ), in: 0...max(controller.duration, 1), onEditingChanged: { editing in
-                        isScrubbing = editing
-                        if !editing { controller.seek(to: scrubValue); revealControls() }
-                    })
-                    .tint(Color(red: 0.72, green: 0.68, blue: 1.0))
-                    .controlSize(.mini)
+                    CinematicTimeline(
+                        value: isScrubbing ? scrubValue : controller.position,
+                        duration: max(controller.duration, 1),
+                        isScrubbing: $isScrubbing,
+                        onPreview: { scrubValue = $0 },
+                        onSeek: { target in
+                            scrubValue = target
+                            controller.seek(to: target)
+                            revealControls()
+                        }
+                    )
+                    .frame(height: 22)
 
                     HStack {
                         Text(time(controller.position))
@@ -921,18 +984,42 @@ struct ElixorPlayerView: View {
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.78))
 
-                    HStack(spacing: 0) {
-                        option("arrow.left.arrow.right", "Sources", "(streams.count)") { showSources = true }
-                        Spacer(minLength: 0)
-                        option("waveform", "Audio", "(audioTracks.count) tracks") { showAudioPanel = true }
-                        Spacer(minLength: 0)
-                        option("captions.bubble", "Subtitles", subtitleTracks.first(where: { $0.selected })?.name ?? "Off") { showSubtitles = true }
-                        Spacer(minLength: 0)
-                        option("arrow.up.left.and.arrow.down.right", "Resize", "Fit / Fill") { controller.cycleVideoFitMode() }
-                        Spacer(minLength: 0)
-                        option("gearshape", "Settings", "Player") { showPlayerSettings = true }
-                    }
-                    .padding(.top, 3)
+                    HStack(spacing: 12) {
+                        HStack(spacing: 7) {
+                            Image(systemName: systemVolume <= 0.001 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Color(red: 0.88, green: 0.75, blue: 0.51))
+                            SystemVolumeSlider(value: $systemVolume)
+                                .frame(width: 104, height: 22)
+                                .accessibilityLabel("iPhone volume")
+                        }
+                        Spacer(minLength: 4)
+                        Button { revealControls(); showAudioPanel = true } label: {
+                            Label("Audio & Subs", systemImage: "waveform").font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 36)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+                        }.buttonStyle(.plain)
+                        Menu {
+                            Button {
+                                videoDisplayMode = "fit"
+                                controller.setVideoDisplayMode("fit")
+                            } label: { Label("Fit", systemImage: videoDisplayMode == "fit" ? "checkmark" : "rectangle") }
+                            Button {
+                                videoDisplayMode = "fill"
+                                controller.setVideoDisplayMode("fill")
+                            } label: { Label("Fill", systemImage: videoDisplayMode == "fill" ? "checkmark" : "rectangle.portrait") }
+                            Button {
+                                videoDisplayMode = "stretch"
+                                controller.setVideoDisplayMode("stretch")
+                            } label: { Label("Stretch", systemImage: videoDisplayMode == "stretch" ? "checkmark" : "arrow.up.left.and.arrow.down.right") }
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white).frame(width: 36, height: 36)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 1))
+                        }
+                    }                    .padding(.top, 3)
                 }
                 .padding(.horizontal, 18).padding(.bottom, 14)
                 .background(.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 18))
@@ -965,10 +1052,10 @@ struct ElixorPlayerView: View {
                         revealControls()
                     } label: {
                         Image(systemName: controller.paused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 23, weight: .bold)).frame(width: 66, height: 66)
+                            .font(.system(size: 23, weight: .bold)).frame(width: 58, height: 58)
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().stroke(.white.opacity(0.30), lineWidth: 1))
-                            .shadow(color: Color(red: 0.66, green: 0.65, blue: 1.0).opacity(0.20), radius: 20, x: 0, y: 0)
+                            .shadow(color: Color(red: 0.84, green: 0.70, blue: 0.43).opacity(0.16), radius: 20, x: 0, y: 0)
                     }
                     Button {
                         controller.seek(to: controller.position + 10)
@@ -994,6 +1081,47 @@ struct ElixorPlayerView: View {
             .ignoresSafeArea().opacity(controlsVisible ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
+    }
+
+    private func beginCinemaOpeningIfNeeded() {
+        guard !didPresentCinemaOpening else { return }
+        didPresentCinemaOpening = true
+
+        guard cinemaOpening != "off" else { return }
+
+        hideControlsTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) {
+            controlsVisible = false
+            isCinemaOpeningVisible = true
+        }
+
+        let duration: UInt64 = reduceMotion ? 1_150_000_000 : 2_250_000_000
+        cinemaOpeningTask?.cancel()
+        cinemaOpeningTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: duration)
+            guard !Task.isCancelled else { return }
+            finishCinemaOpening()
+        }
+    }
+
+    private func finishCinemaOpening() {
+        cinemaOpeningTask?.cancel()
+        cinemaOpeningTask = nil
+
+        // Let the title card clear the screen before revealing the player chrome.
+        // This avoids the controls and moving video being visible through the
+        // final portion of the opening fade.
+        let fadeDuration: UInt64 = reduceMotion ? 120_000_000 : 560_000_000
+        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
+            isCinemaOpeningVisible = false
+        }
+
+        cinemaOpeningTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: fadeDuration)
+            guard !Task.isCancelled else { return }
+            cinemaOpeningTask = nil
+            revealControls()
+        }
     }
 
     private func startIntroLookupIfNeeded() {
@@ -1311,5 +1439,249 @@ struct ElixorPlayerView: View {
         let m = (total % 3600) / 60
         let s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+}
+
+
+private struct CinematicTimeline: View {
+    let value: Double
+    let duration: Double
+    @Binding var isScrubbing: Bool
+    let onPreview: (Double) -> Void
+    let onSeek: (Double) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shimmerPhase: CGFloat = -1.2
+
+    private var progress: CGFloat { CGFloat(min(1, max(0, value / max(duration, 1)))) }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = max(1, geometry.size.width)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.22)).frame(height: 3)
+                Capsule().fill(LinearGradient(
+                    colors: [Color(red: 0.62, green: 0.45, blue: 0.23), Color(red: 0.94, green: 0.80, blue: 0.54)],
+                    startPoint: .leading, endPoint: .trailing
+                )).frame(width: max(0, width * progress), height: 3)
+                if !reduceMotion && !isScrubbing && progress > 0.025 {
+                    Capsule()
+                        .fill(LinearGradient(colors: [.clear, .white.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 30, height: 3)
+                        .offset(x: (width * progress + 30) * shimmerPhase - 30)
+                        .mask(alignment: .leading) { Capsule().frame(width: width * progress, height: 5) }
+                }
+                Circle().fill(Color(red: 0.96, green: 0.84, blue: 0.61))
+                    .frame(width: isScrubbing ? 11 : 8, height: isScrubbing ? 11 : 8)
+                    .shadow(color: Color(red: 0.84, green: 0.70, blue: 0.43).opacity(0.55), radius: 5)
+                    .offset(x: min(width - 4, max(0, width * progress - 4)))
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { gesture in
+                    isScrubbing = true
+                    onPreview(min(1, max(0, gesture.location.x / width)) * duration)
+                }
+                .onEnded { gesture in
+                    let target = min(1, max(0, gesture.location.x / width)) * duration
+                    isScrubbing = false
+                    onSeek(target)
+                })
+        }
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.linear(duration: 1.7).repeatForever(autoreverses: false)) { shimmerPhase = 1.2 }
+        }
+        .onChange(of: reduceMotion) { reduced in
+            shimmerPhase = -1.2
+            if !reduced {
+                withAnimation(.linear(duration: 1.7).repeatForever(autoreverses: false)) { shimmerPhase = 1.2 }
+            }
+        }
+    }
+}
+
+private struct SystemVolumeSlider: UIViewRepresentable {
+    @Binding var value: Float
+    func makeCoordinator() -> Coordinator { Coordinator(value: $value) }
+
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: .zero)
+        view.showsRouteButton = false
+        DispatchQueue.main.async {
+            guard let slider = view.subviews.compactMap({ $0 as? UISlider }).first else { return }
+            slider.minimumTrackTintColor = UIColor(red: 0.84, green: 0.70, blue: 0.43, alpha: 1)
+            slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.24)
+            slider.thumbTintColor = UIColor(red: 0.96, green: 0.84, blue: 0.61, alpha: 1)
+            let thumbSize = CGSize(width: 14, height: 14)
+            let renderer = UIGraphicsImageRenderer(size: thumbSize)
+            let thumb = renderer.image { context in
+                UIColor(red: 0.96, green: 0.84, blue: 0.61, alpha: 1).setFill()
+                context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: thumbSize))
+            }
+            view.setVolumeThumbImage(thumb, for: .normal)
+            view.setVolumeThumbImage(thumb, for: .highlighted)
+            slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+            slider.value = value
+        }
+        return view
+    }
+
+    func updateUIView(_ view: MPVolumeView, context: Context) {
+        if let slider = view.subviews.compactMap({ $0 as? UISlider }).first, abs(slider.value - value) > 0.015 {
+            slider.value = value
+        }
+    }
+
+    final class Coordinator: NSObject {
+        @Binding var value: Float
+        private var observation: NSKeyValueObservation?
+        init(value: Binding<Float>) {
+            _value = value
+            super.init()
+            observation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.initial, .new]) { [weak self] session, _ in
+                DispatchQueue.main.async { self?.value = session.outputVolume }
+            }
+        }
+        @objc func changed(_ sender: UISlider) { value = sender.value }
+    }
+}
+
+
+// MARK: - Elixor Cinema Opening
+
+private struct ElixorCinemaOpeningView: View {
+    let title: String
+    let backdropURL: URL?
+    let onSkip: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasRevealed = false
+    @State private var titleRuleRevealed = false
+
+    private let gold = Color(red: 0.84, green: 0.70, blue: 0.43)
+    private let ivory = Color(red: 0.96, green: 0.94, blue: 0.88)
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color.black
+
+                if let backdropURL {
+                    AsyncImage(url: backdropURL) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                                .scaleEffect(hasRevealed || reduceMotion ? 1.0 : 1.055)
+                                .overlay(Color.black.opacity(0.48))
+                                .transition(.opacity)
+                                .opacity(1)
+                                .animation(.easeInOut(duration: 0.5), value: phase.image != nil)
+                        } else {
+                            Color.black
+                        }
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                }
+
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.58), location: 0),
+                        .init(color: .black.opacity(0.12), location: 0.42),
+                        .init(color: .black.opacity(0.42), location: 0.72),
+                        .init(color: .black.opacity(0.88), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center, spacing: 9) {
+                        Text("e")
+                            .font(.system(size: 22, weight: .regular, design: .serif).italic())
+                            .foregroundStyle(gold)
+                        Text("ELIXOR")
+                            .font(.system(size: 11, weight: .medium, design: .serif))
+                            .tracking(3.8)
+                            .foregroundStyle(ivory.opacity(0.92))
+                        Spacer()
+                        Button(action: onSkip) {
+                            Text("SKIP")
+                                .font(.system(size: 9, weight: .semibold))
+                                .tracking(1.5)
+                                .foregroundStyle(ivory.opacity(0.76))
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 9)
+                                .background(.black.opacity(0.24), in: Capsule())
+                                .overlay(Capsule().stroke(.white.opacity(0.20), lineWidth: 0.7))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Skip cinema opening")
+                    }
+                    .padding(.top, max(geometry.safeAreaInsets.top + 14, 30))
+
+                    Spacer()
+
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text("NOW SHOWING")
+                            .font(.system(size: 9, weight: .semibold))
+                            .tracking(3.1)
+                            .foregroundStyle(gold)
+                            .opacity(hasRevealed || reduceMotion ? 1 : 0)
+
+                        Rectangle()
+                            .fill(gold.opacity(0.9))
+                            .frame(width: titleRuleRevealed || reduceMotion ? 54 : 0, height: 1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Text(title)
+                            .font(.system(size: 34, weight: .regular, design: .serif))
+                            .foregroundStyle(ivory)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.72)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .opacity(hasRevealed || reduceMotion ? 1 : 0)
+                            .offset(y: hasRevealed || reduceMotion ? 0 : 12)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 54)
+
+                    HStack {
+                        Text("YOUR PERSONAL CINEMA")
+                            .font(.system(size: 8, weight: .medium))
+                            .tracking(2.4)
+                            .foregroundStyle(ivory.opacity(0.42))
+                        Spacer()
+                        Circle()
+                            .fill(gold.opacity(0.7))
+                            .frame(width: 4, height: 4)
+                    }
+                    .padding(.bottom, max(geometry.safeAreaInsets.bottom + 18, 34))
+                }
+                .padding(.horizontal, 27)
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onSkip)
+            .onAppear {
+                if reduceMotion {
+                    hasRevealed = true
+                    titleRuleRevealed = true
+                } else {
+                    withAnimation(.easeOut(duration: 1.15)) {
+                        hasRevealed = true
+                    }
+                    withAnimation(.easeOut(duration: 0.7).delay(0.28)) {
+                        titleRuleRevealed = true
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityElement(children: .contain)
     }
 }
