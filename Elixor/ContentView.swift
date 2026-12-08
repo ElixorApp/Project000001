@@ -99,9 +99,9 @@ struct ContentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("elixor")
-                        .font(.system(size: 27, weight: .medium, design: .serif))
-                        .tracking(0.8)
+                    Text("ELIXOR")
+                        .font(.system(size: 25, weight: .semibold, design: .default))
+                        .tracking(2.8)
                         .foregroundStyle(Color(red: 0.96, green: 0.95, blue: 0.92))
                     Text("YOUR PERSONAL CINEMA")
                         .font(.system(size: 7, weight: .bold))
