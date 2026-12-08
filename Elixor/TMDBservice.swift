@@ -92,6 +92,28 @@ struct IntroDBSegmentsResponse: Decodable {
     let post_credits: IntroDBTimeSegment?
 }
 
+struct TMDBVideosResponse: Decodable {
+    let results: [TMDBVideo]
+}
+
+struct TMDBVideo: Decodable, Identifiable {
+    let id: String
+    let key: String
+    let name: String
+    let site: String
+    let type: String
+    let official: Bool?
+
+    var youtubeURL: URL? {
+        guard site.caseInsensitiveCompare("YouTube") == .orderedSame else { return nil }
+        return URL(string: "https://www.youtube.com/watch?v=\(key)")
+    }
+
+    var thumbnailURL: URL? {
+        URL(string: "https://img.youtube.com/vi/\(key)/hqdefault.jpg")
+    }
+}
+
 // MARK: - Full Title Details
 
 struct TMDBTitleDetails: Decodable {
@@ -503,6 +525,21 @@ final class TMDBService {
         )
 
         return Array(response.cast.prefix(15))
+    }
+
+    func fetchVideos(for title: TMDBTitle) async throws -> [TMDBVideo] {
+        let response: TMDBVideosResponse = try await request(
+            path: "/\(title.mediaType)/\(title.id)/videos"
+        )
+        let preferredTypes = ["Trailer", "Teaser", "Behind the Scenes", "Featurette", "Clip"]
+        return response.results
+            .filter { $0.youtubeURL != nil && preferredTypes.contains($0.type) }
+            .sorted {
+                let left = preferredTypes.firstIndex(of: $0.type) ?? preferredTypes.count
+                let right = preferredTypes.firstIndex(of: $1.type) ?? preferredTypes.count
+                if left != right { return left < right }
+                return ($0.official ?? false) && !($1.official ?? false)
+            }
     }
 
     // MARK: Recommendations
