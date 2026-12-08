@@ -307,7 +307,7 @@ struct ElixorDiscoveryView: View {
         .padding(.horizontal, 17)
     }
 
-    private func genrePickerButton(_ genre: GenreOption) -> some View {
+    private func genrePickerButton(_ genre: (name: String, movieID: Int, tvID: Int)) -> some View {
         Button {
             Task {
                 let mediaType = selectedHomeFilter == "Shows" ? "tv" : "movie"
