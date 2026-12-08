@@ -1703,41 +1703,28 @@ struct ElixorTitleDetailView: View {
             }
             .disabled(isPreparingPlayback)
 
-            HStack(spacing: 10) {
-                Menu {
-                    ForEach(myListStore.lists) { list in
-                        Button {
-                            if myListStore.contains(currentTitle, in: list.id) {
-                                myListStore.remove(currentTitle, from: list.id)
-                            } else {
-                                myListStore.add(currentTitle, to: list.id)
-                            }
-                        } label: {
-                            Label(list.name, systemImage: myListStore.contains(currentTitle, in: list.id) ? "checkmark.circle.fill" : "plus.circle")
+            Menu {
+                ForEach(myListStore.lists) { list in
+                    Button {
+                        if myListStore.contains(currentTitle, in: list.id) {
+                            myListStore.remove(currentTitle, from: list.id)
+                        } else {
+                            myListStore.add(currentTitle, to: list.id)
                         }
+                    } label: {
+                        Label(list.name, systemImage: myListStore.contains(currentTitle, in: list.id) ? "checkmark.circle.fill" : "plus.circle")
                     }
-                } label: {
-                    Label("Add to List", systemImage: "plus")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(Color.white.opacity(0.07))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.38), lineWidth: 0.8))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { selectedDetailTab = "Related" }
-                } label: {
-                    Label("Related", systemImage: "sparkles")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(Color.white.opacity(0.07))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.16), lineWidth: 0.8))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
+            } label: {
+                Label("Add to List", systemImage: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.38), lineWidth: 0.8))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
             }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
         }
         .padding(.horizontal, 22)
     }
