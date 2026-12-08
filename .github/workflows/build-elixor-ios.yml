@@ -30,10 +30,30 @@ jobs:
     runs-on: macos-15-intel
 
     steps:
-      - name: Check out the triggering Elixor source revision
+      - name: Check out the complete Elixor app project
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
+          ref: elixor-2.0-foundation
+
+      - name: Overlay the current Discovery and subtitle-probe sources from main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          git checkout FETCH_HEAD -- Elixor/ElixorDiscoveryView.swift Elixor/FFmpegProbe
+          echo "PASS: using complete app project with current main Discovery and subtitle-probe sources."
+
+      - name: Bundle Noto Sans font for libass
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/NotoSans-Regular.ttf \
+            --output Elixor/NotoSans-Regular.ttf
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/OFL.txt \
+            --output Elixor/NotoSans-OFL.txt
+          test -s Elixor/NotoSans-Regular.ttf
+          test -s Elixor/NotoSans-OFL.txt
+          echo "PASS: bundled Noto Sans font and SIL Open Font License."
 
       - name: Find MPVKit artifact run
         id: mpvkit-run
