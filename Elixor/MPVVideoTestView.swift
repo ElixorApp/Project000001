@@ -189,20 +189,31 @@ final class MPVVideoController: ObservableObject {
             }
         }
 
-        // iOS devices may not expose a usable fallback font to libass. Bundle Noto Sans
-        // and point MPV directly at the app resource directory before initialization.
-        if let fontURL = Bundle.main.url(forResource: "NotoSans-Regular", withExtension: "ttf") {
-            let fontDirectory = fontURL.deletingLastPathComponent().path
-            for (name, value) in [("sub-fonts-dir", fontDirectory), ("sub-font", "Noto Sans")] {
-                let result = mpv_set_option_string(context, name, value)
-                guard result >= 0 else {
-                    fail("MPV subtitle font option \\(name) failed: \\(errorDescription(result))")
-                    return
+        // Keep libass's font scan isolated. Bundle.main's resource directory is the
+        // entire .app bundle on iOS; pointing sub-fonts-dir there makes libass try to
+        // parse icons, plists, license files, and unrelated resources as fonts.
+        if let fontURL = Bundle.main.url(forResource: "NotoSans-Regular", withExtension: "ttf"),
+           let cachesURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let fontDirectoryURL = cachesURL.appendingPathComponent("ElixorSubtitleFonts", isDirectory: true)
+            let destinationURL = fontDirectoryURL.appendingPathComponent("NotoSans-Regular.ttf")
+            do {
+                try FileManager.default.createDirectory(at: fontDirectoryURL, withIntermediateDirectories: true)
+                if !FileManager.default.fileExists(atPath: destinationURL.path) {
+                    try FileManager.default.copyItem(at: fontURL, to: destinationURL)
                 }
+                for (name, value) in [("sub-fonts-dir", fontDirectoryURL.path), ("sub-font", "Noto Sans")] {
+                    let result = mpv_set_option_string(context, name, value)
+                    guard result >= 0 else {
+                        fail("MPV subtitle font option \\(name) failed: \\(errorDescription(result))")
+                        return
+                    }
+                }
+                log("SUBTITLE FONT: isolated bundled Noto Sans directory configured at \\(fontDirectoryURL.path)")
+            } catch {
+                log("SUBTITLE FONT ERROR: could not prepare isolated font directory: \\(error.localizedDescription)")
             }
-            log("SUBTITLE FONT: bundled NotoSans-Regular.ttf configured from \\(fontDirectory)")
         } else {
-            log("SUBTITLE FONT ERROR: bundled NotoSans-Regular.ttf is missing from the app bundle.")
+            log("SUBTITLE FONT ERROR: bundled NotoSans-Regular.ttf or caches directory is unavailable.")
         }
 
         // Nuvio's iOS MoltenVK context receives the CAMetalLayer through mpv's wid option.
@@ -957,6 +968,14 @@ final class MPVVideoController: ObservableObject {
         // Nuvio's implementation sets sid directly for embedded tracks and
         // uses sid=no for Off. No sub-add, secondary-sid, or media reload.
         let result = mpv_set_property_string(mpv, "sid", value)
+        // Selecting a valid subtitle track should always make its output visible.
+        // This also recovers if visibility was left disabled by a prior Off action.
+        if id != nil {
+            let visibilityResult = mpv_set_property_string(mpv, "sub-visibility", "yes")
+            if visibilityResult < 0 {
+                log("SUBTITLE VISIBILITY RESTORE FAILED: \\(errorDescription(visibilityResult))")
+            }
+        }
         let elapsed = (CACurrentMediaTime() - started) * 1000
         if result < 0 {
             pendingSubtitleSwitch = nil
