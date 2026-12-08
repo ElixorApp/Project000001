@@ -1497,7 +1497,7 @@ struct ElixorTitleDetailView: View {
         .frame(height: 575)
     }
 
-    private var heroPlaceholder: some View {    private var heroPlaceholder: some View {
+    private var heroPlaceholder: some View {
         LinearGradient(
             colors: [
                 Color(red: 0.16, green: 0.25, blue: 0.48),
