@@ -222,14 +222,14 @@ struct ElixorDiscoveryView: View {
                         .rotationEffect(.degrees(isCategoryMenuPresented ? 180 : 0))
                 }
                 .foregroundStyle(isCategoryMenuPresented || selectedGenre != nil ? .white : .white.opacity(0.68))
-                .padding(.horizontal, 12)
-                .frame(minHeight: 39)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 32)
                 .background(Capsule().fill(Color.white.opacity(isCategoryMenuPresented ? 0.10 : 0.045)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
             }
             .buttonStyle(.plain)
         }
-        .padding(5)
+        .padding(3)
         .background {
             Capsule().fill(.ultraThinMaterial)
                 .overlay(Capsule().fill(Color(red: 0.055, green: 0.065, blue: 0.095).opacity(0.88)))
@@ -268,8 +268,8 @@ struct ElixorDiscoveryView: View {
             Text(category)
                 .font(.system(size: 12, weight: selected ? .bold : .semibold))
                 .foregroundStyle(selected ? Color.white : Color.white.opacity(0.60))
-                .padding(.horizontal, 13)
-                .frame(maxWidth: .infinity, minHeight: 39)
+                .padding(.horizontal, 11)
+                .frame(minHeight: 32)
         }
     }
 
