@@ -1597,7 +1597,7 @@ struct ElixorTitleDetailView: View {
                 .foregroundStyle(.black)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 15)
-                .background(.white)
+                .background(LinearGradient(colors: [Color(red: 1.0, green: 0.86, blue: 0.58), accent], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             .disabled(isPreparingPlayback)
@@ -1619,17 +1619,19 @@ struct ElixorTitleDetailView: View {
                     Label("Add to List", systemImage: "plus")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
-                        .background(Color.white.opacity(0.10))
+                        .background(Color.white.opacity(0.07))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.38), lineWidth: 0.8))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
 
                 Button {
-                    // Recommendations are shown below.
+                    withAnimation(.easeInOut(duration: 0.2)) { selectedDetailTab = "Related" }
                 } label: {
-                    Label("More Like This", systemImage: "sparkles")
+                    Label("Related", systemImage: "sparkles")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
-                        .background(Color.white.opacity(0.10))
+                        .background(Color.white.opacity(0.07))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.16), lineWidth: 0.8))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }
