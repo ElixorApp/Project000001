@@ -2487,7 +2487,7 @@ struct ElixorTitleDetailView: View {
             PeriodicTimelineSchedule(from: Date(), by: 1)
         ) { context in
             let elapsed = max(0, Int(context.date.timeIntervalSince(startedAt)))
-            return AnyView(
+            AnyView(
                 VStack(spacing: 14) {
                     Text("ELIXOR")
                         .font(.system(size: 12, weight: .bold, design: .serif))
