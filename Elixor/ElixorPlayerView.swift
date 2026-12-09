@@ -23,12 +23,8 @@ struct ElixorPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
-    @AppStorage("com.elixor.player.cinemaOpening") private var cinemaOpening = "cinematic"
     @State private var didApplyResumePosition = false
     @State private var didLogStartupCompletion = false
-    @State private var isCinemaOpeningVisible = false
-    @State private var didPresentCinemaOpening = false
-    @State private var cinemaOpeningTask: Task<Void, Never>?
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -135,22 +131,6 @@ struct ElixorPlayerView: View {
 
             overlay
 
-            if shouldShowStartupOverlay {
-                playbackStartupOverlay
-                    .transition(.opacity)
-                    .zIndex(25)
-            }
-
-            if isCinemaOpeningVisible {
-                ElixorCinemaOpeningView(
-                    title: title,
-                    backdropURL: historyTitle?.backdropURL,
-                    onSkip: finishCinemaOpening
-                )
-                .transition(.opacity)
-                .zIndex(30)
-            }
-
             if isIntroSkipVisible || isCreditsSkipVisible {
                 Button {
                     if isCreditsSkipVisible {
@@ -249,11 +229,7 @@ struct ElixorPlayerView: View {
             }
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
-                beginCinemaOpeningIfNeeded()
             }
-        }
-        .onDisappear {
-            cinemaOpeningTask?.cancel()
         }
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled && !didRequestNextEpisode { beginNextEpisodeCountdownIfReady() }
@@ -273,7 +249,6 @@ struct ElixorPlayerView: View {
                 if let startupStartedAt {
                     ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FILE_LOADED elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s")
                 }
-                beginCinemaOpeningIfNeeded()
                 if isEpisodeHandoffLoading {
                     // Do not unlock autoplay merely because MPV reports a loaded file;
                     // the previous episode can still be reporting its final position.
@@ -1094,8 +1069,8 @@ struct ElixorPlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
-        .opacity((controller.error != nil || (controlsVisible && controller.loadedFileCount > 0 && !isCinemaOpeningVisible)) && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
-        .allowsHitTesting((controller.error != nil || (controlsVisible && controller.loadedFileCount > 0 && !isCinemaOpeningVisible)) && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
+        .opacity((controller.error != nil || (controlsVisible && controller.loadedFileCount > 0)) && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
+        .allowsHitTesting((controller.error != nil || (controlsVisible && controller.loadedFileCount > 0)) && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
         .background {
             VStack {
                 LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom).frame(height: 118)
@@ -1105,50 +1080,6 @@ struct ElixorPlayerView: View {
             .ignoresSafeArea().opacity(controlsVisible ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
-    }
-
-    private func beginCinemaOpeningIfNeeded() {
-        guard !didPresentCinemaOpening else { return }
-        didPresentCinemaOpening = true
-
-        guard cinemaOpening != "off" else {
-            revealControls()
-            return
-        }
-
-        hideControlsTask?.cancel()
-        withAnimation(.easeOut(duration: 0.18)) {
-            controlsVisible = false
-            isCinemaOpeningVisible = true
-        }
-
-        let duration: UInt64 = reduceMotion ? 1_150_000_000 : 2_250_000_000
-        cinemaOpeningTask?.cancel()
-        cinemaOpeningTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: duration)
-            guard !Task.isCancelled else { return }
-            finishCinemaOpening()
-        }
-    }
-
-    private func finishCinemaOpening() {
-        cinemaOpeningTask?.cancel()
-        cinemaOpeningTask = nil
-
-        // Let the title card clear the screen before revealing the player chrome.
-        // This avoids the controls and moving video being visible through the
-        // final portion of the opening fade.
-        let fadeDuration: UInt64 = reduceMotion ? 120_000_000 : 560_000_000
-        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
-            isCinemaOpeningVisible = false
-        }
-
-        cinemaOpeningTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: fadeDuration)
-            guard !Task.isCancelled else { return }
-            cinemaOpeningTask = nil
-            revealControls()
-        }
     }
 
     private func startIntroLookupIfNeeded() {
@@ -1438,46 +1369,8 @@ struct ElixorPlayerView: View {
         .buttonStyle(.plain)
     }
 
-    private var shouldShowStartupOverlay: Bool {
-        guard let startupStartedAt, controller.error == nil, !isCinemaOpeningVisible else { return false }
-        return controller.position < 0.25
-    }
-
-    private var playbackStartupOverlay: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = max(0, Int(context.date.timeIntervalSince(startupStartedAt ?? context.date)))
-            let minutes = elapsed / 60
-            let seconds = elapsed % 60
-            VStack(spacing: 18) {
-                Text("ELIXOR")
-                    .font(.system(size: 12, weight: .bold, design: .serif))
-                    .tracking(5)
-                    .foregroundStyle(Color(red: 0.86, green: 0.72, blue: 0.48))
-                ProgressView().tint(Color(red: 0.86, green: 0.72, blue: 0.48)).scaleEffect(1.15)
-                Text(controller.loadedFileCount > 0 ? "Buffering your movie" : "Connecting to stream")
-                    .font(.system(size: 17, weight: .semibold, design: .serif))
-                    .foregroundStyle(.white)
-                Text(String(format: "%02d:%02d", minutes, seconds))
-                    .font(.system(size: 30, weight: .light, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Color(red: 0.90, green: 0.78, blue: 0.56))
-                Text("TIME ELAPSED")
-                    .font(.system(size: 9, weight: .semibold))
-                    .tracking(2.5)
-                    .foregroundStyle(.white.opacity(0.48))
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 30)
-            .padding(.vertical, 28)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black.opacity(0.78))
-        }
-    }
-
     private func toggleControls() {
-        guard controller.loadedFileCount > 0, !isCinemaOpeningVisible else { return }
+        guard controller.loadedFileCount > 0 else { return }
         if controlsVisible {
             hideControlsTask?.cancel()
             withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = false }
@@ -1488,7 +1381,7 @@ struct ElixorPlayerView: View {
 
     private func revealControls() {
         hideControlsTask?.cancel()
-        guard controller.loadedFileCount > 0, !isCinemaOpeningVisible else {
+        guard controller.loadedFileCount > 0 else {
             controlsVisible = false
             return
         }
@@ -1628,6 +1521,8 @@ private struct ElixorCinemaOpeningView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRevealed = false
     @State private var titleRuleRevealed = false
+    @State private var lightSweepPhase: CGFloat = -1.4
+    @State private var ambientGlow = false
 
     private let gold = Color(red: 0.84, green: 0.70, blue: 0.43)
     private let ivory = Color(red: 0.96, green: 0.94, blue: 0.88)
@@ -1656,6 +1551,14 @@ private struct ElixorCinemaOpeningView: View {
                     .clipped()
                 }
 
+                RadialGradient(
+                    colors: [gold.opacity(ambientGlow ? 0.19 : 0.08), .clear],
+                    center: .init(x: 0.78, y: 0.36),
+                    startRadius: 8,
+                    endRadius: geometry.size.width * 0.78
+                )
+                .blendMode(.screen)
+
                 LinearGradient(
                     stops: [
                         .init(color: .black.opacity(0.58), location: 0),
@@ -1666,6 +1569,20 @@ private struct ElixorCinemaOpeningView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
+
+                // A restrained gold lens flare sweeps across the title as it resolves.
+                Rectangle()
+                    .fill(LinearGradient(
+                        colors: [.clear, ivory.opacity(0.08), gold.opacity(0.55), ivory.opacity(0.12), .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                    .frame(width: 86, height: geometry.size.height * 1.45)
+                    .blur(radius: 15)
+                    .rotationEffect(.degrees(18))
+                    .offset(x: geometry.size.width * lightSweepPhase)
+                    .allowsHitTesting(false)
+                    .blendMode(.screen)
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center, spacing: 9) {
@@ -1695,6 +1612,15 @@ private struct ElixorCinemaOpeningView: View {
                     Spacer()
 
                     VStack(alignment: .leading, spacing: 13) {
+                        HStack(spacing: 8) {
+                            Capsule().fill(gold.opacity(0.85)).frame(width: 18, height: 1)
+                            Text("A PRIVATE SCREENING")
+                                .font(.system(size: 8, weight: .semibold))
+                                .tracking(2.7)
+                                .foregroundStyle(ivory.opacity(0.58))
+                        }
+                        .opacity(hasRevealed || reduceMotion ? 1 : 0)
+
                         Text("NOW SHOWING")
                             .font(.system(size: 9, weight: .semibold))
                             .tracking(3.1)
@@ -1741,12 +1667,19 @@ private struct ElixorCinemaOpeningView: View {
                 if reduceMotion {
                     hasRevealed = true
                     titleRuleRevealed = true
+                    lightSweepPhase = 1.4
                 } else {
                     withAnimation(.easeOut(duration: 1.15)) {
                         hasRevealed = true
                     }
                     withAnimation(.easeOut(duration: 0.7).delay(0.28)) {
                         titleRuleRevealed = true
+                    }
+                    withAnimation(.easeInOut(duration: 2.6)) {
+                        lightSweepPhase = 1.4
+                    }
+                    withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
+                        ambientGlow = true
                     }
                 }
             }
@@ -1760,7 +1693,7 @@ private struct ElixorCinemaOpeningView: View {
 // Compatibility launch container retained by the current Discovery flow.
 // Playback and the original cinema-opening animation remain owned by ElixorPlayerView.
 struct ElixorPlaybackLaunchView: View {
-    let url: URL
+    let url: URL?
     let title: String
     let historyTitle: TMDBTitle?
     let resumePosition: Double
@@ -1772,23 +1705,63 @@ struct ElixorPlaybackLaunchView: View {
     let onPlayNextEpisode: ((TMDBEpisode) -> Void)?
     @Binding var streams: [ElixorStreamCandidate]
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var openingVisible = true
+    @State private var openingTask: Task<Void, Never>?
+
     var body: some View {
-        ElixorPlayerView(
-            url: url,
-            title: title,
-            streams: $streams,
-            historyTitle: historyTitle,
-            resumePosition: resumePosition,
-            historySeasonNumber: historySeasonNumber,
-            historyEpisodeNumber: historyEpisodeNumber,
-            historyEpisodeName: historyEpisodeName,
-            startupStartedAt: startupStartedAt,
-            nextEpisode: nextEpisode,
-            onPlayNextEpisode: onPlayNextEpisode
-        )
-        .onAppear { ElixorOrientation.set(.landscape) }
-        .onDisappear { ElixorOrientation.set(.portrait) }
+        ZStack {
+            if let url {
+                ElixorPlayerView(
+                    url: url,
+                    title: title,
+                    streams: $streams,
+                    historyTitle: historyTitle,
+                    resumePosition: resumePosition,
+                    historySeasonNumber: historySeasonNumber,
+                    historyEpisodeNumber: historyEpisodeNumber,
+                    historyEpisodeName: historyEpisodeName,
+                    startupStartedAt: startupStartedAt,
+                    nextEpisode: nextEpisode,
+                    onPlayNextEpisode: onPlayNextEpisode
+                )
+            } else {
+                Color.black.ignoresSafeArea()
+            }
+
+            if openingVisible {
+                ElixorCinemaOpeningView(
+                    title: title,
+                    backdropURL: historyTitle?.backdropURL,
+                    onSkip: finishOpening
+                )
+                .transition(.opacity)
+                .zIndex(40)
+            }
+        }
+        .onAppear {
+            ElixorOrientation.set(.landscape)
+            openingTask?.cancel()
+            let duration: UInt64 = reduceMotion ? 1_400_000_000 : 3_250_000_000
+            openingTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: duration)
+                guard !Task.isCancelled else { return }
+                finishOpening()
+            }
+        }
+        .onDisappear {
+            openingTask?.cancel()
+            ElixorOrientation.set(.portrait)
+        }
         .statusBarHidden(true)
+    }
+
+    private func finishOpening() {
+        openingTask?.cancel()
+        openingTask = nil
+        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
+            openingVisible = false
+        }
     }
 }
 
