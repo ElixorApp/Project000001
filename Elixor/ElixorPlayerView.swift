@@ -25,6 +25,7 @@ struct ElixorPlayerView: View {
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @AppStorage("com.elixor.player.cinemaOpening") private var cinemaOpening = "cinematic"
     @State private var didApplyResumePosition = false
+    @State private var didLogStartupCompletion = false
     @State private var isCinemaOpeningVisible = false
     @State private var didPresentCinemaOpening = false
     @State private var cinemaOpeningTask: Task<Void, Never>?
@@ -269,6 +270,9 @@ struct ElixorPlayerView: View {
         }
         .onChange(of: controller.loadedFileCount) { count in
             if count > 0 {
+                if let startupStartedAt {
+                    ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FILE_LOADED elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s")
+                }
                 beginCinemaOpeningIfNeeded()
                 if isEpisodeHandoffLoading {
                     // Do not unlock autoplay merely because MPV reports a loaded file;
@@ -282,6 +286,10 @@ struct ElixorPlayerView: View {
             showFallbackNotice("Source switched automatically")
         }
         .onChange(of: controller.position) { position in
+            if position >= 0.25, !didLogStartupCompletion, let startupStartedAt {
+                didLogStartupCompletion = true
+                ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FIRST_PROGRESS elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s position=\(String(format: "%.2f", position))")
+            }
             updateSkipSegmentVisibility(for: position)
             if isEpisodeHandoffLoading && controller.duration > 0 && position < 5 {
                 isEpisodeHandoffLoading = false
@@ -1479,8 +1487,12 @@ struct ElixorPlayerView: View {
     }
 
     private func revealControls() {
-        withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = true }
         hideControlsTask?.cancel()
+        guard controller.loadedFileCount > 0, !isCinemaOpeningVisible else {
+            controlsVisible = false
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = true }
         guard !controller.paused, controller.error == nil else { return }
         hideControlsTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_800_000_000)
