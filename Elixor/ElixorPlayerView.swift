@@ -18,6 +18,7 @@ struct ElixorPlayerView: View {
     let historyEpisodeNumber: Int?
     let historyEpisodeName: String?
     let startupStartedAt: Date?
+    let onPlaybackStarted: (() -> Void)?
     @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
@@ -25,6 +26,7 @@ struct ElixorPlayerView: View {
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @State private var didApplyResumePosition = false
     @State private var didLogStartupCompletion = false
+    @State private var didSignalPlaybackStarted = false
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -77,6 +79,7 @@ struct ElixorPlayerView: View {
         historyEpisodeNumber: Int? = nil,
         historyEpisodeName: String? = nil,
         startupStartedAt: Date? = nil,
+        onPlaybackStarted: (() -> Void)? = nil,
         nextEpisode: TMDBEpisode? = nil,
         onPlayNextEpisode: ((TMDBEpisode) -> Void)? = nil
     ) {
@@ -88,6 +91,7 @@ struct ElixorPlayerView: View {
         self.historyEpisodeNumber = historyEpisodeNumber
         self.historyEpisodeName = historyEpisodeName
         self.startupStartedAt = startupStartedAt
+        self.onPlaybackStarted = onPlaybackStarted
         self.nextEpisode = nextEpisode
         self.onPlayNextEpisode = onPlayNextEpisode
         self._streams = streams
@@ -224,6 +228,7 @@ struct ElixorPlayerView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             controlsVisible = false
+            signalPlaybackStartedIfNeeded(position: controller.position)
             if let historyTitle, !historyTitle.isTV {
                 watchHistory.recordMoviePlaybackStarted(for: historyTitle)
             }
@@ -261,6 +266,7 @@ struct ElixorPlayerView: View {
             showFallbackNotice("Source switched automatically")
         }
         .onChange(of: controller.position) { position in
+            signalPlaybackStartedIfNeeded(position: position)
             if position >= 0.25, !didLogStartupCompletion, let startupStartedAt {
                 didLogStartupCompletion = true
                 ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FIRST_PROGRESS elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s position=\(String(format: "%.2f", position))")
@@ -371,6 +377,13 @@ struct ElixorPlayerView: View {
             }
             controller.stop()
         }
+    }
+
+    private func signalPlaybackStartedIfNeeded(position: Double) {
+        guard position >= 0.25, !didSignalPlaybackStarted else { return }
+        didSignalPlaybackStarted = true
+        ElixorDiagnostics.shared.log("NOW_PLAYING_DISMISSED reason=mpv_playback_progress position=\\(String(format: "%.2f", position))")
+        onPlaybackStarted?()
     }
 
     private func attemptAutomaticFallback() {
@@ -1575,8 +1588,6 @@ struct ElixorPlaybackLaunchView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingVisible = true
-    @State private var openingAnimationFinished = false
-    @State private var openingTimerScheduled = false
 
     var body: some View {
         ZStack {
@@ -1591,6 +1602,7 @@ struct ElixorPlaybackLaunchView: View {
                     historyEpisodeNumber: historyEpisodeNumber,
                     historyEpisodeName: historyEpisodeName,
                     startupStartedAt: startupStartedAt,
+                    onPlaybackStarted: finishOpening,
                     nextEpisode: nextEpisode,
                     onPlayNextEpisode: onPlayNextEpisode
                 )
@@ -1625,28 +1637,6 @@ struct ElixorPlaybackLaunchView: View {
             // Rotate as soon as Play presents this launch surface, while source
             // discovery continues in the background.
             ElixorOrientation.set(.landscape)
-            guard !openingTimerScheduled else { return }
-            openingTimerScheduled = true
-            let duration: TimeInterval = reduceMotion ? 1.4 : 3.25
-            // Use a main-queue deadline rather than a cancellable Swift Task.
-            // SwiftUI can temporarily tear down/rebuild full-screen content
-            // during an orientation transition; that was cancelling the task
-            // before it could dismiss the Now Playing overlay.
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
-                guard openingVisible else { return }
-                openingAnimationFinished = true
-                // Always end the cinematic on schedule. If discovery is still
-                // running, the preparing state replaces it until a URL arrives.
-                finishOpening()
-            }
-        }
-        .onChange(of: url) { newURL in
-            // Keep the launch surface up until a playable source exists. If the
-            // animation has already completed, hand off immediately.
-            guard newURL != nil else { return }
-            if openingAnimationFinished {
-                finishOpening()
-            }
         }
         .onDisappear {
             ElixorOrientation.set(.portrait)
@@ -1655,8 +1645,6 @@ struct ElixorPlaybackLaunchView: View {
     }
 
     private func finishOpening() {
-        openingTask?.cancel()
-        openingTask = nil
         withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
             openingVisible = false
         }
