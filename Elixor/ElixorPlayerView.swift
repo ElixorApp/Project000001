@@ -1682,9 +1682,13 @@ private struct ElixorTheatreHandoffView: View {
                         dustDrift = true
                     }
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.05 : 0.25)) {
-                    withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 1.7)) {
-                        cameraPush = true
+                if reduceMotion {
+                    cameraPush = true
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        withAnimation(.easeInOut(duration: 1.7)) {
+                            cameraPush = true
+                        }
                     }
                 }
             }
@@ -1700,7 +1704,8 @@ private struct ElixorTheatreHandoffView: View {
     }
 
     private func completeHandoffWhenReady() {
-        guard isReady, cameraPush, !didCompleteHandoff else { return }
+        guard isReady, !didCompleteHandoff else { return }
+        if !reduceMotion && !cameraPush { return }
         didCompleteHandoff = true
         DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.05 : 0.28)) {
             onComplete()
