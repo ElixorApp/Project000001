@@ -1607,6 +1607,19 @@ struct ElixorPlaybackLaunchView: View {
                 )
                 .transition(.opacity)
                 .zIndex(40)
+            } else if url == nil {
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .tint(Color(red: 0.84, green: 0.70, blue: 0.43))
+                    Text("PREPARING YOUR STREAM")
+                        .font(.system(size: 9, weight: .semibold))
+                        .tracking(2.2)
+                        .foregroundStyle(.white.opacity(0.68))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.ignoresSafeArea())
+                .transition(.opacity)
+                .zIndex(30)
             }
         }
         .onAppear {
@@ -1615,13 +1628,15 @@ struct ElixorPlaybackLaunchView: View {
             ElixorOrientation.set(.landscape)
             openingTask?.cancel()
             let duration: UInt64 = reduceMotion ? 1_400_000_000 : 3_250_000_000
+            sourceReady = (url != nil)
             openingTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: duration)
                 guard !Task.isCancelled else { return }
                 openingAnimationFinished = true
-                // Read the latest state rather than the URL captured when the
-                // launch view first appeared (usually nil while scraping).
-                if sourceReady { finishOpening() }
+                // The cinematic has a fixed duration. If scraping is still in
+                // progress, replace it with a quiet loading state instead of
+                // leaving the Now Playing overlay covering the screen.
+                finishOpening()
             }
         }
         .onChange(of: url) { newURL in
@@ -1641,12 +1656,6 @@ struct ElixorPlaybackLaunchView: View {
     }
 
     private func finishOpening() {
-        // If the user skips before scraping returns a source, keep the Now Playing
-        // surface visible rather than exposing an empty black player.
-        guard url != nil else {
-            openingAnimationFinished = true
-            return
-        }
         openingTask?.cancel()
         openingTask = nil
         withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
@@ -1678,7 +1687,8 @@ enum ElixorOrientation {
             }
         }
 
-        UIDevice.current.setValue(value.rawValue, forKey: "orientation")
-        UIViewController.attemptRotationToDeviceOrientation()
+        // Avoid issuing a second, legacy device-orientation mutation here.
+        // Competing scene-geometry and UIDevice requests can produce a visibly
+        // jerky double-rotation during full-screen presentation.
     }
 }
