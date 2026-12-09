@@ -17,6 +17,7 @@ struct ElixorPlayerView: View {
     let historySeasonNumber: Int?
     let historyEpisodeNumber: Int?
     let historyEpisodeName: String?
+    let startupStartedAt: Date?
     @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
@@ -49,7 +50,7 @@ struct ElixorPlayerView: View {
     @StateObject private var audioPreferences = AudioPreferences.shared
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
-    @State private var controlsVisible = true
+    @State private var controlsVisible = false
     @State private var systemVolume = AVAudioSession.sharedInstance().outputVolume
     @AppStorage("com.elixor.player.videoDisplayMode") private var videoDisplayMode = "fit"
     @State private var hideControlsTask: Task<Void, Never>?
@@ -78,6 +79,7 @@ struct ElixorPlayerView: View {
         historySeasonNumber: Int? = nil,
         historyEpisodeNumber: Int? = nil,
         historyEpisodeName: String? = nil,
+        startupStartedAt: Date? = nil,
         nextEpisode: TMDBEpisode? = nil,
         onPlayNextEpisode: ((TMDBEpisode) -> Void)? = nil
     ) {
@@ -88,6 +90,7 @@ struct ElixorPlayerView: View {
         self.historySeasonNumber = historySeasonNumber
         self.historyEpisodeNumber = historyEpisodeNumber
         self.historyEpisodeName = historyEpisodeName
+        self.startupStartedAt = startupStartedAt
         self.nextEpisode = nextEpisode
         self.onPlayNextEpisode = onPlayNextEpisode
         self._streams = streams
@@ -130,6 +133,12 @@ struct ElixorPlayerView: View {
                 .onTapGesture { toggleControls() }
 
             overlay
+
+            if shouldShowStartupOverlay {
+                playbackStartupOverlay
+                    .transition(.opacity)
+                    .zIndex(25)
+            }
 
             if isCinemaOpeningVisible {
                 ElixorCinemaOpeningView(
@@ -233,7 +242,7 @@ struct ElixorPlayerView: View {
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showPlayerSettings)
         .preferredColorScheme(.dark)
         .onAppear {
-            revealControls()
+            controlsVisible = false
             if let historyTitle, !historyTitle.isTV {
                 watchHistory.recordMoviePlaybackStarted(for: historyTitle)
             }
@@ -1077,8 +1086,8 @@ struct ElixorPlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
-        .opacity(controlsVisible && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
-        .allowsHitTesting(controlsVisible && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
+        .opacity((controller.error != nil || (controlsVisible && controller.loadedFileCount > 0 && !isCinemaOpeningVisible)) && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
+        .allowsHitTesting((controller.error != nil || (controlsVisible && controller.loadedFileCount > 0 && !isCinemaOpeningVisible)) && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
         .background {
             VStack {
                 LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom).frame(height: 118)
@@ -1094,7 +1103,10 @@ struct ElixorPlayerView: View {
         guard !didPresentCinemaOpening else { return }
         didPresentCinemaOpening = true
 
-        guard cinemaOpening != "off" else { return }
+        guard cinemaOpening != "off" else {
+            revealControls()
+            return
+        }
 
         hideControlsTask?.cancel()
         withAnimation(.easeOut(duration: 0.18)) {
@@ -1418,7 +1430,46 @@ struct ElixorPlayerView: View {
         .buttonStyle(.plain)
     }
 
+    private var shouldShowStartupOverlay: Bool {
+        guard let startupStartedAt, controller.error == nil, !isCinemaOpeningVisible else { return false }
+        return controller.position < 0.25
+    }
+
+    private var playbackStartupOverlay: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let elapsed = max(0, Int(context.date.timeIntervalSince(startupStartedAt ?? context.date)))
+            let minutes = elapsed / 60
+            let seconds = elapsed % 60
+            VStack(spacing: 18) {
+                Text("ELIXOR")
+                    .font(.system(size: 12, weight: .bold, design: .serif))
+                    .tracking(5)
+                    .foregroundStyle(Color(red: 0.86, green: 0.72, blue: 0.48))
+                ProgressView().tint(Color(red: 0.86, green: 0.72, blue: 0.48)).scaleEffect(1.15)
+                Text(controller.loadedFileCount > 0 ? "Buffering your movie" : "Connecting to stream")
+                    .font(.system(size: 17, weight: .semibold, design: .serif))
+                    .foregroundStyle(.white)
+                Text(String(format: "%02d:%02d", minutes, seconds))
+                    .font(.system(size: 30, weight: .light, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Color(red: 0.90, green: 0.78, blue: 0.56))
+                Text("TIME ELAPSED")
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(2.5)
+                    .foregroundStyle(.white.opacity(0.48))
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 30)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black.opacity(0.78))
+        }
+    }
+
     private func toggleControls() {
+        guard controller.loadedFileCount > 0, !isCinemaOpeningVisible else { return }
         if controlsVisible {
             hideControlsTask?.cancel()
             withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = false }
