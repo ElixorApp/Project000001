@@ -1607,6 +1607,7 @@ struct ElixorTitleDetailView: View {
         } message: {
             Text(playbackError ?? "Something went wrong.")
         }
+        // Keep the launch container full-screen; the player owns the MPV surface beneath the theater handoff.
         .fullScreenCover(isPresented: $showPlayer) {
             ElixorPlaybackLaunchView(
                 url: streamURL,
