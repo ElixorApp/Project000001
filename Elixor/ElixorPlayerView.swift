@@ -1433,7 +1433,7 @@ private struct SystemVolumeSlider: UIViewRepresentable {
 
 // MARK: - Elixor Cinema Opening
 
-private struct ElixorCinemaOpeningView: View {
+private struct ElixorNowPlayingView: View {
     let title: String
     let backdropURL: URL?
     let onSkip: () -> Void
@@ -1490,7 +1490,7 @@ private struct ElixorCinemaOpeningView: View {
                     endPoint: .bottom
                 )
 
-                // A restrained gold lens flare sweeps across the title as it resolves.
+                // Keep the original gold light sweep as the Now Playing signature animation.
                 Rectangle()
                     .fill(LinearGradient(
                         colors: [.clear, ivory.opacity(0.08), gold.opacity(0.55), ivory.opacity(0.12), .clear],
@@ -1524,14 +1524,14 @@ private struct ElixorCinemaOpeningView: View {
                                 .overlay(Capsule().stroke(.white.opacity(0.20), lineWidth: 0.7))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Skip cinema opening")
+                        .accessibilityLabel("Skip animation")
                     }
                     .padding(.top, max(geometry.safeAreaInsets.top + 14, 30))
 
                     Spacer()
 
                     VStack(alignment: .leading, spacing: 13) {
-                        Text("NOW SHOWING")
+                        Text("NOW PLAYING")
                             .font(.system(size: 9, weight: .semibold))
                             .tracking(3.1)
                             .foregroundStyle(gold)
@@ -1555,17 +1555,7 @@ private struct ElixorCinemaOpeningView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 54)
 
-                    HStack {
-                        Text("YOUR PERSONAL CINEMA")
-                            .font(.system(size: 8, weight: .medium))
-                            .tracking(2.4)
-                            .foregroundStyle(ivory.opacity(0.42))
-                        Spacer()
-                        Circle()
-                            .fill(gold.opacity(0.7))
-                            .frame(width: 4, height: 4)
-                    }
-                    .padding(.bottom, max(geometry.safeAreaInsets.bottom + 18, 34))
+                    Spacer(minLength: max(geometry.safeAreaInsets.bottom + 18, 34))
                 }
                 .padding(.horizontal, 27)
             }
@@ -1600,8 +1590,7 @@ private struct ElixorCinemaOpeningView: View {
 }
 
 
-// Compatibility launch container retained by the current Discovery flow.
-// Playback and the original cinema-opening animation remain owned by ElixorPlayerView.
+// Presents the Now Playing opening immediately, then hands off to the MPV player.
 struct ElixorPlaybackLaunchView: View {
     let url: URL?
     let title: String
@@ -1617,6 +1606,7 @@ struct ElixorPlaybackLaunchView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingVisible = true
+    @State private var openingAnimationFinished = false
     @State private var openingTask: Task<Void, Never>?
 
     var body: some View {
@@ -1640,7 +1630,7 @@ struct ElixorPlaybackLaunchView: View {
             }
 
             if openingVisible {
-                ElixorCinemaOpeningView(
+                ElixorNowPlayingView(
                     title: title,
                     backdropURL: historyTitle?.backdropURL,
                     onSkip: finishOpening
@@ -1650,12 +1640,22 @@ struct ElixorPlaybackLaunchView: View {
             }
         }
         .onAppear {
+            // Rotate as soon as Play presents this launch surface, while source
+            // discovery continues in the background.
             ElixorOrientation.set(.landscape)
             openingTask?.cancel()
             let duration: UInt64 = reduceMotion ? 1_400_000_000 : 3_250_000_000
             openingTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: duration)
                 guard !Task.isCancelled else { return }
+                openingAnimationFinished = true
+                if url != nil { finishOpening() }
+            }
+        }
+        .onChange(of: url) { newURL in
+            // Never reveal an empty player: keep the Now Playing card up until
+            // the first playable source is ready.
+            if newURL != nil && openingAnimationFinished {
                 finishOpening()
             }
         }
