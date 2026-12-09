@@ -185,10 +185,18 @@ struct ElixorDiscoveryView: View {
     }
 
     private var discoveryMasthead: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 10) {
+            Image("ElixorAppIcon")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 30, height: 30)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 0.8))
+                .accessibilityLabel("Elixor app icon")
+
             Text("YOUR NEXT FAVORITE STARTS HERE")
                 .font(.system(size: 9, weight: .bold))
-                .tracking(2.5)
+                .tracking(2.2)
                 .foregroundStyle(accent.opacity(0.9))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -713,7 +721,7 @@ struct ElixorDiscoveryView: View {
 
     private var worldsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            editorialHeading(eyebrow: "THE ELIXOR COLLECTION", title: "Enter a world", detail: "Four signature worlds, always here")
+            editorialHeading(eyebrow: "EXPLORE BY MOOD", title: "Worlds", detail: "Four signature worlds, always here")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 11) {
                     worldTile("After Dark", detail: "Mystery · Thriller", symbol: "moon.stars.fill", artwork: worldArtwork["After Dark"], colors: [Color(red: 0.20, green: 0.17, blue: 0.34), Color(red: 0.06, green: 0.08, blue: 0.15)]) { chooseWorld("Mystery") }
