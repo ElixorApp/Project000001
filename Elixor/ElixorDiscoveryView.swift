@@ -2483,7 +2483,7 @@ struct ElixorTitleDetailView: View {
     }
 
     private func playbackPreparationOverlay(startedAt: Date) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(PeriodicTimelineSchedule(from: Date(), by: 1)) { context in
             let elapsed = max(0, Int(context.date.timeIntervalSince(startedAt)))
             VStack(spacing: 14) {
                 Text("ELIXOR")
