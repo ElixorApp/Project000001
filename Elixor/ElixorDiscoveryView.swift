@@ -1445,11 +1445,6 @@ struct ElixorTitleDetailView: View {
             }
             .ignoresSafeArea(edges: .top)
 
-            if isPreparingPlayback && !showPlayer, let playbackStartupDate {
-                playbackPreparationOverlay(startedAt: playbackStartupDate)
-                    .transition(.opacity)
-                    .zIndex(40)
-            }
         }
         .alert("Unable to play title", isPresented: Binding(
             get: { playbackError != nil },
