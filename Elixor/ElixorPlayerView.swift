@@ -1612,6 +1612,7 @@ private struct ElixorTheatreHandoffView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cameraPush = false
+    @State private var cameraPushStartedAt: Date?
     @State private var projectorPulse = false
     @State private var dustDrift = false
     @State private var didCompleteHandoff = false
@@ -1683,13 +1684,21 @@ private struct ElixorTheatreHandoffView: View {
                     }
                 }
                 if reduceMotion {
+                    cameraPushStartedAt = Date()
                     cameraPush = true
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        cameraPushStartedAt = Date()
                         withAnimation(.easeInOut(duration: 1.7)) {
                             cameraPush = true
                         }
                     }
+                }
+                // The player can become ready before this overlay is mounted.
+                // Re-check after its initial state and camera-push state settle;
+                // relying only on onChange can miss an already-true initial value.
+                DispatchQueue.main.async {
+                    completeHandoffWhenReady()
                 }
             }
             .onChange(of: isReady) { ready in
@@ -1707,7 +1716,11 @@ private struct ElixorTheatreHandoffView: View {
         guard isReady, !didCompleteHandoff else { return }
         if !reduceMotion && !cameraPush { return }
         didCompleteHandoff = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.05 : 0.28)) {
+        // cameraPush flips at animation start, not at its final frame. Wait out
+        // the remaining push so the theater never freezes or cuts off mid-motion.
+        let elapsed = cameraPushStartedAt.map { Date().timeIntervalSince($0) } ?? 0
+        let remainingPush = reduceMotion ? 0 : max(0, 1.7 - elapsed)
+        DispatchQueue.main.asyncAfter(deadline: .now() + remainingPush + (reduceMotion ? 0.05 : 0.28)) {
             onComplete()
         }
     }
