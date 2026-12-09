@@ -276,6 +276,35 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Verify Discovery icon, app icon, and landscape orientation in the built app
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/Elixor.app"
+          ASSETS="$APP/Assets.car"
+          INFO="$APP/Info.plist"
+          test -s "$ASSETS"
+          test -s "$INFO"
+          xcrun --find assetutil >/dev/null
+          xcrun assetutil --info "$ASSETS" > /tmp/elixor-assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import plistlib
+
+          assets = json.loads(Path("/tmp/elixor-assets.json").read_text())
+          names = {item.get("Name") for item in assets if isinstance(item, dict)}
+          if "ElixorAppIcon" not in names:
+              raise SystemExit("FAIL: ElixorAppIcon is missing from the compiled asset catalog.")
+          if "AppIcon" not in names:
+              raise SystemExit("FAIL: AppIcon is missing from the compiled asset catalog.")
+          info = plistlib.loads(Path("build/Build/Products/Release-iphoneos/Elixor.app/Info.plist").read_bytes())
+          orientations = set(info.get("UISupportedInterfaceOrientations", []))
+          required = {"UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}
+          if not required.issubset(orientations):
+              raise SystemExit("FAIL: built Info.plist does not support portrait and both landscape orientations.")
+          print("PASS: Discovery icon, iOS app icon, and landscape orientation are present in the built app.")
+          PY
+
       - name: Inject and verify TMDB token in app bundle
         env:
           TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
