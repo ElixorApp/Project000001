@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var selectedTab = "Home"
+    @Namespace private var navNamespace
+    @State private var navShimmerOffset: CGFloat = -1.8
     @State private var showingProfileChooser = false
     @State private var newProfileName = ""
     @State private var profileStatus = ""
@@ -81,31 +83,18 @@ struct ContentView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11)
-                        .fill(Color.white.opacity(0.045))
-                        .frame(width: 42, height: 42)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 11)
-                                .strokeBorder(accent.opacity(0.55), lineWidth: 1)
-                        }
-                    Text("e")
-                        .font(.system(size: 31, weight: .medium, design: .serif))
-                        .italic()
-                        .foregroundStyle(accent)
-                        .offset(y: -2)
-                }
+                Image("ElixorAppIcon")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("elixor")
-                        .font(.system(size: 27, weight: .medium, design: .serif))
-                        .tracking(0.8)
-                        .foregroundStyle(Color(red: 0.96, green: 0.95, blue: 0.92))
-                    Text("YOUR PERSONAL CINEMA")
-                        .font(.system(size: 7, weight: .bold))
-                        .tracking(2.05)
-                        .foregroundStyle(accent.opacity(0.82))
-                }
+                Image("ElixorWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 205, maxHeight: 48, alignment: .leading)
+                    .accessibilityLabel("Elixor — Your Personal Cinema")
             }
 
             Spacer()
@@ -427,32 +416,76 @@ struct ContentView: View {
     }
 
     private var bottomNavigation: some View {
-        HStack(spacing: 0) {
-            navigationItem("Home", icon: "house")
+        HStack(spacing: 5) {
+            navigationItem("Home", icon: "house.fill")
             navigationItem("Search", icon: "magnifyingglass")
-            navigationItem("Library", icon: "rectangle.stack")
+            navigationItem("Library", icon: "rectangle.stack.fill")
             navigationItem("Profile", icon: "person.crop.circle")
         }
-        .padding(.top, 12)
-        .padding(.bottom, 9)
-        .background(Color(red: 0.035, green: 0.044, blue: 0.070))
-        .overlay(alignment: .top) {
-            Rectangle().fill(.white.opacity(0.07)).frame(height: 1)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .background {
+            Capsule().fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(LinearGradient(colors: [Color(red: 0.10, green: 0.11, blue: 0.15).opacity(0.97), Color(red: 0.035, green: 0.044, blue: 0.070).opacity(0.98)], startPoint: .top, endPoint: .bottom)))
+                .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.045)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+                .shadow(color: .black.opacity(0.42), radius: 18, x: 0, y: 8)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 5)
+        .background {
+            LinearGradient(colors: [background.opacity(0), background.opacity(0.92), background], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .onAppear {
+            withAnimation(.linear(duration: 3.1).repeatForever(autoreverses: false)) { navShimmerOffset = 1.8 }
         }
     }
 
     private func navigationItem(_ title: String, icon: String) -> some View {
-        Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { selectedTab = title }
+        let isSelected = selectedTab == title
+        return Button {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) { selectedTab = title }
         } label: {
-            VStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .medium))
-                Text(title)
-                    .font(.system(size: 10, weight: selectedTab == title ? .bold : .medium))
+            ZStack {
+                if isSelected {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay {
+                            Capsule().fill(LinearGradient(colors: [Color(red: 1.0, green: 0.91, blue: 0.70).opacity(0.40), accent.opacity(0.20), Color.white.opacity(0.035)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        }
+                        .overlay {
+                            Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.78), accent.opacity(0.55), Color.white.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                        }
+                        .shadow(color: accent.opacity(0.20), radius: 8, x: 0, y: 2)
+                        .frame(width: 112, height: 52)
+                        .matchedGeometryEffect(id: "bottom-active-pill", in: navNamespace)
+                        .overlay {
+                            GeometryReader { geometry in
+                                LinearGradient(
+                                    colors: [.clear, Color.white.opacity(0.30), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: geometry.size.width * 0.42)
+                                .offset(x: navShimmerOffset * geometry.size.width)
+                                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                                .mask(Capsule())
+                            }
+                        }
+                }
+                VStack(spacing: 4) {
+                    Image(systemName: icon)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.50))
+                        .frame(height: 30)
+                    Text(title)
+                        .font(.system(size: 9, weight: isSelected ? .bold : .medium))
+                        .foregroundStyle(isSelected ? Color(red: 0.96, green: 0.88, blue: 0.70) : Color.white.opacity(0.48))
+                }
             }
-            .foregroundStyle(selectedTab == title ? accent : .gray)
             .frame(maxWidth: .infinity)
+            .frame(height: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

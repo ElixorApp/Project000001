@@ -17,16 +17,14 @@ struct ElixorPlayerView: View {
     let historySeasonNumber: Int?
     let historyEpisodeNumber: Int?
     let historyEpisodeName: String?
+    let startupStartedAt: Date?
     @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
-    @AppStorage("com.elixor.player.cinemaOpening") private var cinemaOpening = "cinematic"
     @State private var didApplyResumePosition = false
-    @State private var isCinemaOpeningVisible = false
-    @State private var didPresentCinemaOpening = false
-    @State private var cinemaOpeningTask: Task<Void, Never>?
+    @State private var didLogStartupCompletion = false
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -49,7 +47,7 @@ struct ElixorPlayerView: View {
     @StateObject private var audioPreferences = AudioPreferences.shared
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
-    @State private var controlsVisible = true
+    @State private var controlsVisible = false
     @State private var systemVolume = AVAudioSession.sharedInstance().outputVolume
     @AppStorage("com.elixor.player.videoDisplayMode") private var videoDisplayMode = "fit"
     @State private var hideControlsTask: Task<Void, Never>?
@@ -78,6 +76,7 @@ struct ElixorPlayerView: View {
         historySeasonNumber: Int? = nil,
         historyEpisodeNumber: Int? = nil,
         historyEpisodeName: String? = nil,
+        startupStartedAt: Date? = nil,
         nextEpisode: TMDBEpisode? = nil,
         onPlayNextEpisode: ((TMDBEpisode) -> Void)? = nil
     ) {
@@ -88,6 +87,7 @@ struct ElixorPlayerView: View {
         self.historySeasonNumber = historySeasonNumber
         self.historyEpisodeNumber = historyEpisodeNumber
         self.historyEpisodeName = historyEpisodeName
+        self.startupStartedAt = startupStartedAt
         self.nextEpisode = nextEpisode
         self.onPlayNextEpisode = onPlayNextEpisode
         self._streams = streams
@@ -130,16 +130,6 @@ struct ElixorPlayerView: View {
                 .onTapGesture { toggleControls() }
 
             overlay
-
-            if isCinemaOpeningVisible {
-                ElixorCinemaOpeningView(
-                    title: title,
-                    backdropURL: historyTitle?.backdropURL,
-                    onSkip: finishCinemaOpening
-                )
-                .transition(.opacity)
-                .zIndex(30)
-            }
 
             if isIntroSkipVisible || isCreditsSkipVisible {
                 Button {
@@ -233,17 +223,13 @@ struct ElixorPlayerView: View {
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showPlayerSettings)
         .preferredColorScheme(.dark)
         .onAppear {
-            revealControls()
+            controlsVisible = false
             if let historyTitle, !historyTitle.isTV {
                 watchHistory.recordMoviePlaybackStarted(for: historyTitle)
             }
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
-                beginCinemaOpeningIfNeeded()
             }
-        }
-        .onDisappear {
-            cinemaOpeningTask?.cancel()
         }
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled && !didRequestNextEpisode { beginNextEpisodeCountdownIfReady() }
@@ -260,7 +246,9 @@ struct ElixorPlayerView: View {
         }
         .onChange(of: controller.loadedFileCount) { count in
             if count > 0 {
-                beginCinemaOpeningIfNeeded()
+                if let startupStartedAt {
+                    ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FILE_LOADED elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s")
+                }
                 if isEpisodeHandoffLoading {
                     // Do not unlock autoplay merely because MPV reports a loaded file;
                     // the previous episode can still be reporting its final position.
@@ -273,6 +261,10 @@ struct ElixorPlayerView: View {
             showFallbackNotice("Source switched automatically")
         }
         .onChange(of: controller.position) { position in
+            if position >= 0.25, !didLogStartupCompletion, let startupStartedAt {
+                didLogStartupCompletion = true
+                ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FIRST_PROGRESS elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s position=\(String(format: "%.2f", position))")
+            }
             updateSkipSegmentVisibility(for: position)
             if isEpisodeHandoffLoading && controller.duration > 0 && position < 5 {
                 isEpisodeHandoffLoading = false
@@ -477,90 +469,10 @@ struct ElixorPlayerView: View {
                 Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
                 Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("CINEMA OPENING")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.58))
-                    Toggle("Cinema opening", isOn: Binding(
-                        get: { cinemaOpening != "off" },
-                        set: { cinemaOpening = $0 ? "cinematic" : "off" }
-                    ))
-                    .tint(Color(red: 0.84, green: 0.70, blue: 0.43))
-                    Text("A short cinematic title reveal appears when playback starts. It never pauses the stream.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.48))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Divider().overlay(.white.opacity(0.12))
-                VStack(alignment: .leading, spacing: 9) {
-                    Text("DEVELOPER DIAGNOSTICS")
-                        .font(.system(size: 10, weight: .bold)).tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.52))
-                    Text("Tests indexed seeks for actual subtitle packets at 10%, 50%, and 90% of the active source. Read-only; capped at 8 MiB of AVIO reads, 2 MiB per seek, and 12 seconds.")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button {
-                        controller.runSubtitleExtractionProbe()
-                    } label: {
-                        HStack(spacing: 9) {
-                            if controller.isSubtitleProbeRunning {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "waveform.path")
-                            }
-                            Text(controller.isSubtitleProbeRunning ? "Testing subtitle seeks…" : "Run subtitle seek benchmark")
-                            Spacer()
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .background(.blue.opacity(0.22), in: RoundedRectangle(cornerRadius: 11))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(controller.isSubtitleProbeRunning)
-                    if !controller.subtitleProbeReport.isEmpty {
-                        Text(controller.subtitleProbeReport)
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.78))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Button {
-                        controller.runPGSSidecarPlaybackTest()
-                    } label: {
-                        HStack(spacing: 9) {
-                            if controller.isSubtitleProbeRunning {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "captions.bubble")
-                            }
-                            Text(controller.isSubtitleProbeRunning ? "Extracting PGS sidecar…" : "Test extracted PGS sidecar")
-                            Spacer()
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .background(.purple.opacity(0.22), in: RoundedRectangle(cornerRadius: 11))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(controller.isSubtitleProbeRunning)
-                    Text("Select an embedded PGS subtitle first. This extracts and validates a short local SUP sidecar, then loads it as a separate subtitle without changing the normal track-selection path.")
-                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Both test results are also written to Playback Diagnostics. Keep this panel open until the test finishes.")
-                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Divider().overlay(.white.opacity(0.12))
-                Text("These preferences are saved on this device.").font(.system(size: 10)).foregroundStyle(.white.opacity(0.52))
             }
         }
     }
+
     private func subtitleSettingsPanel(in size: CGSize) -> some View {
         floatingSettingsPanel(title: "Subtitle Settings", subtitle: "Customize how subtitles appear", size: size) {
             VStack(alignment: .leading, spacing: 14) {
@@ -1077,8 +989,8 @@ struct ElixorPlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
-        .opacity(controlsVisible && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
-        .allowsHitTesting(controlsVisible && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
+        .opacity((controller.error != nil || (controlsVisible && controller.loadedFileCount > 0)) && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel ? 1 : 0)
+        .allowsHitTesting((controller.error != nil || (controlsVisible && controller.loadedFileCount > 0)) && !showSources && !showSubtitles && !showSubtitleSettings && !showSubtitleTracks && !showPlayerSettings && !showAudioPanel)
         .background {
             VStack {
                 LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .top, endPoint: .bottom).frame(height: 118)
@@ -1088,47 +1000,6 @@ struct ElixorPlayerView: View {
             .ignoresSafeArea().opacity(controlsVisible ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
-    }
-
-    private func beginCinemaOpeningIfNeeded() {
-        guard !didPresentCinemaOpening else { return }
-        didPresentCinemaOpening = true
-
-        guard cinemaOpening != "off" else { return }
-
-        hideControlsTask?.cancel()
-        withAnimation(.easeOut(duration: 0.18)) {
-            controlsVisible = false
-            isCinemaOpeningVisible = true
-        }
-
-        let duration: UInt64 = reduceMotion ? 1_150_000_000 : 2_250_000_000
-        cinemaOpeningTask?.cancel()
-        cinemaOpeningTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: duration)
-            guard !Task.isCancelled else { return }
-            finishCinemaOpening()
-        }
-    }
-
-    private func finishCinemaOpening() {
-        cinemaOpeningTask?.cancel()
-        cinemaOpeningTask = nil
-
-        // Let the title card clear the screen before revealing the player chrome.
-        // This avoids the controls and moving video being visible through the
-        // final portion of the opening fade.
-        let fadeDuration: UInt64 = reduceMotion ? 120_000_000 : 560_000_000
-        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
-            isCinemaOpeningVisible = false
-        }
-
-        cinemaOpeningTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: fadeDuration)
-            guard !Task.isCancelled else { return }
-            cinemaOpeningTask = nil
-            revealControls()
-        }
     }
 
     private func startIntroLookupIfNeeded() {
@@ -1419,6 +1290,7 @@ struct ElixorPlayerView: View {
     }
 
     private func toggleControls() {
+        guard controller.loadedFileCount > 0 else { return }
         if controlsVisible {
             hideControlsTask?.cancel()
             withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = false }
@@ -1428,8 +1300,12 @@ struct ElixorPlayerView: View {
     }
 
     private func revealControls() {
-        withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = true }
         hideControlsTask?.cancel()
+        guard controller.loadedFileCount > 0 else {
+            controlsVisible = false
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.18)) { controlsVisible = true }
         guard !controller.paused, controller.error == nil else { return }
         hideControlsTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_800_000_000)
@@ -1565,6 +1441,8 @@ private struct ElixorCinemaOpeningView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRevealed = false
     @State private var titleRuleRevealed = false
+    @State private var lightSweepPhase: CGFloat = -1.4
+    @State private var ambientGlow = false
 
     private let gold = Color(red: 0.84, green: 0.70, blue: 0.43)
     private let ivory = Color(red: 0.96, green: 0.94, blue: 0.88)
@@ -1593,6 +1471,14 @@ private struct ElixorCinemaOpeningView: View {
                     .clipped()
                 }
 
+                RadialGradient(
+                    colors: [gold.opacity(ambientGlow ? 0.19 : 0.08), .clear],
+                    center: .init(x: 0.78, y: 0.36),
+                    startRadius: 8,
+                    endRadius: geometry.size.width * 0.78
+                )
+                .blendMode(.screen)
+
                 LinearGradient(
                     stops: [
                         .init(color: .black.opacity(0.58), location: 0),
@@ -1604,15 +1490,28 @@ private struct ElixorCinemaOpeningView: View {
                     endPoint: .bottom
                 )
 
+                // A restrained gold lens flare sweeps across the title as it resolves.
+                Rectangle()
+                    .fill(LinearGradient(
+                        colors: [.clear, ivory.opacity(0.08), gold.opacity(0.55), ivory.opacity(0.12), .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                    .frame(width: 86, height: geometry.size.height * 1.45)
+                    .blur(radius: 15)
+                    .rotationEffect(.degrees(18))
+                    .offset(x: geometry.size.width * lightSweepPhase)
+                    .allowsHitTesting(false)
+                    .blendMode(.screen)
+
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center, spacing: 9) {
-                        Text("e")
-                            .font(.system(size: 22, weight: .regular, design: .serif).italic())
-                            .foregroundStyle(gold)
-                        Text("ELIXOR")
-                            .font(.system(size: 11, weight: .medium, design: .serif))
-                            .tracking(3.8)
-                            .foregroundStyle(ivory.opacity(0.92))
+                        Image("ElixorWordmark")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 142, height: 34)
+                            .blendMode(.screen)
+                            .accessibilityLabel("Elixor")
                         Spacer()
                         Button(action: onSkip) {
                             Text("SKIP")
@@ -1678,6 +1577,7 @@ private struct ElixorCinemaOpeningView: View {
                 if reduceMotion {
                     hasRevealed = true
                     titleRuleRevealed = true
+                    lightSweepPhase = 1.4
                 } else {
                     withAnimation(.easeOut(duration: 1.15)) {
                         hasRevealed = true
@@ -1685,10 +1585,103 @@ private struct ElixorCinemaOpeningView: View {
                     withAnimation(.easeOut(duration: 0.7).delay(0.28)) {
                         titleRuleRevealed = true
                     }
+                    withAnimation(.easeInOut(duration: 2.6)) {
+                        lightSweepPhase = 1.4
+                    }
+                    withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
+                        ambientGlow = true
+                    }
                 }
             }
         }
         .ignoresSafeArea()
         .accessibilityElement(children: .contain)
+    }
+}
+
+
+// Compatibility launch container retained by the current Discovery flow.
+// Playback and the original cinema-opening animation remain owned by ElixorPlayerView.
+struct ElixorPlaybackLaunchView: View {
+    let url: URL?
+    let title: String
+    let historyTitle: TMDBTitle?
+    let resumePosition: Double
+    let historySeasonNumber: Int?
+    let historyEpisodeNumber: Int?
+    let historyEpisodeName: String?
+    let startupStartedAt: Date?
+    let nextEpisode: TMDBEpisode?
+    let onPlayNextEpisode: ((TMDBEpisode) -> Void)?
+    @Binding var streams: [ElixorStreamCandidate]
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var openingVisible = true
+    @State private var openingTask: Task<Void, Never>?
+
+    var body: some View {
+        ZStack {
+            if let url {
+                ElixorPlayerView(
+                    url: url,
+                    title: title,
+                    streams: $streams,
+                    historyTitle: historyTitle,
+                    resumePosition: resumePosition,
+                    historySeasonNumber: historySeasonNumber,
+                    historyEpisodeNumber: historyEpisodeNumber,
+                    historyEpisodeName: historyEpisodeName,
+                    startupStartedAt: startupStartedAt,
+                    nextEpisode: nextEpisode,
+                    onPlayNextEpisode: onPlayNextEpisode
+                )
+            } else {
+                Color.black.ignoresSafeArea()
+            }
+
+            if openingVisible {
+                ElixorCinemaOpeningView(
+                    title: title,
+                    backdropURL: historyTitle?.backdropURL,
+                    onSkip: finishOpening
+                )
+                .transition(.opacity)
+                .zIndex(40)
+            }
+        }
+        .onAppear {
+            ElixorOrientation.set(.landscape)
+            openingTask?.cancel()
+            let duration: UInt64 = reduceMotion ? 1_400_000_000 : 3_250_000_000
+            openingTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: duration)
+                guard !Task.isCancelled else { return }
+                finishOpening()
+            }
+        }
+        .onDisappear {
+            openingTask?.cancel()
+            ElixorOrientation.set(.portrait)
+        }
+        .statusBarHidden(true)
+    }
+
+    private func finishOpening() {
+        openingTask?.cancel()
+        openingTask = nil
+        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
+            openingVisible = false
+        }
+    }
+}
+
+enum ElixorOrientation {
+    case portrait
+    case landscape
+
+    static func set(_ orientation: ElixorOrientation) {
+        let value: UIInterfaceOrientation = orientation == .landscape ? .landscapeRight : .portrait
+        UIDevice.current.setValue(value.rawValue, forKey: "orientation")
+        UIViewController.attemptRotationToDeviceOrientation()
     }
 }

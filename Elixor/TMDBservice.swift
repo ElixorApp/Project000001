@@ -92,6 +92,28 @@ struct IntroDBSegmentsResponse: Decodable {
     let post_credits: IntroDBTimeSegment?
 }
 
+struct TMDBVideosResponse: Decodable {
+    let results: [TMDBVideo]
+}
+
+struct TMDBVideo: Decodable, Identifiable {
+    let id: String
+    let key: String
+    let name: String
+    let site: String
+    let type: String
+    let official: Bool?
+
+    var youtubeURL: URL? {
+        guard site.caseInsensitiveCompare("YouTube") == .orderedSame else { return nil }
+        return URL(string: "https://www.youtube.com/watch?v=\(key)")
+    }
+
+    var thumbnailURL: URL? {
+        URL(string: "https://img.youtube.com/vi/\(key)/hqdefault.jpg")
+    }
+}
+
 // MARK: - Full Title Details
 
 struct TMDBTitleDetails: Decodable {
@@ -549,6 +571,22 @@ final class TMDBService {
         )
 
         return Array(response.cast.prefix(15))
+    }
+
+    func fetchVideos(for title: TMDBTitle) async throws -> [TMDBVideo] {
+        let response: TMDBVideosResponse = try await request(
+            path: "/\(title.mediaType)/\(title.id)/videos"
+        )
+        // Keep Extras focused: only verified official YouTube trailers belong here.
+        return response.results
+            .filter {
+                $0.youtubeURL != nil &&
+                $0.type.caseInsensitiveCompare("Trailer") == .orderedSame &&
+                $0.official == true
+            }
+            .sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
     }
 
     // MARK: Recommendations

@@ -18,6 +18,12 @@ targets:
   Elixor:
     type: application
     platform: iOS
+    info:
+      properties:
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     sources:
       - path: Elixor
         excludes:
@@ -27,6 +33,8 @@ targets:
     resources:
       - path: Elixor/NotoSans-Regular.ttf
       - path: Elixor/NotoSans-OFL.txt
+      - path: Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png
+      - path: Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png
     dependencies:
       - package: MPVKit
         product: MPVKit
@@ -37,6 +45,7 @@ targets:
         # Preserve the existing app identity so upgrades retain the current container and LiveContainer slot.
         PRODUCT_BUNDLE_IDENTIFIER: com.debridstream.ios
         PRODUCT_NAME: Elixor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Elixor
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
