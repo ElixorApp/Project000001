@@ -1454,7 +1454,9 @@ struct ElixorTitleDetailView: View {
         } message: {
             Text(playbackError ?? "Something went wrong.")
         }
-        .fullScreenCover(isPresented: $showPlayer) {
+        .fullScreenCover(isPresented: $showPlayer, onDismiss: {
+            requestPlaybackOrientation(.portrait)
+        }) {
             if let streamURL {
                 ElixorPlayerView(
                     url: streamURL,
@@ -1470,6 +1472,11 @@ struct ElixorTitleDetailView: View {
                     onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
                         Task { await playEpisode(episode) }
                     }
+                )
+            } else {
+                ElixorPlaybackLaunchView(
+                    title: playerDisplayTitle ?? currentTitle.displayTitle,
+                    backdropURL: currentTitle.backdropURL
                 )
             }
         }
@@ -2169,6 +2176,13 @@ struct ElixorTitleDetailView: View {
               let episodeNumber = entry.episodeNumber else { return }
 
         isPreparingPlayback = true
+        playbackStartupDate = Date()
+        playerDisplayTitle = currentTitle.displayTitle
+        playbackError = nil
+        availableStreams = []
+        streamURL = nil
+        requestPlaybackOrientation(.landscape)
+        showPlayer = true
         defer { isPreparingPlayback = false }
 
         let savedEpisodeIsLoaded = episodes.contains {
@@ -2219,6 +2233,8 @@ struct ElixorTitleDetailView: View {
         availableStreams = []
         if !playerAlreadyPresented {
             streamURL = nil
+            requestPlaybackOrientation(.landscape)
+            showPlayer = true
         }
         defer { loadingEpisodeID = nil }
 
@@ -2300,6 +2316,8 @@ struct ElixorTitleDetailView: View {
         playbackError = nil
         availableStreams = []
         streamURL = nil
+        requestPlaybackOrientation(.landscape)
+        showPlayer = true
 
         defer {
             isPreparingPlayback = false
@@ -2319,9 +2337,18 @@ struct ElixorTitleDetailView: View {
         }
 
         if streams.isEmpty && streamURL == nil {
+            showPlayer = false
+            requestPlaybackOrientation(.portrait)
             playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
             playbackStartupDate = nil
         }
+    }
+
+    private func requestPlaybackOrientation(_ orientation: UIInterfaceOrientationMask) {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation))
     }
 
     @MainActor
