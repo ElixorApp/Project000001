@@ -1576,8 +1576,7 @@ struct ElixorPlaybackLaunchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingVisible = true
     @State private var openingAnimationFinished = false
-    @State private var sourceReady = false
-    @State private var openingTask: Task<Void, Never>?
+        @State private var openingTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -1628,7 +1627,6 @@ struct ElixorPlaybackLaunchView: View {
             ElixorOrientation.set(.landscape)
             openingTask?.cancel()
             let duration: UInt64 = reduceMotion ? 1_400_000_000 : 3_250_000_000
-            sourceReady = (url != nil)
             openingTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: duration)
                 guard !Task.isCancelled else { return }
@@ -1643,7 +1641,6 @@ struct ElixorPlaybackLaunchView: View {
             // Keep the launch surface up until a playable source exists. If the
             // animation has already completed, hand off immediately.
             guard newURL != nil else { return }
-            sourceReady = true
             if openingAnimationFinished {
                 finishOpening()
             }
@@ -1672,10 +1669,6 @@ enum ElixorOrientation {
         let mask: UIInterfaceOrientationMask = orientation == .landscape
             ? .landscape
             : .portrait
-        let value: UIInterfaceOrientation = orientation == .landscape
-            ? .landscapeRight
-            : .portrait
-
         // On iOS 16+, request the geometry from the active scene. Merely setting
         // UIDevice.orientation is not sufficient for every SwiftUI presentation.
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
