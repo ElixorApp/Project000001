@@ -1617,11 +1617,11 @@ struct ElixorTitleDetailView: View {
                 historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
                 historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
                 startupStartedAt: playbackStartupDate,
-                streams: $availableStreams,
                 nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
                 onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
                     Task { await playEpisode(episode) }
-                }
+                },
+                streams: $availableStreams
             )
         }
         .task(id: currentTitle.id) { await loadTitleInformation() }
