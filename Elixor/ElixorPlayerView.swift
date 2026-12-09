@@ -468,90 +468,7 @@ struct ElixorPlayerView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
-                Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("CINEMA OPENING")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.58))
-                    Toggle("Cinema opening", isOn: Binding(
-                        get: { cinemaOpening != "off" },
-                        set: { cinemaOpening = $0 ? "cinematic" : "off" }
-                    ))
-                    .tint(Color(red: 0.84, green: 0.70, blue: 0.43))
-                    Text("A short cinematic title reveal appears when playback starts. It never pauses the stream.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.48))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Divider().overlay(.white.opacity(0.12))
-                VStack(alignment: .leading, spacing: 9) {
-                    Text("DEVELOPER DIAGNOSTICS")
-                        .font(.system(size: 10, weight: .bold)).tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.52))
-                    Text("Tests indexed seeks for actual subtitle packets at 10%, 50%, and 90% of the active source. Read-only; capped at 8 MiB of AVIO reads, 2 MiB per seek, and 12 seconds.")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button {
-                        controller.runSubtitleExtractionProbe()
-                    } label: {
-                        HStack(spacing: 9) {
-                            if controller.isSubtitleProbeRunning {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "waveform.path")
-                            }
-                            Text(controller.isSubtitleProbeRunning ? "Testing subtitle seeks…" : "Run subtitle seek benchmark")
-                            Spacer()
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .background(.blue.opacity(0.22), in: RoundedRectangle(cornerRadius: 11))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(controller.isSubtitleProbeRunning)
-                    if !controller.subtitleProbeReport.isEmpty {
-                        Text(controller.subtitleProbeReport)
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.78))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Button {
-                        controller.runPGSSidecarPlaybackTest()
-                    } label: {
-                        HStack(spacing: 9) {
-                            if controller.isSubtitleProbeRunning {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "captions.bubble")
-                            }
-                            Text(controller.isSubtitleProbeRunning ? "Extracting PGS sidecar…" : "Test extracted PGS sidecar")
-                            Spacer()
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .background(.purple.opacity(0.22), in: RoundedRectangle(cornerRadius: 11))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(controller.isSubtitleProbeRunning)
-                    Text("Select an embedded PGS subtitle first. This extracts and validates a short local SUP sidecar, then loads it as a separate subtitle without changing the normal track-selection path.")
-                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Both test results are also written to Playback Diagnostics. Keep this panel open until the test finishes.")
-                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.48))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Divider().overlay(.white.opacity(0.12))
-                Text("These preferences are saved on this device.").font(.system(size: 10)).foregroundStyle(.white.opacity(0.52))
-            }
-        }
+                Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)        }
     }
     private func subtitleSettingsPanel(in size: CGSize) -> some View {
         floatingSettingsPanel(title: "Subtitle Settings", subtitle: "Customize how subtitles appear", size: size) {
@@ -1586,13 +1503,12 @@ private struct ElixorCinemaOpeningView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center, spacing: 9) {
-                        Text("e")
-                            .font(.system(size: 22, weight: .regular, design: .serif).italic())
-                            .foregroundStyle(gold)
-                        Text("ELIXOR")
-                            .font(.system(size: 11, weight: .medium, design: .serif))
-                            .tracking(3.8)
-                            .foregroundStyle(ivory.opacity(0.92))
+                        Image("ElixorWordmark")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 142, height: 34)
+                            .blendMode(.screen)
+                            .accessibilityLabel("Elixor")
                         Spacer()
                         Button(action: onSkip) {
                             Text("SKIP")
