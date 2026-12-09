@@ -287,9 +287,10 @@ struct ElixorPlayerView: View {
                 if let startupStartedAt {
                     ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FILE_LOADED elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s")
                 }
-                if isTheatreHandoffVisible {
+                if theatreHandoffEnabled && isTheatreHandoffVisible {
                     finishTheatreHandoff()
                 } else {
+                    isTheatreHandoffVisible = false
                     beginCinemaOpeningIfNeeded()
                 }
                 if isEpisodeHandoffLoading {
