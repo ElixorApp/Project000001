@@ -1441,9 +1441,7 @@ private struct ElixorNowPlayingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRevealed = false
     @State private var titleRuleRevealed = false
-    @State private var lightSweepPhase: CGFloat = -1.4
-    @State private var ambientGlow = false
-
+        
     private let gold = Color(red: 0.84, green: 0.70, blue: 0.43)
     private let ivory = Color(red: 0.96, green: 0.94, blue: 0.88)
 
@@ -1471,14 +1469,6 @@ private struct ElixorNowPlayingView: View {
                     .clipped()
                 }
 
-                RadialGradient(
-                    colors: [gold.opacity(ambientGlow ? 0.19 : 0.08), .clear],
-                    center: .init(x: 0.78, y: 0.36),
-                    startRadius: 8,
-                    endRadius: geometry.size.width * 0.78
-                )
-                .blendMode(.screen)
-
                 LinearGradient(
                     stops: [
                         .init(color: .black.opacity(0.58), location: 0),
@@ -1489,20 +1479,6 @@ private struct ElixorNowPlayingView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
-
-                // Keep the original gold light sweep as the Now Playing signature animation.
-                Rectangle()
-                    .fill(LinearGradient(
-                        colors: [.clear, ivory.opacity(0.08), gold.opacity(0.55), ivory.opacity(0.12), .clear],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ))
-                    .frame(width: 86, height: geometry.size.height * 1.45)
-                    .blur(radius: 15)
-                    .rotationEffect(.degrees(18))
-                    .offset(x: geometry.size.width * lightSweepPhase)
-                    .allowsHitTesting(false)
-                    .blendMode(.screen)
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center, spacing: 9) {
@@ -1567,19 +1543,12 @@ private struct ElixorNowPlayingView: View {
                 if reduceMotion {
                     hasRevealed = true
                     titleRuleRevealed = true
-                    lightSweepPhase = 1.4
                 } else {
                     withAnimation(.easeOut(duration: 1.15)) {
                         hasRevealed = true
                     }
                     withAnimation(.easeOut(duration: 0.7).delay(0.28)) {
                         titleRuleRevealed = true
-                    }
-                    withAnimation(.easeInOut(duration: 2.6)) {
-                        lightSweepPhase = 1.4
-                    }
-                    withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                        ambientGlow = true
                     }
                 }
             }
