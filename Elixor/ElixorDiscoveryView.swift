@@ -83,20 +83,26 @@ struct ElixorDiscoveryView: View {
                         searchField
                         searchContent
                     } else {
+                        if selectedHomeFilter == "For You", !spotlightItems.isEmpty {
+                            featuredCard(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)])
+                                .id(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)].id)
+                                .transition(.opacity)
+                                .animation(.easeInOut(duration: 0.45), value: spotlightIndex)
+                        }
+
+                        // Curated Worlds must not depend on TMDB's trending request
+                        // succeeding; keep the section visible during loading and
+                        // when the feed endpoint temporarily fails.
+                        if selectedHomeFilter == "For You" {
+                            worldsSection
+                        }
+
                         if isLoading && trending.isEmpty {
                             loadingView
                         } else if let errorMessage, trending.isEmpty {
                             errorView(errorMessage)
                         } else {
-                            if selectedHomeFilter == "For You", !spotlightItems.isEmpty {
-                                featuredCard(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)])
-                                    .id(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)].id)
-                                    .transition(.opacity)
-                                    .animation(.easeInOut(duration: 0.45), value: spotlightIndex)
-                            }
-
                             if selectedHomeFilter == "For You" {
-                                worldsSection
                                 if !watchHistory.continueWatching.isEmpty {
                                     continueWatchingRow
                                 }
@@ -1456,23 +1462,21 @@ struct ElixorTitleDetailView: View {
             Text(playbackError ?? "Something went wrong.")
         }
         .fullScreenCover(isPresented: $showPlayer) {
-            if let streamURL {
-                ElixorPlayerView(
-                    url: streamURL,
-                    title: playerDisplayTitle ?? currentTitle.displayTitle,
-                    streams: $availableStreams,
-                    historyTitle: currentTitle,
-                    resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
-                    historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
-                    historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
-                    historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
-                    startupStartedAt: playbackStartupDate,
-                    nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
-                    onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
-                        Task { await playEpisode(episode) }
-                    }
-                )
-            }
+            ElixorPlaybackLaunchView(
+                url: streamURL,
+                title: playerDisplayTitle ?? currentTitle.displayTitle,
+                historyTitle: currentTitle,
+                resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
+                historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
+                historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
+                historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
+                startupStartedAt: playbackStartupDate,
+                nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
+                onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
+                    Task { await playEpisode(episode) }
+                },
+                streams: $availableStreams
+            )
         }
         .task(id: currentTitle.id) { await loadTitleInformation() }
         .preferredColorScheme(.dark)
