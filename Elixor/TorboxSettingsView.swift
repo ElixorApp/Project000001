@@ -19,6 +19,7 @@ struct TorBoxSettingsView: View {
 
     @ObservedObject private var profiles = ProfileManager.shared
     @ObservedObject private var subtitlePreferences = SubtitlePreferences.shared
+    @AppStorage("com.elixor.player.theatreHandoffEnabled") private var theatreHandoffEnabled = true
     private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
 
     @State private var selectedSettingsSection: String?
@@ -131,7 +132,14 @@ struct TorBoxSettingsView: View {
                 } else if section == "Subtitles" {
                     SubtitleSettingsPanel(style: $subtitlePreferences.style)
                 } else if section == "Playback" {
-                    PlaybackDiagnosticsView()
+                    VStack(alignment: .leading, spacing: 18) {
+                        Toggle("Theatre handoff", isOn: $theatreHandoffEnabled)
+                            .tint(accent)
+                        Text("Show the cinema-room transition while Elixor prepares a stream. It never adds waiting time.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.52))
+                        PlaybackDiagnosticsView()
+                    }
                 } else {
                     aboutSection
                 }
