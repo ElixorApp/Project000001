@@ -33,6 +33,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Overlay current Worlds and editorial Discovery sources from main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          git checkout FETCH_HEAD -- Elixor/ElixorDiscoveryView.swift
+          echo "PASS: using current main Worlds and editorial Discovery UI on the playback branch."
+
       - name: Find MPVKit artifact run
         id: mpvkit-run
         env:
@@ -208,6 +215,30 @@ jobs:
             Tests/ElixorSUPValidatorTests.c \
             -o /tmp/elixor-sup-validator-tests
           /tmp/elixor-sup-validator-tests
+
+      - name: Assemble official Elixor brand asset catalog
+        run: |
+          set -euo pipefail
+          mkdir -p Elixor/Assets.xcassets/ElixorWordmark.imageset
+          mkdir -p Elixor/Assets.xcassets/ElixorAppIcon.imageset
+          mkdir -p Elixor/Assets.xcassets/AppIcon.appiconset
+          test -s Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png
+          test -s Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png
+          cp Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png Elixor/Assets.xcassets/ElixorWordmark.imageset/ElixorWordmark.png
+          cp Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png Elixor/Assets.xcassets/ElixorAppIcon.imageset/ElixorAppIcon.png
+          sips -z 1024 1024 Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png --out Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png >/dev/null
+          cat > Elixor/Assets.xcassets/ElixorWordmark.imageset/Contents.json <<'JSON'
+          {"images":[{"filename":"ElixorWordmark.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}
+          JSON
+          cat > Elixor/Assets.xcassets/ElixorAppIcon.imageset/Contents.json <<'JSON'
+          {"images":[{"filename":"ElixorAppIcon.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}
+          JSON
+          cat > Elixor/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
+          {"images":[{"filename":"ElixorAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}
+          JSON
+          test "$(sips -g pixelWidth Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png | awk '/pixelWidth/ {print $2}')" = "1024"
+          test "$(sips -g pixelHeight Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png | awk '/pixelHeight/ {print $2}')" = "1024"
+          echo "PASS: official Elixor wordmark and 1024px app icon assembled."
 
       - name: Install XcodeGen
         run: brew install xcodegen
