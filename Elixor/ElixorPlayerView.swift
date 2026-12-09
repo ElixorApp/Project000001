@@ -468,8 +468,11 @@ struct ElixorPlayerView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
-                Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)        }
+                Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
+            }
+        }
     }
+
     private func subtitleSettingsPanel(in size: CGSize) -> some View {
         floatingSettingsPanel(title: "Subtitle Settings", subtitle: "Customize how subtitles appear", size: size) {
             VStack(alignment: .leading, spacing: 14) {
