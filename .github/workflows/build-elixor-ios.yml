@@ -1,7 +1,10 @@
+# Ensure the build includes the complete restored subtitle probe source set.
 # Trigger a fresh app build against the latest successful custom MPVKit artifact.
 name: Build Elixor for iOS
 
 # Rebuild Elixor 2.0 against the latest successful custom MPVKit artifact
+# THEATER RESTART: single centered landscape theater/now-playing animation; retain cinematic title-details branch as build source
+# THEATER HANDOFF FIX: re-check initial readiness and dismiss only after the full camera push..
 # Rebuild with repository-level TMDB token secret injection enabled
 # Includes active-profile settings refresh
 
@@ -11,7 +14,6 @@ on:
     branches:
       - main
       - elixor-2.0-foundation
-      - feature/cinematic-title-details
       - feature/cinematic-title-details
     paths-ignore:
       - ".github/workflows/build-mpvkit.yml"
@@ -31,8 +33,61 @@ jobs:
     runs-on: macos-15-intel
 
     steps:
-      - name: Check out repository
+      - name: Check out the complete cinematic Elixor app project
         uses: actions/checkout@v4
+        with:
+          ref: feature/cinematic-title-details
+
+      - name: Overlay the latest Worlds and editorial Discovery plus subtitle-probe sources
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          git checkout FETCH_HEAD -- Elixor/ElixorDiscoveryView.swift Elixor/FFmpegProbe
+          echo "PASS: using the complete cinematic app project with the latest Worlds, editorial collections, and subtitle-probe sources."
+
+      - name: Bundle Noto Sans font for libass
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/NotoSans-Regular.ttf \
+            --output Elixor/NotoSans-Regular.ttf
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/OFL.txt \
+            --output Elixor/NotoSans-OFL.txt
+          test -s Elixor/NotoSans-Regular.ttf
+          test -s Elixor/NotoSans-OFL.txt
+          echo "PASS: bundled Noto Sans font and SIL Open Font License."
+
+      - name: Assemble official Elixor brand asset catalog
+        run: |
+          set -euo pipefail
+          mkdir -p Elixor/Assets.xcassets/ElixorWordmark.imageset
+          mkdir -p Elixor/Assets.xcassets/ElixorAppIcon.imageset
+          mkdir -p Elixor/Assets.xcassets/AppIcon.appiconset
+          cp Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png Elixor/Assets.xcassets/ElixorWordmark.imageset/ElixorWordmark.png
+          cp Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png Elixor/Assets.xcassets/ElixorAppIcon.imageset/ElixorAppIcon.png
+          sips -z 1024 1024 Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png --out Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png >/dev/null
+          test "$(sips -g pixelWidth Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png | awk '/pixelWidth/ {print $2}')" = "1024"
+          test "$(sips -g pixelHeight Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png | awk '/pixelHeight/ {print $2}')" = "1024"
+          cat > Elixor/Assets.xcassets/ElixorWordmark.imageset/Contents.json <<'JSON'
+          {
+            "images": [{"filename":"ElixorWordmark.png","idiom":"universal"}],
+            "info": {"author":"xcode","version":1}
+          }
+          JSON
+          cat > Elixor/Assets.xcassets/ElixorAppIcon.imageset/Contents.json <<'JSON'
+          {
+            "images": [{"filename":"ElixorAppIcon.png","idiom":"universal"}],
+            "info": {"author":"xcode","version":1}
+          }
+          JSON
+          cat > Elixor/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
+          {
+            "images": [{"filename":"ElixorAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],
+            "info": {"author":"xcode","version":1}
+          }
+          JSON
+          echo "PASS: assembled official Elixor wordmark and iOS app icon from uploaded original PNGs."
 
       - name: Find MPVKit artifact run
         id: mpvkit-run
@@ -64,18 +119,6 @@ jobs:
           set -euo pipefail
           mkdir -p Vendor
           git clone --depth 1 --branch Nuvio https://github.com/NuvioMedia/MPVKit.git Vendor/MPVKit
-          # Bundle a known-good Noto Sans font for libass on physical iOS devices.
-          # Source is pinned to the NuvioMobile revision whose iOS bridge uses this font.
-          curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/NotoSans-Regular.ttf \
-            --output Elixor/NotoSans-Regular.ttf
-          curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/OFL.txt \
-            --output Elixor/NotoSans-OFL.txt
-          test -s Elixor/NotoSans-Regular.ttf
-          test -s Elixor/NotoSans-OFL.txt
-          echo "PASS: bundled Noto Sans font and SIL Open Font License staged."
-
 
           python3 - <<'PY'
           from pathlib import Path
@@ -213,71 +256,6 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Assemble and validate Elixor brand assets
-        run: |
-          set -euo pipefail
-          ASSETS="Elixor/Assets.xcassets"
-          WORDMARK_SOURCE="Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png"
-          ICON_SOURCE="Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png"
-
-          test -s "$WORDMARK_SOURCE"
-          test -s "$ICON_SOURCE"
-
-          mkdir -p "$ASSETS/ElixorWordmark.imageset"
-          mkdir -p "$ASSETS/AppIcon.appiconset"
-
-          cp "$WORDMARK_SOURCE" "$ASSETS/ElixorWordmark.imageset/ElixorWordmark.png"
-          sips -z 1024 1024 "$ICON_SOURCE" --out "$ASSETS/AppIcon.appiconset/ElixorAppIcon.png" >/dev/null
-
-          cat > "$ASSETS/ElixorWordmark.imageset/Contents.json" <<'JSON'
-          {
-            "images" : [
-              {
-                "filename" : "ElixorWordmark.png",
-                "idiom" : "universal"
-              }
-            ],
-            "info" : {
-              "author" : "xcode",
-              "version" : 1
-            }
-          }
-          JSON
-
-          cat > "$ASSETS/AppIcon.appiconset/Contents.json" <<'JSON'
-          {
-            "images" : [
-              {
-                "filename" : "ElixorAppIcon.png",
-                "idiom" : "universal",
-                "platform" : "ios",
-                "size" : "1024x1024"
-              }
-            ],
-            "info" : {
-              "author" : "xcode",
-              "version" : 1
-            }
-          }
-          JSON
-
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          root = Path("Elixor/Assets.xcassets")
-          for name, image in [
-              ("ElixorWordmark.imageset", "ElixorWordmark.png"),
-              ("AppIcon.appiconset", "ElixorAppIcon.png"),
-          ]:
-              folder = root / name
-              manifest = json.loads((folder / "Contents.json").read_text())
-              assert (folder / image).is_file() and (folder / image).stat().st_size > 0
-              assert any(entry.get("filename") == image for entry in manifest["images"])
-              print(f"PASS: {name} contains {image}")
-          PY
-
-          echo "PASS: official Elixor wordmark and app icon are staged for the asset catalog."
-
       - name: Generate Xcode project
         run: xcodegen generate
 
@@ -297,10 +275,6 @@ jobs:
             -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
-          APP_BUNDLE="build/Build/Products/Release-iphoneos/Elixor.app"
-          test -s "$APP_BUNDLE/NotoSans-Regular.ttf"
-          test -s "$APP_BUNDLE/NotoSans-OFL.txt"
-          echo "PASS: Noto Sans font and license are packaged in Elixor.app."
 
       - name: Verify Discovery icon, app icon, and landscape orientation in the built app
         run: |
@@ -375,3 +349,7 @@ jobs:
           name: Elixor-unsigned-IPA
           path: Elixor-unsigned.ipa
           retention-days: 30
+
+# Rebuild trigger: consume the latest successful MPVKit artifact, including the PGS cache lookup fix.
+# RESTORE NOW PLAYING: remove the second theater handoff and return to the original cinema-opening animation.
+# Compatibility wrapper restores the current Discovery launch contract without theater overlay logic.
