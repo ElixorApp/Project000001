@@ -19,11 +19,7 @@ targets:
     type: application
     platform: iOS
     info:
-      properties:
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
+      path: Elixor/Info.plist
     sources:
       - path: Elixor
         excludes:
