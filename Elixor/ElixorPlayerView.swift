@@ -24,6 +24,7 @@ struct ElixorPlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @AppStorage("com.elixor.player.cinemaOpening") private var cinemaOpening = "cinematic"
+    @AppStorage("com.elixor.player.theatreHandoffEnabled") private var theatreHandoffEnabled = true
     @State private var didApplyResumePosition = false
     @State private var didLogStartupCompletion = false
     @State private var isCinemaOpeningVisible = false
@@ -141,8 +142,7 @@ struct ElixorPlayerView: View {
                 ElixorTheatreHandoffView(
                     title: title,
                     backdropURL: historyTitle?.backdropURL,
-                    isReady: controller.loadedFileCount > 0,
-                    onComplete: finishTheatreHandoff
+                    isReady: controller.loadedFileCount > 0
                 )
                 .transition(.opacity)
                 .zIndex(25)
@@ -251,14 +251,16 @@ struct ElixorPlayerView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             controlsVisible = false
+            isTheatreHandoffVisible = theatreHandoffEnabled
             if let historyTitle, !historyTitle.isTV {
                 watchHistory.recordMoviePlaybackStarted(for: historyTitle)
             }
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
-                if isTheatreHandoffVisible {
+                if theatreHandoffEnabled && isTheatreHandoffVisible {
                     finishTheatreHandoff()
                 } else {
+                    isTheatreHandoffVisible = false
                     beginCinemaOpeningIfNeeded()
                 }
             }
@@ -510,6 +512,8 @@ struct ElixorPlayerView: View {
                 Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
                 Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
+                Toggle("Theatre handoff", isOn: $theatreHandoffEnabled)
+                    .tint(Color(red: 0.84, green: 0.70, blue: 0.43))
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("CINEMA OPENING")
@@ -1455,7 +1459,7 @@ struct ElixorPlayerView: View {
     }
 
     private var shouldShowStartupOverlay: Bool {
-        guard let startupStartedAt, controller.error == nil, !isCinemaOpeningVisible else { return false }
+        guard startupStartedAt != nil, theatreHandoffEnabled, controller.error == nil, !isCinemaOpeningVisible else { return false }
         return controller.position < 0.25 && isTheatreHandoffVisible
     }
 
@@ -1620,7 +1624,6 @@ private struct ElixorTheatreHandoffView: View {
     let title: String
     let backdropURL: URL?
     let isReady: Bool
-    let onComplete: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cameraPush = false
@@ -1676,26 +1679,16 @@ private struct ElixorTheatreHandoffView: View {
             .clipped()
             .ignoresSafeArea()
             .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
-                    projectorPulse = true
-                }
-                withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) {
-                    dustDrift = true
-                }
-            }
-            .onChange(of: isReady) { ready in
-                guard ready else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.05 : 0.22)) {
-                    withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 1.7)) {
-                        cameraPush = true
+                if !reduceMotion {
+                    withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                        projectorPulse = true
                     }
-                }
-            }
-            .onChange(of: cameraPush) { pushed in
-                if pushed {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.18 : 1.75)) {
-                        onComplete()
+                    withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) {
+                        dustDrift = true
+                    }
+                    // Runs concurrently with real stream preparation; it never gates playback.
+                    withAnimation(.easeInOut(duration: 1.7)) {
+                        cameraPush = true
                     }
                 }
             }
