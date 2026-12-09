@@ -1431,7 +1431,7 @@ private struct SystemVolumeSlider: UIViewRepresentable {
 }
 
 
-// MARK: - Elixor Cinema Opening
+// MARK: - Elixor Now Playing
 
 private struct ElixorNowPlayingView: View {
     let title: String
@@ -1667,6 +1667,12 @@ struct ElixorPlaybackLaunchView: View {
     }
 
     private func finishOpening() {
+        // If the user skips before scraping returns a source, keep the Now Playing
+        // surface visible rather than exposing an empty black player.
+        guard url != nil else {
+            openingAnimationFinished = true
+            return
+        }
         openingTask?.cancel()
         openingTask = nil
         withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
