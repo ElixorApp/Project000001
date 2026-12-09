@@ -2224,6 +2224,9 @@ struct ElixorTitleDetailView: View {
         availableStreams = []
         if !playerAlreadyPresented {
             streamURL = nil
+            // Present the Now Playing launch immediately; stream discovery continues
+            // behind it and the player takes over as soon as a source is selected.
+            showPlayer = true
         }
         defer { loadingEpisodeID = nil }
 
@@ -2259,6 +2262,7 @@ struct ElixorTitleDetailView: View {
         guard playbackRequestID == requestID else { return }
         if streams.isEmpty && streamURL == nil {
             ElixorDiagnostics.shared.log("EPISODE_STREAMS_EMPTY requested=\(episode.displayCode)")
+            if !playerAlreadyPresented { showPlayer = false }
             playbackError = "No playable sources were found for \(episode.displayCode). Check your enabled providers."
             playerDisplayTitle = nil
         }
@@ -2305,6 +2309,8 @@ struct ElixorTitleDetailView: View {
         playbackError = nil
         availableStreams = []
         streamURL = nil
+        // Landscape + Now Playing begin on the tap, not after scraping finishes.
+        showPlayer = true
 
         defer {
             isPreparingPlayback = false
@@ -2324,6 +2330,7 @@ struct ElixorTitleDetailView: View {
         }
 
         if streams.isEmpty && streamURL == nil {
+            showPlayer = false
             playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
             playbackStartupDate = nil
         }
