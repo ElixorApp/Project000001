@@ -213,6 +213,71 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Assemble and validate Elixor brand assets
+        run: |
+          set -euo pipefail
+          ASSETS="Elixor/Assets.xcassets"
+          WORDMARK_SOURCE="Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png"
+          ICON_SOURCE="Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png"
+
+          test -s "$WORDMARK_SOURCE"
+          test -s "$ICON_SOURCE"
+
+          mkdir -p "$ASSETS/ElixorWordmark.imageset"
+          mkdir -p "$ASSETS/AppIcon.appiconset"
+
+          cp "$WORDMARK_SOURCE" "$ASSETS/ElixorWordmark.imageset/ElixorWordmark.png"
+          sips -z 1024 1024 "$ICON_SOURCE" --out "$ASSETS/AppIcon.appiconset/ElixorAppIcon.png" >/dev/null
+
+          cat > "$ASSETS/ElixorWordmark.imageset/Contents.json" <<'JSON'
+          {
+            "images" : [
+              {
+                "filename" : "ElixorWordmark.png",
+                "idiom" : "universal"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          JSON
+
+          cat > "$ASSETS/AppIcon.appiconset/Contents.json" <<'JSON'
+          {
+            "images" : [
+              {
+                "filename" : "ElixorAppIcon.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          JSON
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("Elixor/Assets.xcassets")
+          for name, image in [
+              ("ElixorWordmark.imageset", "ElixorWordmark.png"),
+              ("AppIcon.appiconset", "ElixorAppIcon.png"),
+          ]:
+              folder = root / name
+              manifest = json.loads((folder / "Contents.json").read_text())
+              assert (folder / image).is_file() and (folder / image).stat().st_size > 0
+              assert any(entry.get("filename") == image for entry in manifest["images"])
+              print(f"PASS: {name} contains {image}")
+          PY
+
+          echo "PASS: official Elixor wordmark and app icon are staged for the asset catalog."
+
       - name: Generate Xcode project
         run: xcodegen generate
 
