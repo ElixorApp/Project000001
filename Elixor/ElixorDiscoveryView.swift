@@ -1608,23 +1608,21 @@ struct ElixorTitleDetailView: View {
             Text(playbackError ?? "Something went wrong.")
         }
         .fullScreenCover(isPresented: $showPlayer) {
-            if let streamURL {
-                ElixorPlayerView(
-                    url: streamURL,
-                    title: playerDisplayTitle ?? currentTitle.displayTitle,
-                    streams: $availableStreams,
-                    historyTitle: currentTitle,
-                    resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
-                    historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
-                    historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
-                    historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
-                    startupStartedAt: playbackStartupDate,
-                    nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
-                    onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
-                        Task { await playEpisode(episode) }
-                    }
-                )
-            }
+            ElixorPlaybackLaunchView(
+                url: streamURL,
+                title: playerDisplayTitle ?? currentTitle.displayTitle,
+                historyTitle: currentTitle,
+                resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
+                historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
+                historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
+                historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
+                startupStartedAt: playbackStartupDate,
+                streams: $availableStreams,
+                nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
+                onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
+                    Task { await playEpisode(episode) }
+                }
+            )
         }
         .task(id: currentTitle.id) { await loadTitleInformation() }
         .preferredColorScheme(.dark)
@@ -2316,6 +2314,12 @@ struct ElixorTitleDetailView: View {
     }
 
     @MainActor
+    private func presentTheatreImmediately() {
+        ElixorOrientation.set(.landscape)
+        showPlayer = true
+    }
+
+    @MainActor
     private func playSavedEpisode(_ entry: ElixorWatchHistoryEntry) async {
         guard !isPreparingPlayback,
               let seasonNumber = entry.seasonNumber,
@@ -2347,7 +2351,13 @@ struct ElixorTitleDetailView: View {
     private func playEpisode(_ episode: TMDBEpisode, resumePositionOverride: Double? = nil) async {
         guard loadingEpisodeID == nil else { return }
         loadingEpisodeID = episode.id
-        ElixorOrientation.set(.landscape)
+        let playerAlreadyPresented = showPlayer
+        if !playerAlreadyPresented {
+            playbackStartupDate = Date()
+            streamURL = nil
+            availableStreams = []
+            presentTheatreImmediately()
+        }
         let requestID = UUID()
         playbackRequestID = requestID
         ElixorDiagnostics.shared.log("EPISODE_REQUEST title=\(currentTitle.displayTitle) season=\(episode.season_number) episode=\(episode.episode_number) code=\(episode.displayCode)")
@@ -2369,11 +2379,7 @@ struct ElixorTitleDetailView: View {
         }
         playerDisplayTitle = "\(currentTitle.displayTitle) · \(episode.displayCode) · \(episode.name)"
         playbackError = nil
-        let playerAlreadyPresented = showPlayer
         availableStreams = []
-        if !playerAlreadyPresented {
-            streamURL = nil
-        }
         defer { loadingEpisodeID = nil }
 
         var didSelectInitialStream = false
@@ -2409,6 +2415,8 @@ struct ElixorTitleDetailView: View {
         if streams.isEmpty && streamURL == nil {
             ElixorDiagnostics.shared.log("EPISODE_STREAMS_EMPTY requested=\(episode.displayCode)")
             ElixorOrientation.set(.portrait)
+            showPlayer = false
+            playbackStartupDate = nil
             playbackError = "No playable sources were found for \(episode.displayCode). Check your enabled providers."
             playerDisplayTitle = nil
         }
@@ -2450,7 +2458,6 @@ struct ElixorTitleDetailView: View {
         guard !isPreparingPlayback else { return }
 
         isPreparingPlayback = true
-        ElixorOrientation.set(.landscape)
         playbackStartupDate = Date()
         playerDisplayTitle = nil
         playbackError = nil
@@ -2460,6 +2467,8 @@ struct ElixorTitleDetailView: View {
         defer {
             isPreparingPlayback = false
         }
+
+        presentTheatreImmediately()
 
         let streams = await ElixorPlaybackService.shared.findStreams(
             for: currentTitle
@@ -2476,6 +2485,7 @@ struct ElixorTitleDetailView: View {
 
         if streams.isEmpty && streamURL == nil {
             ElixorOrientation.set(.portrait)
+            showPlayer = false
             playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
             playbackStartupDate = nil
         }
