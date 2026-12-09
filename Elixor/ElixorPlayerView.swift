@@ -257,12 +257,7 @@ struct ElixorPlayerView: View {
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
                 if isTheatreHandoffVisible {
-                    theatreHandoffTask?.cancel()
-                    theatreHandoffTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: reduceMotion ? 250_000_000 : 1_650_000_000)
-                        guard !Task.isCancelled else { return }
-                        finishTheatreHandoff()
-                    }
+                    finishTheatreHandoff()
                 } else {
                     beginCinemaOpeningIfNeeded()
                 }
@@ -291,12 +286,7 @@ struct ElixorPlayerView: View {
                     ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FILE_LOADED elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s")
                 }
                 if isTheatreHandoffVisible {
-                    theatreHandoffTask?.cancel()
-                    theatreHandoffTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: reduceMotion ? 250_000_000 : 1_650_000_000)
-                        guard !Task.isCancelled else { return }
-                        finishTheatreHandoff()
-                    }
+                    finishTheatreHandoff()
                 } else {
                     beginCinemaOpeningIfNeeded()
                 }
@@ -1472,15 +1462,14 @@ struct ElixorPlayerView: View {
     private func finishTheatreHandoff() {
         guard isTheatreHandoffVisible else { return }
         theatreHandoffTask?.cancel()
-        withAnimation(.easeInOut(duration: reduceMotion ? 0.12 : 0.42)) {
+        theatreHandoffTask = nil
+
+        // MPV has confirmed the file is loaded. Clear the theatre immediately;
+        // the animation must never hold playback behind a minimum duration.
+        withAnimation(.easeOut(duration: reduceMotion ? 0.08 : 0.16)) {
             isTheatreHandoffVisible = false
         }
-        theatreHandoffTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: reduceMotion ? 120_000_000 : 440_000_000)
-            guard !Task.isCancelled else { return }
-            theatreHandoffTask = nil
-            beginCinemaOpeningIfNeeded()
-        }
+        beginCinemaOpeningIfNeeded()
     }
 
     private func toggleControls() {
