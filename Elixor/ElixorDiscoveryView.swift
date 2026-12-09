@@ -1609,21 +1609,26 @@ struct ElixorTitleDetailView: View {
         }
         // Keep the launch container full-screen; the player owns the MPV surface beneath the theater handoff.
         .fullScreenCover(isPresented: $showPlayer) {
-            ElixorPlaybackLaunchView(
-                url: streamURL,
-                title: playerDisplayTitle ?? currentTitle.displayTitle,
-                historyTitle: currentTitle,
-                resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
-                historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
-                historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
-                historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
-                startupStartedAt: playbackStartupDate,
-                nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
-                onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
-                    Task { await playEpisode(episode) }
-                },
-                streams: $availableStreams
-            )
+            if let streamURL {
+                ElixorPlaybackLaunchView(
+                    url: streamURL,
+                    title: playerDisplayTitle ?? currentTitle.displayTitle,
+                    historyTitle: currentTitle,
+                    resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
+                    historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
+                    historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
+                    historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
+                    startupStartedAt: playbackStartupDate,
+                    nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
+                    onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
+                        Task { await playEpisode(episode) }
+                    },
+                    streams: $availableStreams
+                )
+            } else {
+                // Keep the full-screen launch surface presented while providers resolve a playable URL.
+                Color.black.ignoresSafeArea()
+            }
         }
         .task(id: currentTitle.id) { await loadTitleInformation() }
         .preferredColorScheme(.dark)
