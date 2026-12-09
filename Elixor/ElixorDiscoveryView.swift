@@ -1609,26 +1609,21 @@ struct ElixorTitleDetailView: View {
         }
         // Keep the launch container full-screen; the player owns the MPV surface beneath the theater handoff.
         .fullScreenCover(isPresented: $showPlayer) {
-            if let streamURL {
-                ElixorPlaybackLaunchView(
-                    url: streamURL,
-                    title: playerDisplayTitle ?? currentTitle.displayTitle,
-                    historyTitle: currentTitle,
-                    resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
-                    historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
-                    historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
-                    historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
-                    startupStartedAt: playbackStartupDate,
-                    nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
-                    onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
-                        Task { await playEpisode(episode) }
-                    },
-                    streams: $availableStreams
-                )
-            } else {
-                // Keep the full-screen launch surface presented while providers resolve a playable URL.
-                Color.black.ignoresSafeArea()
-            }
+            ElixorPlaybackLaunchView(
+                url: streamURL,
+                title: playerDisplayTitle ?? currentTitle.displayTitle,
+                historyTitle: currentTitle,
+                resumePosition: playerDisplayTitle == nil ? effectiveResumePosition : selectedEpisodeResumePosition,
+                historySeasonNumber: playerDisplayTitle == nil ? nil : activeEpisodeSeasonNumber,
+                historyEpisodeNumber: playerDisplayTitle == nil ? nil : activeEpisodeNumber,
+                historyEpisodeName: playerDisplayTitle == nil ? nil : activeEpisodeName,
+                startupStartedAt: playbackStartupDate,
+                nextEpisode: playerDisplayTitle == nil ? nil : nextEpisodeForPlayback,
+                onPlayNextEpisode: playerDisplayTitle == nil ? nil : { episode in
+                    Task { await playEpisode(episode) }
+                },
+                streams: $availableStreams
+            )
         }
         .task(id: currentTitle.id) { await loadTitleInformation() }
         .preferredColorScheme(.dark)
@@ -2320,7 +2315,8 @@ struct ElixorTitleDetailView: View {
     }
 
     @MainActor
-    private func presentTheatreImmediately() {
+    private func presentPlayerImmediately() {
+        // Rotate before presenting the full-screen launch animation or beginning source discovery.
         ElixorOrientation.set(.landscape)
         showPlayer = true
     }
@@ -2333,6 +2329,8 @@ struct ElixorTitleDetailView: View {
 
         isPreparingPlayback = true
         defer { isPreparingPlayback = false }
+
+        if !showPlayer { ElixorOrientation.set(.landscape) }
 
         let savedEpisodeIsLoaded = episodes.contains {
             $0.season_number == seasonNumber && $0.episode_number == episodeNumber
@@ -2356,13 +2354,14 @@ struct ElixorTitleDetailView: View {
     @MainActor
     private func playEpisode(_ episode: TMDBEpisode, resumePositionOverride: Double? = nil) async {
         guard loadingEpisodeID == nil else { return }
+        if !showPlayer { ElixorOrientation.set(.landscape) }
         loadingEpisodeID = episode.id
         let playerAlreadyPresented = showPlayer
         if !playerAlreadyPresented {
             playbackStartupDate = Date()
             streamURL = nil
             availableStreams = []
-            presentTheatreImmediately()
+            presentPlayerImmediately()
         }
         let requestID = UUID()
         playbackRequestID = requestID
