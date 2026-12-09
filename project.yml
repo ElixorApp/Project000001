@@ -18,6 +18,12 @@ targets:
   Elixor:
     type: application
     platform: iOS
+    info:
+      properties:
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     sources:
       - path: Elixor
         excludes:
