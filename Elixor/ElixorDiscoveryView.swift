@@ -2511,7 +2511,7 @@ struct ElixorTitleDetailView: View {
                 }
                 .padding(30)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.black.opacity(0.94).ignoresSafeArea())
+                .background { Color.black.opacity(0.94).ignoresSafeArea() }
             )
         }
     }
