@@ -1576,7 +1576,7 @@ struct ElixorPlaybackLaunchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingVisible = true
     @State private var openingAnimationFinished = false
-        @State private var openingTask: Task<Void, Never>?
+    @State private var openingTimerScheduled = false
 
     var body: some View {
         ZStack {
@@ -1625,15 +1625,18 @@ struct ElixorPlaybackLaunchView: View {
             // Rotate as soon as Play presents this launch surface, while source
             // discovery continues in the background.
             ElixorOrientation.set(.landscape)
-            openingTask?.cancel()
-            let duration: UInt64 = reduceMotion ? 1_400_000_000 : 3_250_000_000
-            openingTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: duration)
-                guard !Task.isCancelled else { return }
+            guard !openingTimerScheduled else { return }
+            openingTimerScheduled = true
+            let duration: TimeInterval = reduceMotion ? 1.4 : 3.25
+            // Use a main-queue deadline rather than a cancellable Swift Task.
+            // SwiftUI can temporarily tear down/rebuild full-screen content
+            // during an orientation transition; that was cancelling the task
+            // before it could dismiss the Now Playing overlay.
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+                guard openingVisible else { return }
                 openingAnimationFinished = true
-                // The cinematic has a fixed duration. If scraping is still in
-                // progress, replace it with a quiet loading state instead of
-                // leaving the Now Playing overlay covering the screen.
+                // Always end the cinematic on schedule. If discovery is still
+                // running, the preparing state replaces it until a URL arrives.
                 finishOpening()
             }
         }
@@ -1646,7 +1649,6 @@ struct ElixorPlaybackLaunchView: View {
             }
         }
         .onDisappear {
-            openingTask?.cancel()
             ElixorOrientation.set(.portrait)
         }
         .statusBarHidden(true)
