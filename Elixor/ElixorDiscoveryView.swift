@@ -2473,7 +2473,7 @@ struct ElixorTitleDetailView: View {
             isPreparingPlayback = false
         }
 
-        presentTheatreImmediately()
+        presentPlayerImmediately()
 
         let streams = await ElixorPlaybackService.shared.findStreams(
             for: currentTitle
