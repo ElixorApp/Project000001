@@ -1445,11 +1445,7 @@ struct ElixorTitleDetailView: View {
             }
             .ignoresSafeArea(edges: .top)
 
-            if isPreparingPlayback && !showPlayer, let playbackStartupDate {
-                playbackPreparationOverlay(startedAt: playbackStartupDate)
-                    .transition(.opacity)
-                    .zIndex(40)
-            }
+
         }
         .alert("Unable to play title", isPresented: Binding(
             get: { playbackError != nil },
@@ -2326,36 +2322,6 @@ struct ElixorTitleDetailView: View {
         if streams.isEmpty && streamURL == nil {
             playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
             playbackStartupDate = nil
-        }
-    }
-
-    private func playbackPreparationOverlay(startedAt: Date) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = max(0, Int(context.date.timeIntervalSince(startedAt)))
-            VStack(spacing: 14) {
-                Text("ELIXOR")
-                    .font(.system(size: 12, weight: .bold, design: .serif))
-                    .tracking(5)
-                    .foregroundStyle(accent)
-                ProgressView().tint(accent).scaleEffect(1.1)
-                Text("Finding your stream")
-                    .font(.system(size: 17, weight: .semibold, design: .serif))
-                    .foregroundStyle(.white)
-                Text(String(format: "%02d:%02d", elapsed / 60, elapsed % 60))
-                    .font(.system(size: 29, weight: .light, design: .rounded).monospacedDigit())
-                    .foregroundStyle(accent)
-                Text("TIME ELAPSED")
-                    .font(.system(size: 9, weight: .semibold))
-                    .tracking(2.5)
-                    .foregroundStyle(.white.opacity(0.48))
-                Text(currentTitle.displayTitle)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .lineLimit(1)
-            }
-            .padding(30)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black.opacity(0.94).ignoresSafeArea())
         }
     }
 
