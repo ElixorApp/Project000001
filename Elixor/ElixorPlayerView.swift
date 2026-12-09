@@ -1755,3 +1755,50 @@ private struct ElixorCinemaOpeningView: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+
+// Compatibility launch container retained by the current Discovery flow.
+// Playback and the original cinema-opening animation remain owned by ElixorPlayerView.
+struct ElixorPlaybackLaunchView: View {
+    let url: URL
+    let title: String
+    let historyTitle: TMDBTitle?
+    let resumePosition: Double
+    let historySeasonNumber: Int?
+    let historyEpisodeNumber: Int?
+    let historyEpisodeName: String?
+    let startupStartedAt: Date?
+    let nextEpisode: TMDBEpisode?
+    let onPlayNextEpisode: ((TMDBEpisode) -> Void)?
+    @Binding var streams: [ElixorStreamCandidate]
+
+    var body: some View {
+        ElixorPlayerView(
+            url: url,
+            title: title,
+            streams: $streams,
+            historyTitle: historyTitle,
+            resumePosition: resumePosition,
+            historySeasonNumber: historySeasonNumber,
+            historyEpisodeNumber: historyEpisodeNumber,
+            historyEpisodeName: historyEpisodeName,
+            startupStartedAt: startupStartedAt,
+            nextEpisode: nextEpisode,
+            onPlayNextEpisode: onPlayNextEpisode
+        )
+        .onAppear { ElixorOrientation.set(.landscape) }
+        .onDisappear { ElixorOrientation.set(.portrait) }
+        .statusBarHidden(true)
+    }
+}
+
+enum ElixorOrientation {
+    case portrait
+    case landscape
+
+    static func set(_ orientation: ElixorOrientation) {
+        let value: UIInterfaceOrientation = orientation == .landscape ? .landscapeRight : .portrait
+        UIDevice.current.setValue(value.rawValue, forKey: "orientation")
+        UIViewController.attemptRotationToDeviceOrientation()
+    }
+}
