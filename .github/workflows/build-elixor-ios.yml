@@ -322,3 +322,4 @@ jobs:
 
 # Rebuild trigger: consume the latest successful MPVKit artifact, including the PGS cache lookup fix.
 # RESTORE NOW PLAYING: remove the second theater handoff and return to the original cinema-opening animation.
+# Compatibility wrapper restores the current Discovery launch contract without theater overlay logic.
