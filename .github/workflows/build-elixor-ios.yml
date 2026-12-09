@@ -12,6 +12,7 @@ on:
       - main
       - elixor-2.0-foundation
       - feature/cinematic-title-details
+      - feature/cinematic-title-details
     paths-ignore:
       - ".github/workflows/build-mpvkit.yml"
   workflow_run:
