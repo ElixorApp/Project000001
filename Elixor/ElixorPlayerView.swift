@@ -1531,15 +1531,6 @@ private struct ElixorCinemaOpeningView: View {
                     Spacer()
 
                     VStack(alignment: .leading, spacing: 13) {
-                        HStack(spacing: 8) {
-                            Capsule().fill(gold.opacity(0.85)).frame(width: 18, height: 1)
-                            Text("A PRIVATE SCREENING")
-                                .font(.system(size: 8, weight: .semibold))
-                                .tracking(2.7)
-                                .foregroundStyle(ivory.opacity(0.58))
-                        }
-                        .opacity(hasRevealed || reduceMotion ? 1 : 0)
-
                         Text("NOW SHOWING")
                             .font(.system(size: 9, weight: .semibold))
                             .tracking(3.1)
