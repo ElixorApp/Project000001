@@ -1576,6 +1576,7 @@ struct ElixorPlaybackLaunchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingVisible = true
     @State private var openingAnimationFinished = false
+    @State private var sourceReady = false
     @State private var openingTask: Task<Void, Never>?
 
     var body: some View {
@@ -1618,13 +1619,17 @@ struct ElixorPlaybackLaunchView: View {
                 try? await Task.sleep(nanoseconds: duration)
                 guard !Task.isCancelled else { return }
                 openingAnimationFinished = true
-                if url != nil { finishOpening() }
+                // Read the latest state rather than the URL captured when the
+                // launch view first appeared (usually nil while scraping).
+                if sourceReady { finishOpening() }
             }
         }
         .onChange(of: url) { newURL in
-            // Never reveal an empty player: keep the Now Playing card up until
-            // the first playable source is ready.
-            if newURL != nil && openingAnimationFinished {
+            // Keep the launch surface up until a playable source exists. If the
+            // animation has already completed, hand off immediately.
+            guard newURL != nil else { return }
+            sourceReady = true
+            if openingAnimationFinished {
                 finishOpening()
             }
         }
@@ -1655,7 +1660,24 @@ enum ElixorOrientation {
     case landscape
 
     static func set(_ orientation: ElixorOrientation) {
-        let value: UIInterfaceOrientation = orientation == .landscape ? .landscapeRight : .portrait
+        let mask: UIInterfaceOrientationMask = orientation == .landscape
+            ? .landscape
+            : .portrait
+        let value: UIInterfaceOrientation = orientation == .landscape
+            ? .landscapeRight
+            : .portrait
+
+        // On iOS 16+, request the geometry from the active scene. Merely setting
+        // UIDevice.orientation is not sufficient for every SwiftUI presentation.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+                print("ELIXOR ORIENTATION: request failed: \\(error.localizedDescription)")
+            }
+            for window in scene.windows {
+                window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+        }
+
         UIDevice.current.setValue(value.rawValue, forKey: "orientation")
         UIViewController.attemptRotationToDeviceOrientation()
     }
