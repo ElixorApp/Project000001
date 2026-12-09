@@ -27,6 +27,8 @@ struct ElixorPlayerView: View {
     @State private var didApplyResumePosition = false
     @State private var didLogStartupCompletion = false
     @State private var isCinemaOpeningVisible = false
+    @State private var isTheatreHandoffVisible = true
+    @State private var theatreHandoffTask: Task<Void, Never>?
     @State private var didPresentCinemaOpening = false
     @State private var cinemaOpeningTask: Task<Void, Never>?
     @StateObject private var controller = MPVVideoController()
@@ -136,9 +138,14 @@ struct ElixorPlayerView: View {
             overlay
 
             if shouldShowStartupOverlay {
-                playbackStartupOverlay
-                    .transition(.opacity)
-                    .zIndex(25)
+                ElixorTheatreHandoffView(
+                    title: title,
+                    backdropURL: historyTitle?.backdropURL,
+                    isReady: controller.loadedFileCount > 0,
+                    onComplete: finishTheatreHandoff
+                )
+                .transition(.opacity)
+                .zIndex(25)
             }
 
             if isCinemaOpeningVisible {
@@ -249,11 +256,21 @@ struct ElixorPlayerView: View {
             }
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
-                beginCinemaOpeningIfNeeded()
+                if isTheatreHandoffVisible {
+                    theatreHandoffTask?.cancel()
+                    theatreHandoffTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: reduceMotion ? 250_000_000 : 1_650_000_000)
+                        guard !Task.isCancelled else { return }
+                        finishTheatreHandoff()
+                    }
+                } else {
+                    beginCinemaOpeningIfNeeded()
+                }
             }
         }
         .onDisappear {
             cinemaOpeningTask?.cancel()
+            theatreHandoffTask?.cancel()
         }
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled && !didRequestNextEpisode { beginNextEpisodeCountdownIfReady() }
@@ -273,7 +290,16 @@ struct ElixorPlayerView: View {
                 if let startupStartedAt {
                     ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FILE_LOADED elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s")
                 }
-                beginCinemaOpeningIfNeeded()
+                if isTheatreHandoffVisible {
+                    theatreHandoffTask?.cancel()
+                    theatreHandoffTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: reduceMotion ? 250_000_000 : 1_650_000_000)
+                        guard !Task.isCancelled else { return }
+                        finishTheatreHandoff()
+                    }
+                } else {
+                    beginCinemaOpeningIfNeeded()
+                }
                 if isEpisodeHandoffLoading {
                     // Do not unlock autoplay merely because MPV reports a loaded file;
                     // the previous episode can still be reporting its final position.
@@ -1440,39 +1466,20 @@ struct ElixorPlayerView: View {
 
     private var shouldShowStartupOverlay: Bool {
         guard let startupStartedAt, controller.error == nil, !isCinemaOpeningVisible else { return false }
-        return controller.position < 0.25
+        return controller.position < 0.25 && isTheatreHandoffVisible
     }
 
-    private var playbackStartupOverlay: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = max(0, Int(context.date.timeIntervalSince(startupStartedAt ?? context.date)))
-            let minutes = elapsed / 60
-            let seconds = elapsed % 60
-            VStack(spacing: 18) {
-                Text("ELIXOR")
-                    .font(.system(size: 12, weight: .bold, design: .serif))
-                    .tracking(5)
-                    .foregroundStyle(Color(red: 0.86, green: 0.72, blue: 0.48))
-                ProgressView().tint(Color(red: 0.86, green: 0.72, blue: 0.48)).scaleEffect(1.15)
-                Text(controller.loadedFileCount > 0 ? "Buffering your movie" : "Connecting to stream")
-                    .font(.system(size: 17, weight: .semibold, design: .serif))
-                    .foregroundStyle(.white)
-                Text(String(format: "%02d:%02d", minutes, seconds))
-                    .font(.system(size: 30, weight: .light, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Color(red: 0.90, green: 0.78, blue: 0.56))
-                Text("TIME ELAPSED")
-                    .font(.system(size: 9, weight: .semibold))
-                    .tracking(2.5)
-                    .foregroundStyle(.white.opacity(0.48))
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 30)
-            .padding(.vertical, 28)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black.opacity(0.78))
+    private func finishTheatreHandoff() {
+        guard isTheatreHandoffVisible else { return }
+        theatreHandoffTask?.cancel()
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.12 : 0.42)) {
+            isTheatreHandoffVisible = false
+        }
+        theatreHandoffTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: reduceMotion ? 120_000_000 : 440_000_000)
+            guard !Task.isCancelled else { return }
+            theatreHandoffTask = nil
+            beginCinemaOpeningIfNeeded()
         }
     }
 
@@ -1617,6 +1624,173 @@ private struct SystemVolumeSlider: UIViewRepresentable {
     }
 }
 
+
+// MARK: - Elixor Theatre Handoff
+
+private struct ElixorTheatreHandoffView: View {
+    let title: String
+    let backdropURL: URL?
+    let isReady: Bool
+    let onComplete: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var cameraPush = false
+    @State private var projectorPulse = false
+    @State private var dustDrift = false
+
+    private let gold = Color(red: 0.84, green: 0.70, blue: 0.43)
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                Color.black
+                // The whole auditorium is one camera plate. The screen stays attached
+                // to the room while the camera pushes toward it.
+                ZStack {
+                    LinearGradient(
+                        colors: [Color(red: 0.10, green: 0.085, blue: 0.075), .black, Color(red: 0.035, green: 0.03, blue: 0.028)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    theatreScreen(width: size.width * 0.72, height: size.height * 0.39)
+                        .position(x: size.width * 0.5, y: size.height * 0.34)
+                    projectorBeam(size: size)
+                    HStack(alignment: .bottom, spacing: size.width * 0.045) {
+                        ForEach(0..<7, id: \.self) { index in
+                            theatreSeat(width: size.width * (index == 3 ? 0.19 : 0.16), height: size.height * (index == 3 ? 0.32 : 0.27))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.horizontal, -size.width * 0.08)
+                    .offset(y: size.height * 0.035)
+                    LinearGradient(colors: [.clear, .black.opacity(0.18), .black.opacity(0.92)], startPoint: .center, endPoint: .bottom)
+                }
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(cameraPush ? 2.65 : 1.0, anchor: UnitPoint(x: 0.5, y: 0.34))
+                .offset(y: cameraPush ? size.height * 0.06 : 0)
+                .animation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 1.7), value: cameraPush)
+
+                VStack {
+                    Spacer()
+                    HStack(spacing: 7) {
+                        Circle().fill(gold).frame(width: 4, height: 4)
+                        Text(isReady ? "PREPARING YOUR SCREENING" : "FINDING YOUR STREAM")
+                            .font(.system(size: 8, weight: .semibold))
+                            .tracking(2.2)
+                            .foregroundStyle(.white.opacity(0.64))
+                    }
+                    .padding(.bottom, max(proxy.safeAreaInsets.bottom + 24, 38))
+                }
+                .opacity(cameraPush ? 0 : 1)
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .ignoresSafeArea()
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                    projectorPulse = true
+                }
+                withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) {
+                    dustDrift = true
+                }
+            }
+            .onChange(of: isReady) { ready in
+                guard ready else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.05 : 0.22)) {
+                    withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 1.7)) {
+                        cameraPush = true
+                    }
+                }
+            }
+            .onChange(of: cameraPush) { pushed in
+                if pushed {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.18 : 1.75)) {
+                        onComplete()
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityLabel("Preparing \(title) in a cinema")
+    }
+
+    private func theatreScreen(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Color(red: 0.018, green: 0.018, blue: 0.02))
+                .shadow(color: gold.opacity(0.24), radius: 25)
+            if let backdropURL {
+                AsyncImage(url: backdropURL) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill().overlay(Color.black.opacity(0.45))
+                    } else { Color(red: 0.035, green: 0.035, blue: 0.04) }
+                }
+                .frame(width: width - 8, height: height - 8)
+                .clipped()
+            }
+            LinearGradient(colors: [.black.opacity(0.18), .clear, .black.opacity(0.62)], startPoint: .top, endPoint: .bottom)
+            VStack(spacing: 12) {
+                Text("NOW SHOWING")
+                    .font(.system(size: 8, weight: .semibold))
+                    .tracking(3.1)
+                    .foregroundStyle(gold)
+                Text(title)
+                    .font(.system(size: 24, weight: .regular, design: .serif))
+                    .foregroundStyle(Color(red: 0.96, green: 0.94, blue: 0.88))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                Capsule().fill(.white.opacity(0.22)).frame(width: width * 0.34, height: 2)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(gold).frame(width: width * 0.11, height: 2)
+                    }
+                Text(isReady ? "THE SHOW IS ABOUT TO BEGIN" : "PLEASE TAKE YOUR SEAT")
+                    .font(.system(size: 7, weight: .medium))
+                    .tracking(1.8)
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+            .padding(16)
+        }
+        .frame(width: width, height: height)
+        .overlay(RoundedRectangle(cornerRadius: 3).stroke(gold.opacity(0.34), lineWidth: 1))
+    }
+
+    private func projectorBeam(size: CGSize) -> some View {
+        GeometryReader { geo in
+            Path { path in
+                path.move(to: CGPoint(x: size.width * 0.5, y: size.height * 0.08))
+                path.addLine(to: CGPoint(x: size.width * 0.12, y: size.height * 0.50))
+                path.addLine(to: CGPoint(x: size.width * 0.88, y: size.height * 0.50))
+                path.closeSubpath()
+            }
+            .fill(LinearGradient(colors: [.white.opacity(projectorPulse ? 0.055 : 0.035), .white.opacity(0.012), .clear], startPoint: .top, endPoint: .bottom))
+            .blur(radius: 9)
+            Circle()
+                .fill(.white.opacity(0.5))
+                .frame(width: 3, height: 3)
+                .position(x: size.width * 0.5, y: size.height * (dustDrift ? 0.27 : 0.22))
+                .opacity(projectorPulse ? 0.45 : 0.18)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func theatreSeat(width: CGFloat, height: CGFloat) -> some View {
+        VStack(spacing: -2) {
+            RoundedRectangle(cornerRadius: width * 0.22)
+                .fill(LinearGradient(colors: [Color(red: 0.20, green: 0.045, blue: 0.04), Color(red: 0.055, green: 0.012, blue: 0.012)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: width * 0.82, height: height * 0.58)
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: width * 0.18).stroke(.white.opacity(0.035), lineWidth: 1)
+                }
+            RoundedRectangle(cornerRadius: width * 0.12)
+                .fill(Color(red: 0.07, green: 0.012, blue: 0.012))
+                .frame(width: width, height: height * 0.48)
+        }
+        .frame(width: width, height: height, alignment: .bottom)
+        .shadow(color: .black.opacity(0.8), radius: 16, x: 0, y: 8)
+    }
+}
 
 // MARK: - Elixor Cinema Opening
 
