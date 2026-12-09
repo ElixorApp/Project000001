@@ -18,6 +18,8 @@ struct ElixorPlayerView: View {
     let historyEpisodeNumber: Int?
     let historyEpisodeName: String?
     let startupStartedAt: Date?
+    let onStartupReady: (() -> Void)?
+    let onStartupError: (() -> Void)?
     @Binding var streams: [ElixorStreamCandidate]
 
     @Environment(\.dismiss) private var dismiss
@@ -26,8 +28,7 @@ struct ElixorPlayerView: View {
     @AppStorage("com.elixor.player.cinemaOpening") private var cinemaOpening = "cinematic"
     @State private var didApplyResumePosition = false
     @State private var didLogStartupCompletion = false
-    @State private var isTheatreHandoffVisible = true
-    @State private var theatreHandoffTask: Task<Void, Never>?
+    @Binding private var isTheatreHandoffVisible: Bool
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -80,6 +81,9 @@ struct ElixorPlayerView: View {
         historyEpisodeNumber: Int? = nil,
         historyEpisodeName: String? = nil,
         startupStartedAt: Date? = nil,
+        isTheatreHandoffVisible: Binding<Bool>? = nil,
+        onStartupReady: (() -> Void)? = nil,
+        onStartupError: (() -> Void)? = nil,
         nextEpisode: TMDBEpisode? = nil,
         onPlayNextEpisode: ((TMDBEpisode) -> Void)? = nil
     ) {
@@ -91,6 +95,9 @@ struct ElixorPlayerView: View {
         self.historyEpisodeNumber = historyEpisodeNumber
         self.historyEpisodeName = historyEpisodeName
         self.startupStartedAt = startupStartedAt
+        self._isTheatreHandoffVisible = isTheatreHandoffVisible ?? .constant(false)
+        self.onStartupReady = onStartupReady
+        self.onStartupError = onStartupError
         self.nextEpisode = nextEpisode
         self.onPlayNextEpisode = onPlayNextEpisode
         self._streams = streams
@@ -133,17 +140,6 @@ struct ElixorPlayerView: View {
                 .onTapGesture { toggleControls() }
 
             overlay
-
-            if shouldShowStartupOverlay {
-                ElixorTheatreHandoffView(
-                    title: title,
-                    backdropURL: historyTitle?.backdropURL,
-                    isReady: controller.loadedFileCount > 0,
-                    onComplete: finishTheatreHandoff
-                )
-                .transition(.opacity)
-                .zIndex(25)
-            }
 
             if isIntroSkipVisible || isCreditsSkipVisible {
                 Button {
@@ -234,6 +230,7 @@ struct ElixorPlayerView: View {
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitleSettings)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showAudioPanel)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showSubtitleTracks)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: showPlayerSettings)
         .preferredColorScheme(.dark)
         .onAppear {
@@ -242,26 +239,22 @@ struct ElixorPlayerView: View {
                 watchHistory.recordMoviePlaybackStarted(for: historyTitle)
             }
             if controller.loadedFileCount > 0 {
+                onStartupReady?()
                 startIntroLookupIfNeeded()
-                if isTheatreHandoffVisible {
-                    theatreHandoffTask?.cancel()
-                    theatreHandoffTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: reduceMotion ? 250_000_000 : 1_650_000_000)
-                        guard !Task.isCancelled else { return }
-                        finishTheatreHandoff()
-                    }
-                }
             }
         }
         .onDisappear {
-            theatreHandoffTask?.cancel()
             ElixorOrientation.set(.portrait)
         }
         .onChange(of: controller.didReachEnd) { reachedEnd in
             if reachedEnd && !nextEpisodeWasCancelled && !didRequestNextEpisode { beginNextEpisodeCountdownIfReady() }
         }
+        .onChange(of: isTheatreHandoffVisible) { visible in
+            if !visible { revealControls() }
+        }
         .onChange(of: controller.error) { error in
             guard error != nil else { return }
+            onStartupError?()
             waitingForAutomaticFallback = true
             attemptAutomaticFallback()
         }
@@ -275,14 +268,7 @@ struct ElixorPlayerView: View {
                 if let startupStartedAt {
                     ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FILE_LOADED elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s")
                 }
-                if isTheatreHandoffVisible {
-                    theatreHandoffTask?.cancel()
-                    theatreHandoffTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: reduceMotion ? 250_000_000 : 1_650_000_000)
-                        guard !Task.isCancelled else { return }
-                        finishTheatreHandoff()
-                    }
-                }
+                onStartupReady?()
                 if isEpisodeHandoffLoading {
                     // Do not unlock autoplay merely because MPV reports a loaded file;
                     // the previous episode can still be reporting its final position.
@@ -1403,25 +1389,6 @@ struct ElixorPlayerView: View {
         .buttonStyle(.plain)
     }
 
-    private var shouldShowStartupOverlay: Bool {
-        guard startupStartedAt != nil, controller.error == nil else { return false }
-        return isTheatreHandoffVisible
-    }
-
-    private func finishTheatreHandoff() {
-        guard isTheatreHandoffVisible else { return }
-        theatreHandoffTask?.cancel()
-        withAnimation(.easeInOut(duration: reduceMotion ? 0.12 : 0.42)) {
-            isTheatreHandoffVisible = false
-        }
-        theatreHandoffTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: reduceMotion ? 120_000_000 : 440_000_000)
-            guard !Task.isCancelled else { return }
-            theatreHandoffTask = nil
-            revealControls()
-        }
-    }
-
     private func toggleControls() {
         guard controller.loadedFileCount > 0, !isTheatreHandoffVisible else { return }
         if controlsVisible {
@@ -1564,6 +1531,77 @@ private struct SystemVolumeSlider: UIViewRepresentable {
 }
 
 
+
+struct ElixorPlaybackLaunchView: View {
+    let url: URL?
+    let title: String
+    let historyTitle: TMDBTitle
+    let resumePosition: Double
+    let historySeasonNumber: Int?
+    let historyEpisodeNumber: Int?
+    let historyEpisodeName: String?
+    let startupStartedAt: Date?
+    let nextEpisode: TMDBEpisode?
+    let onPlayNextEpisode: ((TMDBEpisode) -> Void)?
+    @Binding var streams: [ElixorStreamCandidate]
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isTheatreHandoffVisible = true
+    @State private var isPlayerReady = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let url {
+                ElixorPlayerView(
+                    url: url,
+                    title: title,
+                    streams: $streams,
+                    historyTitle: historyTitle,
+                    resumePosition: resumePosition,
+                    historySeasonNumber: historySeasonNumber,
+                    historyEpisodeNumber: historyEpisodeNumber,
+                    historyEpisodeName: historyEpisodeName,
+                    startupStartedAt: startupStartedAt,
+                    isTheatreHandoffVisible: $isTheatreHandoffVisible,
+                    onStartupReady: markPlayerReady,
+                    onStartupError: finishTheatreHandoff,
+                    nextEpisode: nextEpisode,
+                    onPlayNextEpisode: onPlayNextEpisode
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if isTheatreHandoffVisible {
+                ElixorTheatreHandoffView(
+                    title: title,
+                    backdropURL: historyTitle.backdropURL,
+                    isReady: isPlayerReady,
+                    onComplete: finishTheatreHandoff
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+                .zIndex(25)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .ignoresSafeArea()
+        .preferredColorScheme(.dark)
+    }
+
+    private func markPlayerReady() {
+        guard !isPlayerReady else { return }
+        isPlayerReady = true
+    }
+
+    private func finishTheatreHandoff() {
+        guard isTheatreHandoffVisible else { return }
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.12 : 0.42)) {
+            isTheatreHandoffVisible = false
+        }
+    }
+}
+
 // MARK: - Elixor Theatre Handoff
 
 private struct ElixorTheatreHandoffView: View {
@@ -1576,6 +1614,7 @@ private struct ElixorTheatreHandoffView: View {
     @State private var cameraPush = false
     @State private var projectorPulse = false
     @State private var dustDrift = false
+    @State private var didCompleteHandoff = false
 
     private let gold = Color(red: 0.84, green: 0.70, blue: 0.43)
 
@@ -1591,20 +1630,31 @@ private struct ElixorTheatreHandoffView: View {
                         colors: [Color(red: 0.10, green: 0.085, blue: 0.075), .black, Color(red: 0.035, green: 0.03, blue: 0.028)],
                         startPoint: .top, endPoint: .bottom
                     )
-                    theatreScreen(width: min(size.width * 0.68, size.height * 1.55), height: min(size.height * 0.48, size.width * 0.31))
-                        .position(x: size.width * 0.5, y: size.height * 0.39)
+                    VStack(spacing: 0) {
+                        Spacer().frame(height: size.height * 0.15)
+                        theatreScreen(
+                            width: min(size.width * 0.72, size.height * 1.55),
+                            height: min(size.height * 0.46, size.width * 0.34)
+                        )
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     projectorBeam(size: size)
-                    HStack(alignment: .bottom, spacing: size.width * 0.045) {
-                        ForEach(0..<7, id: \.self) { index in
-                            theatreSeat(width: size.width * (index == 3 ? 0.19 : 0.16), height: size.height * (index == 3 ? 0.32 : 0.27))
+                    HStack(alignment: .bottom, spacing: size.width * 0.025) {
+                        ForEach(0..<5, id: \.self) { index in
+                            theatreSeat(
+                                width: size.width * (index == 2 ? 0.16 : 0.13),
+                                height: size.height * (index == 2 ? 0.27 : 0.23)
+                            )
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .padding(.horizontal, size.width * 0.015)
-                    .offset(y: size.height * 0.035)
+                    .padding(.horizontal, size.width * 0.06)
+                    .padding(.bottom, size.height * 0.015)
                     LinearGradient(colors: [.clear, .black.opacity(0.18), .black.opacity(0.92)], startPoint: .center, endPoint: .bottom)
                 }
                 .frame(width: size.width, height: size.height)
+                .clipped()
                 .scaleEffect(cameraPush ? 1.035 : 1.0, anchor: .center)
                 .animation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 1.7), value: cameraPush)
 
@@ -1619,37 +1669,42 @@ private struct ElixorTheatreHandoffView: View {
                     }
                     .padding(.bottom, max(proxy.safeAreaInsets.bottom + 24, 38))
                 }
-                .opacity(cameraPush ? 0 : 1)
+                .opacity(cameraPush && isReady ? 0 : 1)
             }
             .frame(width: size.width, height: size.height)
             .ignoresSafeArea()
             .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
-                    projectorPulse = true
+                if !reduceMotion {
+                    withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                        projectorPulse = true
+                    }
+                    withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) {
+                        dustDrift = true
+                    }
                 }
-                withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) {
-                    dustDrift = true
-                }
-            }
-            .onChange(of: isReady) { ready in
-                guard ready else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.05 : 0.22)) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.05 : 0.25)) {
                     withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: 1.7)) {
                         cameraPush = true
                     }
                 }
             }
+            .onChange(of: isReady) { ready in
+                if ready { completeHandoffWhenReady() }
+            }
             .onChange(of: cameraPush) { pushed in
-                if pushed {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.18 : 1.75)) {
-                        onComplete()
-                    }
-                }
+                if pushed { completeHandoffWhenReady() }
             }
         }
         .ignoresSafeArea()
         .accessibilityLabel("Preparing \(title) in a cinema")
+    }
+
+    private func completeHandoffWhenReady() {
+        guard isReady, cameraPush, !didCompleteHandoff else { return }
+        didCompleteHandoff = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.05 : 0.28)) {
+            onComplete()
+        }
     }
 
     private func theatreScreen(width: CGFloat, height: CGFloat) -> some View {
