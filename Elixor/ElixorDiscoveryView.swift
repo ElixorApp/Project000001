@@ -2347,6 +2347,7 @@ struct ElixorTitleDetailView: View {
     private func playEpisode(_ episode: TMDBEpisode, resumePositionOverride: Double? = nil) async {
         guard loadingEpisodeID == nil else { return }
         loadingEpisodeID = episode.id
+        ElixorOrientation.set(.landscape)
         let requestID = UUID()
         playbackRequestID = requestID
         ElixorDiagnostics.shared.log("EPISODE_REQUEST title=\(currentTitle.displayTitle) season=\(episode.season_number) episode=\(episode.episode_number) code=\(episode.displayCode)")
@@ -2407,6 +2408,7 @@ struct ElixorTitleDetailView: View {
         guard playbackRequestID == requestID else { return }
         if streams.isEmpty && streamURL == nil {
             ElixorDiagnostics.shared.log("EPISODE_STREAMS_EMPTY requested=\(episode.displayCode)")
+            ElixorOrientation.set(.portrait)
             playbackError = "No playable sources were found for \(episode.displayCode). Check your enabled providers."
             playerDisplayTitle = nil
         }
@@ -2448,6 +2450,7 @@ struct ElixorTitleDetailView: View {
         guard !isPreparingPlayback else { return }
 
         isPreparingPlayback = true
+        ElixorOrientation.set(.landscape)
         playbackStartupDate = Date()
         playerDisplayTitle = nil
         playbackError = nil
@@ -2472,6 +2475,7 @@ struct ElixorTitleDetailView: View {
         }
 
         if streams.isEmpty && streamURL == nil {
+            ElixorOrientation.set(.portrait)
             playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
             playbackStartupDate = nil
         }
