@@ -133,8 +133,29 @@ struct ContentView: View {
 
             Spacer()
 
-            Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { selectedTab = "Profile" }
+            Menu {
+                Section("Switch profile") {
+                    ForEach(profiles.profiles) { profile in
+                        Button {
+                            profiles.selectProfile(profile.id)
+                            selectedTab = "Home"
+                        } label: {
+                            if profile.id == profiles.activeProfileID {
+                                Label(profile.name, systemImage: "checkmark")
+                            } else {
+                                Text(profile.name)
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        selectedTab = "Profile"
+                    }
+                } label: {
+                    Label("Manage profiles", systemImage: "person.crop.circle")
+                }
             } label: {
                 HStack(spacing: 7) {
                     profileAvatar(for: profiles.activeProfile, size: 30)
@@ -146,9 +167,9 @@ struct ContentView: View {
                 .padding(.vertical, 5)
                 .background(surface)
                 .clipShape(Capsule())
+                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open profile hub")
+            .accessibilityLabel("Switch profile")
 
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { selectedTab = "Settings" }
