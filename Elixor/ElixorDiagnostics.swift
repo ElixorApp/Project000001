@@ -493,25 +493,31 @@ struct SupportAndDiagnosticsView: View {
                 Text("We're here to help.")
                     .font(.system(size: 21, weight: .medium, design: .serif))
                     .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
-                Text("Find help with setup, streaming sources, or playback. Support contact links will be added before the public release.")
+                Text("Questions, playback trouble, or ideas for Elixor? Get in touch or join the community.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            supportPlaceholderRow(
-                icon: "envelope.fill",
-                title: "Email support",
-                subtitle: "Official support address coming soon"
-            )
+            Link(destination: URL(string: "mailto:elixorcinema@gmail.com?subject=Elixor%20Support")!) {
+                supportActionRow(
+                    icon: "envelope.fill",
+                    title: "Email support",
+                    subtitle: "elixorcinema@gmail.com"
+                )
+            }
+            .buttonStyle(.plain)
 
             Divider().overlay(.white.opacity(0.08))
 
-            supportPlaceholderRow(
-                icon: "bubble.left.and.bubble.right.fill",
-                title: "Elixor on Reddit",
-                subtitle: "Developer account and community link coming soon"
-            )
+            Link(destination: URL(string: "https://www.reddit.com/user/ElixorDev/")!) {
+                supportActionRow(
+                    icon: "bubble.left.and.bubble.right.fill",
+                    title: "Elixor on Reddit",
+                    subtitle: "Follow development and join the conversation"
+                )
+            }
+            .buttonStyle(.plain)
         }
         .padding(17)
         .background(
@@ -525,7 +531,7 @@ struct SupportAndDiagnosticsView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent.opacity(0.18), lineWidth: 1))
     }
 
-    private func supportPlaceholderRow(icon: String, title: String, subtitle: String) -> some View {
+    private func supportActionRow(icon: String, title: String, subtitle: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .semibold))
@@ -541,10 +547,9 @@ struct SupportAndDiagnosticsView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Text("SOON")
-                .font(.system(size: 8, weight: .heavy))
-                .tracking(1)
-                .foregroundStyle(accent)
+            Image(systemName: "arrow.up.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(accent.opacity(0.8))
         }
+        .contentShape(Rectangle())
     }
-}
