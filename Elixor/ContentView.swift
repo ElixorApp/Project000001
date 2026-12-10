@@ -70,8 +70,21 @@ struct ContentView: View {
             guard let item else { return }
             let profileID = profiles.activeProfileID
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    profiles.updateAvatar(data, for: profileID)
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let sourceImage = UIImage(data: data) {
+                    let longestSide = max(sourceImage.size.width, sourceImage.size.height)
+                    let scale = min(1, 512 / max(longestSide, 1))
+                    let targetSize = CGSize(
+                        width: sourceImage.size.width * scale,
+                        height: sourceImage.size.height * scale
+                    )
+                    let renderer = UIGraphicsImageRenderer(size: targetSize)
+                    let thumbnail = renderer.image { _ in
+                        sourceImage.draw(in: CGRect(origin: .zero, size: targetSize))
+                    }
+                    if let optimizedData = thumbnail.jpegData(compressionQuality: 0.82) {
+                        profiles.updateAvatar(optimizedData, for: profileID)
+                    }
                 }
                 selectedAvatarItem = nil
             }
