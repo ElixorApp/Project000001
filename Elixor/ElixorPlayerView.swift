@@ -67,6 +67,7 @@ struct ElixorPlayerView: View {
     @State private var introLookupTask: Task<Void, Never>?
     let nextEpisode: TMDBEpisode?
     let onPlayNextEpisode: ((TMDBEpisode) -> Void)?
+    private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
 
     init(
         url: URL,
@@ -477,7 +478,7 @@ struct ElixorPlayerView: View {
 
     private func settingsDestination(icon: String, title: String, detail: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 40, height: 40).background(.blue.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 40, height: 40).background(accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 4) { Text(title).font(.system(size: 14, weight: .semibold)); Text(detail).font(.system(size: 10)).foregroundStyle(.white.opacity(0.58)).lineLimit(1) }
             Spacer()
             Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.5))
@@ -527,9 +528,9 @@ struct ElixorPlayerView: View {
                         }
                     }
                 }
-                Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
-                Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
-                Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
+                Toggle("Show time remaining", isOn: $showTimeRemaining).tint(accent)
+                Toggle("Hide provider name", isOn: $hideProviderName).tint(accent)
+                Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(accent)
             }
         }
     }
@@ -556,7 +557,7 @@ struct ElixorPlayerView: View {
                             updateSubtitlePreferences { $0.enabled = value }
                             controller.applySubtitlePreferences(subtitlePreferences.preferences)
                         }
-                    )).tint(.blue)
+                    )).tint(accent)
                     Text("When enabled, Elixor remembers these choices and applies them automatically to every stream.")
                         .font(.system(size: 10)).foregroundStyle(.white.opacity(0.52))
                     subtitleLanguagePicker(
@@ -586,14 +587,14 @@ struct ElixorPlayerView: View {
                             updateSubtitlePreferences { $0.preferFull = value }
                             controller.applySubtitlePreferences(subtitlePreferences.preferences)
                         }
-                    )).tint(.blue)
+                    )).tint(accent)
                     Toggle("Allow forced-only fallback", isOn: Binding(
                         get: { subtitlePreferences.preferences.allowForcedFallback },
                         set: { value in
                             updateSubtitlePreferences { $0.allowForcedFallback = value }
                             controller.applySubtitlePreferences(subtitlePreferences.preferences)
                         }
-                    )).tint(.blue)
+                    )).tint(accent)
                     Divider().overlay(.white.opacity(0.1))
                     Text("APPEARANCE & SYNC")
                         .font(.system(size: 10, weight: .bold)).tracking(1.2)
@@ -644,7 +645,7 @@ struct ElixorPlayerView: View {
                                 .font(.system(size: 10)).foregroundStyle(.secondary)
                         }
                     }
-                    .tint(.blue)
+                    .tint(accent)
                     Toggle(isOn: Binding(
                         get: { audioPreferences.preferences.preferLossless },
                         set: { newValue in updateAudioPreferences { $0.preferLossless = newValue } }
@@ -655,7 +656,7 @@ struct ElixorPlayerView: View {
                                 .font(.system(size: 10)).foregroundStyle(.secondary)
                         }
                     }
-                    .tint(.blue)
+                    .tint(accent)
                 }
 
                 VStack(alignment: .leading, spacing: 9) {
@@ -752,12 +753,29 @@ struct ElixorPlayerView: View {
                 .frame(width: panelWidth, height: panelHeight)
                 .background {
                     RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(Color(red: 0.055, green: 0.065, blue: 0.085).opacity(0.98))
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.085, green: 0.077, blue: 0.065).opacity(0.99),
+                                    Color(red: 0.045, green: 0.052, blue: 0.072).opacity(0.99),
+                                    Color.black.opacity(0.98)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
                         .overlay {
                             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                                .stroke(.white.opacity(0.12), lineWidth: 1)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [accent.opacity(0.48), Color.white.opacity(0.12), accent.opacity(0.10)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 1
+                                )
                         }
-                        .shadow(color: .black.opacity(0.5), radius: 32, y: 16)
+                        .shadow(color: .black.opacity(0.52), radius: 32, y: 16)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .onTapGesture {}
@@ -878,7 +896,7 @@ struct ElixorPlayerView: View {
                 if track.id == controller.selectedAudioID {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 18))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(accent)
                 }
             }
             .padding(13)
@@ -1294,13 +1312,13 @@ struct ElixorPlayerView: View {
                                 .foregroundStyle(.white.opacity(0.9))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(.blue.opacity(0.24), in: Capsule())
+                                .background(accent.opacity(0.22), in: Capsule())
                         }
                         if selected {
                             Text("PLAYING")
                                 .font(.system(size: 8, weight: .heavy))
                                 .tracking(0.7)
-                                .foregroundStyle(.green.opacity(0.95))
+                                .foregroundStyle(accent.opacity(0.98))
                         }
                     }
                     Text(stream.streamName)
@@ -1319,7 +1337,7 @@ struct ElixorPlayerView: View {
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 19))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(accent)
                 } else {
                     Image(systemName: "play.circle")
                         .font(.system(size: 19))
@@ -1348,7 +1366,7 @@ struct ElixorPlayerView: View {
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 18))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(accent)
                 }
             }
             .padding(14)
