@@ -54,6 +54,7 @@ struct ContentView: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedTab)
         .onChange(of: profiles.activeProfileID) { _ in
             WatchHistoryStore.shared.syncProfile()
+            MyListStore.shared.syncProfile()
         }
         .alert("Edit profile name", isPresented: $showingEditProfile) {
             TextField("Profile name", text: $editingProfileName)
