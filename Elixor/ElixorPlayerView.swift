@@ -1633,12 +1633,8 @@ struct ElixorPlaybackLaunchView: View {
                 .zIndex(30)
             }
         }
-        .onAppear {
-            // Rotate as soon as Play presents this launch surface, while source
-            // discovery continues in the background.
-            ElixorOrientation.set(.landscape)
-        }
         .onDisappear {
+            // Restore portrait only after the player is dismissed.
             ElixorOrientation.set(.portrait)
         }
         .statusBarHidden(true)
