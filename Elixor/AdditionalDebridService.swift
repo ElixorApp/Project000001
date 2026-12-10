@@ -218,21 +218,21 @@ final class AdditionalDebridService {
         var request: URLRequest
         switch provider {
         case .realDebrid:
-            guard let url = URL(string: "https://api.real-debrid.com/rest/1.0/torrents/instantAvailability/\\(normalized)") else {
+            guard let url = URL(string: "https://api.real-debrid.com/rest/1.0/torrents/instantAvailability/\(normalized)") else {
                 throw AdditionalDebridError.invalidResponse
             }
             request = URLRequest(url: url)
-            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         case .debridLink:
             guard let url = URL(string: "https://debrid-link.com/api/v2/seedbox/cached") else {
                 throw AdditionalDebridError.invalidResponse
             }
             request = URLRequest(url: url)
             request.httpMethod = "POST"
-            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             var form = URLComponents()
-            form.queryItems = [URLQueryItem(name: "url", value: "magnet:?xt=urn:btih:\\(normalized)")]
+            form.queryItems = [URLQueryItem(name: "url", value: "magnet:?xt=urn:btih:\(normalized)")]
             request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
         case .offcloud:
             var components = URLComponents(string: "https://offcloud.com/api/cache")!
@@ -251,7 +251,7 @@ final class AdditionalDebridService {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                throw AdditionalDebridError.rejected("\\(provider.rawValue) cache lookup failed.")
+                throw AdditionalDebridError.rejected("\(provider.rawValue) cache lookup failed.")
             }
             let json = try JSONSerialization.jsonObject(with: data)
             if provider == .realDebrid {
@@ -284,7 +284,7 @@ final class AdditionalDebridService {
         case .realDebrid:
             request = URLRequest(url: URL(string: "https://api.real-debrid.com/rest/1.0/unrestrict/link")!)
             request.httpMethod = "POST"
-            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             var form = URLComponents()
             form.queryItems = [URLQueryItem(name: "link", value: sourceURL.absoluteString)]
@@ -292,7 +292,7 @@ final class AdditionalDebridService {
         case .debridLink:
             request = URLRequest(url: URL(string: "https://debrid-link.com/api/v2/downloader/add")!)
             request.httpMethod = "POST"
-            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             var form = URLComponents()
             form.queryItems = [URLQueryItem(name: "url", value: sourceURL.absoluteString)]
@@ -322,7 +322,7 @@ final class AdditionalDebridService {
             guard let raw = candidates.compactMap({ value[$0] as? String }).first,
                   let resolved = URL(string: raw), ["https", "http"].contains(resolved.scheme?.lowercased() ?? "") else {
                 let message = root["error"] as? String ?? root["message"] as? String
-                throw AdditionalDebridError.rejected(message ?? "\\(provider.rawValue) did not return a playable URL.")
+                throw AdditionalDebridError.rejected(message ?? "\(provider.rawValue) did not return a playable URL.")
             }
             return resolved
         } catch let error as AdditionalDebridError { throw error }
