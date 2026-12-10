@@ -296,32 +296,28 @@ final class ElixorPlaybackService {
             $0.infoHash.lowercased()
         }
 
-        // MARK: Single Combined Cache Check
+        // MARK: Parallel Cache and Existing-Library Lookups
 
-        print("ELIXOR: Checking \(hashes.count) hashes in one TorBox request")
+        print("ELIXOR: Checking \(hashes.count) hashes in TorBox")
 
         let cacheCheckStartedAt = Date()
+        let libraryStartedAt = Date()
+
+        // Both requests are independent. Run them together so source preparation
+        // doesn't pay the cache-check round trip and then a second library round trip.
+        async let cachedHashesLookup = TorBoxService.shared.checkCachedHashes(hashes)
+        async let existingTorrentsLookup = TorBoxService.shared.getTorrents(bypassCache: true)
 
         let cachedHashes: Set<String>
-
         do {
-            cachedHashes = try await TorBoxService.shared.checkCachedHashes(
-                hashes
-            )
-
+            cachedHashes = try await cachedHashesLookup
         } catch {
-            print(
-                "ELIXOR: Combined cache check failed: \(error.localizedDescription)"
-            )
+            print("ELIXOR: Combined cache check failed: \(error.localizedDescription)")
             return []
         }
 
         let cacheElapsed = Date().timeIntervalSince(cacheCheckStartedAt)
-
-        print(
-            "ELIXOR: Cache check completed in \(String(format: "%.1f", cacheElapsed)) seconds"
-        )
-
+        print("ELIXOR: Cache check completed in \(String(format: "%.1f", cacheElapsed)) seconds")
         print("ELIXOR: \(cachedHashes.count) candidates are cached")
 
         guard !cachedHashes.isEmpty else {
@@ -329,31 +325,15 @@ final class ElixorPlaybackService {
             return []
         }
 
-        // MARK: Single Initial Library Lookup
-
+        // The request has been running while the cache check completed.
         var existingTorrents: [TorBoxTorrent] = []
-
-        let libraryStartedAt = Date()
-
         do {
-            existingTorrents = try await TorBoxService.shared.getTorrents(
-                bypassCache: true
-            )
-
+            existingTorrents = try await existingTorrentsLookup
             let libraryElapsed = Date().timeIntervalSince(libraryStartedAt)
-
-            print(
-                "ELIXOR: Initial library lookup completed in \(String(format: "%.1f", libraryElapsed)) seconds"
-            )
-
-            print(
-                "ELIXOR: Retrieved \(existingTorrents.count) existing torrents"
-            )
-
+            print("ELIXOR: Initial library lookup completed in \(String(format: "%.1f", libraryElapsed)) seconds")
+            print("ELIXOR: Retrieved \(existingTorrents.count) existing torrents")
         } catch {
-            print(
-                "ELIXOR: Initial library lookup failed: \(error.localizedDescription)"
-            )
+            print("ELIXOR: Initial library lookup failed: \(error.localizedDescription)")
         }
 
         // MARK: Prepare Cached Sources
