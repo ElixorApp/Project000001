@@ -932,39 +932,27 @@ struct ElixorPlayerView: View {
                                 .background(.ultraThinMaterial, in: Capsule())
                                 .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
                         }.buttonStyle(.plain)
-                        Menu {
-                            Button {
-                                videoDisplayMode = "fit"
-                                controller.setVideoDisplayMode("fit")
-                            } label: { Label("Fit", systemImage: videoDisplayMode == "fit" ? "checkmark" : "rectangle") }
-                            Button {
-                                videoDisplayMode = "fill"
-                                controller.setVideoDisplayMode("fill")
-                            } label: { Label("Fill", systemImage: videoDisplayMode == "fill" ? "checkmark" : "rectangle.portrait") }
-                            Button {
-                                videoDisplayMode = "stretch"
-                                controller.setVideoDisplayMode("stretch")
-                            } label: { Label("Stretch", systemImage: videoDisplayMode == "stretch" ? "checkmark" : "arrow.up.left.and.arrow.down.right") }
-                            Divider()
-                            if ElixorOrientation.currentMask == .portrait {
-                                Button {
-                                    ElixorOrientation.set(.landscape)
-                                } label: {
-                                    Label("Return to Landscape", systemImage: "iphone.landscape")
-                                }
-                            } else {
-                                Button {
-                                    ElixorOrientation.set(.portrait)
-                                } label: {
-                                    Label("Switch to Portrait", systemImage: "iphone")
-                                }
-                            }
+                        Button {
+                            ElixorOrientation.set(
+                                ElixorOrientation.currentMask == .landscape ? .portrait : .landscape
+                            )
+                            revealControls()
                         } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white).frame(width: 36, height: 36)
+                            Image(systemName: ElixorOrientation.currentMask == .landscape
+                                  ? "iphone.landscape"
+                                  : "iphone")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 36, height: 36)
                                 .background(.ultraThinMaterial, in: Circle())
                                 .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 1))
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            ElixorOrientation.currentMask == .landscape
+                                ? "Switch to Portrait"
+                                : "Switch to Landscape"
+                        )
                     }                    .padding(.top, 3)
                 }
                 .padding(.horizontal, 18).padding(.bottom, 14)
