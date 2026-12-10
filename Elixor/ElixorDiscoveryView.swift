@@ -2227,7 +2227,10 @@ struct ElixorTitleDetailView: View {
             // Request landscape before presenting the full-screen launch surface.
             // Requesting rotation from the presented view's onAppear made iOS
             // rotate during the modal transition, which caused a visible hitch.
-            ElixorOrientation.set(.landscape)
+            // Let the scene finish rotating before presenting the full-screen
+            // launch view. Presenting in the same run loop as the geometry request
+            // makes SwiftUI lay out the opening in portrait, then rotate it in place.
+            await ElixorOrientation.setAndWait(.landscape)
             showPlayer = true
         }
         defer { loadingEpisodeID = nil }
@@ -2313,7 +2316,9 @@ struct ElixorTitleDetailView: View {
         streamURL = nil
         // Start the scene rotation before presenting the full-screen launch.
         // This keeps the orientation change out of the modal presentation animation.
-        ElixorOrientation.set(.landscape)
+        // Wait for the actual scene orientation, not an arbitrary animation
+        // delay, before presenting the player cover.
+        await ElixorOrientation.setAndWait(.landscape)
         showPlayer = true
 
         defer {
