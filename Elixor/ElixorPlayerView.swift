@@ -907,6 +907,17 @@ struct ElixorPlayerView: View {
             }
             .padding(13)
             .contentShape(Rectangle())
+            .background(
+                track.id == controller.selectedAudioID ? accent.opacity(0.13) : Color.white.opacity(0.035),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        track.id == controller.selectedAudioID ? accent.opacity(0.48) : Color.white.opacity(0.075),
+                        lineWidth: 1
+                    )
+            }
         }
         .buttonStyle(.plain)
     }
