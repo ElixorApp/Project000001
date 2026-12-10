@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var selectedTab = "Home"
+    @State private var homeNavigationRevision = 0
     @Namespace private var navNamespace
     @State private var navShimmerOffset: CGFloat = -1.8
     @State private var showingProfileChooser = false
@@ -41,7 +42,7 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .id(selectedTab)
+                .id(selectedTab == "Home" ? "Home-\(homeNavigationRevision)" : selectedTab)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
 
                 bottomNavigation
@@ -446,7 +447,12 @@ struct ContentView: View {
     private func navigationItem(_ title: String, icon: String) -> some View {
         let isSelected = selectedTab == title
         return Button {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) { selectedTab = title }
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) {
+                if title == "Home" {
+                    homeNavigationRevision += 1
+                }
+                selectedTab = title
+            }
         } label: {
             ZStack {
                 if isSelected {
