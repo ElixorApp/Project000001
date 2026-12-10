@@ -162,8 +162,8 @@ final class WatchHistoryStore: ObservableObject {
         updateFeedback(for: title) { $0.forwardSkips += 1 }
     }
 
-    /// Records a TV episode as started once a playable stream has actually been selected.
-    /// This prevents a completed previous episode from hiding the show in Continue Watching
+    /// Records a TV episode as started on the first real playback progress event.
+    /// This prevents a completed previous episode from hiding the show in Continue Watching.
     /// while the new episode is still below the normal progress-save threshold.
     func recordPlaybackStarted(
         for title: TMDBTitle,
