@@ -50,58 +50,144 @@ struct TorBoxSettingsView: View {
 
     private var settingsHome: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("YOUR CINEMA, YOUR RULES")
-                        .font(.system(size: 9, weight: .bold))
-                        .tracking(2.4)
-                        .foregroundStyle(accent)
-                    Text("Settings")
-                        .font(.system(size: 32, weight: .medium, design: .serif))
-                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
-                    Text("A considered space for the way you watch.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.52))
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 15) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("ELIXOR · CONTROL ROOM")
+                                .font(.system(size: 9, weight: .bold))
+                                .tracking(2.2)
+                                .foregroundStyle(accent)
+                            Text("Settings")
+                                .font(.system(size: 34, weight: .medium, design: .serif))
+                                .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                            Text("Your cinema, tuned to the way you watch.")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.58))
+                        }
+                        Spacer(minLength: 8)
+                        ZStack {
+                            Circle()
+                                .fill(RadialGradient(colors: [accent.opacity(0.28), accent.opacity(0.02), .clear], center: .center, startRadius: 3, endRadius: 48))
+                                .frame(width: 96, height: 96)
+                            Circle().strokeBorder(accent.opacity(0.28), lineWidth: 1).frame(width: 69, height: 69)
+                            Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1).frame(width: 85, height: 85)
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 26, weight: .light))
+                                .foregroundStyle(LinearGradient(colors: [.white, accent], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        }
+                        .frame(width: 96, height: 96)
+                    }
+
+                    HStack(spacing: 9) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .foregroundStyle(accent)
+                        Text("ACTIVE PROFILE")
+                            .font(.system(size: 8, weight: .bold))
+                            .tracking(1.4)
+                            .foregroundStyle(.white.opacity(0.48))
+                        Text(profiles.activeProfile.name)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Spacer(minLength: 0)
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundStyle(accent)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 11)
+                    .background(Color.black.opacity(0.22), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
                 }
-                .padding(.top, 7)
+                .padding(17)
+                .background {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.18, green: 0.145, blue: 0.095),
+                                    Color(red: 0.085, green: 0.079, blue: 0.073),
+                                    Color(red: 0.045, green: 0.052, blue: 0.072)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                .strokeBorder(
+                                    LinearGradient(colors: [accent.opacity(0.40), Color.white.opacity(0.12), Color.white.opacity(0.035)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    lineWidth: 1
+                                )
+                        }
+                        .shadow(color: .black.opacity(0.32), radius: 22, x: 0, y: 12)
+                }
 
-                settingsCategory(
-                    "Connections",
-                    subtitle: "TorBox and movie discovery services",
-                    detail: hasSavedAPIKey ? "TorBox key saved" : "Connect a provider",
-                    icon: "link"
-                ) { selectedSettingsSection = "Connections" }
+                VStack(alignment: .leading, spacing: 12) {
+                    settingsSectionHeading("CONNECTIONS", subtitle: "Services powering your discovery and streams")
+                    settingsCategory(
+                        "TorBox",
+                        subtitle: "Primary streaming provider",
+                        detail: hasSavedAPIKey ? "API key saved securely" : "Not connected",
+                        icon: "externaldrive.fill"
+                    ) { selectedSettingsSection = "Connections" }
+                    settingsCategory(
+                        "TMDB",
+                        subtitle: "Movies, shows, artwork and recommendations",
+                        detail: hasSavedTMDBToken ? "Access token saved securely" : "Not connected",
+                        icon: "film"
+                    ) { selectedSettingsSection = "Connections" }
+                }
 
-                settingsCategory(
-                    "Stream sources",
-                    subtitle: "Add and manage external JSON sources",
-                    detail: "\(addons.filter { $0.isEnabled }.count) enabled",
-                    icon: "play.rectangle.on.rectangle"
-                ) { selectedSettingsSection = "Stream Sources" }
+                VStack(alignment: .leading, spacing: 12) {
+                    settingsSectionHeading("PLAYBACK EXPERIENCE", subtitle: "Control what plays and how it looks")
+                    settingsCategory(
+                        "Stream sources",
+                        subtitle: "Add and manage external JSON sources",
+                        detail: "\(addons.filter { $0.isEnabled }.count) enabled",
+                        icon: "play.rectangle.on.rectangle"
+                    ) { selectedSettingsSection = "Stream Sources" }
+                    settingsCategory(
+                        "Audio & subtitles",
+                        subtitle: "Preferred languages and subtitle appearance",
+                        detail: "Default delay: \(String(format: "%+.1f", subtitlePreferences.style.delay))s",
+                        icon: "waveform.and.mic"
+                    ) { selectedSettingsSection = "Subtitles" }
+                    settingsCategory(
+                        "Playback diagnostics",
+                        subtitle: "MPV information and troubleshooting tools",
+                        detail: "Playback diagnostics",
+                        icon: "waveform.path"
+                    ) { selectedSettingsSection = "Playback" }
+                }
 
-                settingsCategory(
-                    "Subtitles",
-                    subtitle: "Appearance, position, and synchronization",
-                    detail: "Default delay: \(String(format: "%+.1f", subtitlePreferences.style.delay))s",
-                    icon: "captions.bubble"
-                ) { selectedSettingsSection = "Subtitles" }
-
-                settingsCategory(
-                    "Playback & diagnostics",
-                    subtitle: "Player information and troubleshooting tools",
-                    detail: "MPV playback",
-                    icon: "waveform"
-                ) { selectedSettingsSection = "Playback" }
-
-                settingsCategory(
-                    "About Elixor",
-                    subtitle: "App information and acknowledgements",
-                    detail: "Version and credits",
-                    icon: "sparkles"
-                ) { selectedSettingsSection = "About" }
+                VStack(alignment: .leading, spacing: 12) {
+                    settingsSectionHeading("ELIXOR", subtitle: "App details and acknowledgements")
+                    settingsCategory(
+                        "About Elixor",
+                        subtitle: "Version information and credits",
+                        detail: "Built for your next favorite",
+                        icon: "sparkles"
+                    ) { selectedSettingsSection = "About" }
+                }
             }
-            .padding(22)
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
         }
+    }
+
+    private func settingsSectionHeading(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 9, weight: .bold))
+                .tracking(1.8)
+                .foregroundStyle(accent.opacity(0.92))
+            Text(subtitle)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.42))
+        }
+        .padding(.horizontal, 2)
+        .padding(.top, 2)
     }
 
     private func settingsDetail(for section: String) -> some View {
