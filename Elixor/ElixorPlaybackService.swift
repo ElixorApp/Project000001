@@ -365,66 +365,117 @@ final class ElixorPlaybackService {
             cachedHashes.contains($0.infoHash.lowercased())
         }
 
+        func makePlayableStream(
+            candidate: ElixorTorrentCandidate,
+            torrent: TorBoxTorrent
+        ) throws -> ElixorStreamCandidate? {
+            guard let files = torrent.files, !files.isEmpty else { return nil }
+            guard let selectedFile = selectVideoFile(
+                files: files,
+                fileIndex: candidate.fileIndex,
+                seasonNumber: seasonNumber,
+                episodeNumber: episodeNumber
+            ) else { return nil }
+            let url = try TorBoxService.shared.makeStreamingURL(
+                torrentID: torrent.id,
+                fileID: selectedFile.id
+            )
+            return ElixorStreamCandidate(
+                providerName: "TorBox",
+                streamName: "\(candidate.providerName) — \(selectedFile.displayName)",
+                url: url
+            )
+        }
+
+        // Use files already present in the TorBox library immediately.
+        var pendingCandidates: [ElixorTorrentCandidate] = []
         for candidate in cachedCandidates {
-
-            print("ELIXOR: Preparing \(candidate.streamName)")
-
-            do {
-                let torrent = try await obtainTorBoxTorrent(
-                    candidate: candidate,
-                    title: title,
-                    existingTorrents: &existingTorrents
-                )
-
-                guard let files = torrent.files,
-                      !files.isEmpty else {
-                    print("ELIXOR: Torrent has no available files")
-                    continue
+            if let existing = existingTorrents.first(where: {
+                $0.hash?.lowercased() == candidate.infoHash.lowercased() &&
+                $0.files?.isEmpty == false
+            }) {
+                do {
+                    if let stream = try makePlayableStream(candidate: candidate, torrent: existing),
+                       deliveredIDs.insert(stream.id).inserted {
+                        playableStreams.append(stream)
+                        await onStream(stream)
+                        ElixorDiagnostics.shared.log("TORBOX_EXISTING_SOURCE_READY source=\(stream.streamName)")
+                    } else {
+                        ElixorDiagnostics.shared.log("TORBOX_EXISTING_FILE_NOT_MATCHED candidate=\(candidate.streamName)")
+                    }
+                } catch {
+                    print("ELIXOR: Existing TorBox candidate failed: \(error.localizedDescription)")
                 }
-
-                guard let selectedFile = selectVideoFile(
-                    files: files,
-                    fileIndex: candidate.fileIndex,
-                    seasonNumber: seasonNumber,
-                    episodeNumber: episodeNumber
-                ) else {
-                    print("ELIXOR: No supported video file found")
-                    continue
-                }
-
-                let url = try TorBoxService.shared.makeStreamingURL(
-                    torrentID: torrent.id,
-                    fileID: selectedFile.id
-                )
-
-                let stream = ElixorStreamCandidate(
-                    providerName: "TorBox",
-                    streamName: "\(candidate.providerName) — \(selectedFile.displayName)",
-                    url: url
-                )
-
-                guard deliveredIDs.insert(stream.id).inserted else {
-                    continue
-                }
-
-                playableStreams.append(stream)
-
-                print("ELIXOR: Playable source ready: \(stream.streamName)")
-
-                // The player can start as soon as this source is ready.
-                await onStream(stream)
-
-            } catch {
-                print(
-                    "ELIXOR: Candidate failed: \(error.localizedDescription)"
-                )
+            } else {
+                pendingCandidates.append(candidate)
             }
         }
 
-        print(
-            "ELIXOR: TorBox preparation finished. Playable sources: \(playableStreams.count)"
-        )
+        // Ask TorBox to prepare every remaining cached hash concurrently. The
+        // previous implementation added one hash, polled the entire library up
+        // to four times, then repeated that wait serially for each candidate.
+        await withTaskGroup(of: (String, Bool).self) { group in
+            for candidate in pendingCandidates {
+                group.addTask {
+                    do {
+                        try await TorBoxService.shared.addTorrentIfCached(
+                            infoHash: candidate.infoHash.lowercased(),
+                            name: "\(title.displayTitle) - \(candidate.streamName)"
+                        )
+                        return (candidate.infoHash.lowercased(), true)
+                    } catch {
+                        print("ELIXOR: TorBox add failed for \(candidate.streamName): \(error.localizedDescription)")
+                        return (candidate.infoHash.lowercased(), false)
+                    }
+                }
+            }
+            for await result in group {
+                ElixorDiagnostics.shared.log("TORBOX_ADD_RESULT hash=\(result.0.prefix(8)) success=\(result.1)")
+            }
+        }
 
+        // Poll the library once per interval for the whole pending set. As soon
+        // as any file is ready, deliver that source without waiting for the
+        // slowest candidate to finish preparing.
+        for attempt in 1...readinessAttempts where !pendingCandidates.isEmpty {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            do {
+                existingTorrents = try await TorBoxService.shared.getTorrents(bypassCache: true)
+            } catch {
+                print("ELIXOR: TorBox readiness poll \(attempt) failed: \(error.localizedDescription)")
+                continue
+            }
+
+            var stillPending: [ElixorTorrentCandidate] = []
+            for candidate in pendingCandidates {
+                guard let torrent = existingTorrents.first(where: {
+                    $0.hash?.lowercased() == candidate.infoHash.lowercased()
+                }), torrent.files?.isEmpty == false else {
+                    stillPending.append(candidate)
+                    continue
+                }
+
+                do {
+                    guard let stream = try makePlayableStream(candidate: candidate, torrent: torrent) else {
+                        ElixorDiagnostics.shared.log("TORBOX_FILE_NOT_MATCHED candidate=\(candidate.streamName)")
+                        continue
+                    }
+                    guard deliveredIDs.insert(stream.id).inserted else { continue }
+                    playableStreams.append(stream)
+                    print("ELIXOR: Playable source ready: \(stream.streamName)")
+                    await onStream(stream)
+                } catch {
+                    print("ELIXOR: Candidate failed: \(error.localizedDescription)")
+                }
+            }
+            pendingCandidates = stillPending
+        }
+
+        if !pendingCandidates.isEmpty {
+            ElixorDiagnostics.shared.log("TORBOX_READINESS_TIMEOUT remaining=\(pendingCandidates.count)")
+        }
+
+        print("ELIXOR: TorBox preparation finished. Playable sources: \(playableStreams.count)")
         return playableStreams.sorted {
             qualityScore($0.streamName) > qualityScore($1.streamName)
         }
