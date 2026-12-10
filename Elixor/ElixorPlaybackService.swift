@@ -295,6 +295,30 @@ final class ElixorPlaybackService {
             sortedCandidates.prefix(maximumCandidates)
         )
 
+        // Resolve hashes through every configured non-TorBox debrid account
+        // independently. A missing credential or provider outage must not block
+        // TorBox, and successful URLs are delivered directly to the existing MPV path.
+        var additionalStreams: [ElixorStreamCandidate] = []
+        for candidate in selectedCandidates {
+            let resolved = await AdditionalDebridService.shared.resolveTorrent(
+                hash: candidate.infoHash,
+                fileIndex: candidate.fileIndex
+            )
+            for (provider, url) in resolved {
+                let stream = ElixorStreamCandidate(
+                    providerName: provider.rawValue,
+                    streamName: "\(candidate.providerName) — \(candidate.streamName)",
+                    url: url
+                )
+                if deliveredIDs.insert(stream.id).inserted {
+                    additionalStreams.append(stream)
+                    playableStreams.append(stream)
+                    print("ELIXOR: Additional debrid source ready: \(provider.rawValue)")
+                    await onStream(stream)
+                }
+            }
+        }
+
         let hashes = selectedCandidates.map {
             $0.infoHash.lowercased()
         }
@@ -312,8 +336,8 @@ final class ElixorPlaybackService {
         do {
             cachedHashes = try await TorBoxService.shared.checkCachedHashes(hashes)
         } catch {
-            print("ELIXOR: Cache check failed: \(error.localizedDescription)")
-            return []
+            print("ELIXOR: TorBox cache check failed; retaining additional-provider results: \(error.localizedDescription)")
+            return additionalStreams
         }
 
         let cacheElapsed = Date().timeIntervalSince(cacheCheckStartedAt)
@@ -321,8 +345,8 @@ final class ElixorPlaybackService {
         print("ELIXOR: \(cachedHashes.count) candidates are cached")
 
         guard !cachedHashes.isEmpty else {
-            print("ELIXOR: No cached torrent candidates")
-            return []
+            print("ELIXOR: No TorBox cached candidates; retaining additional-provider results")
+            return additionalStreams
         }
 
         // MARK: Prepare Cached Sources
