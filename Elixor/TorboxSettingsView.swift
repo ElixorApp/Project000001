@@ -323,7 +323,7 @@ struct TorBoxSettingsView: View {
                 subtitle: "Debrid streaming provider",
                 detail: torBoxConnectionVerified ? "Connection verified" : (hasSavedAPIKey ? "API key saved · not verified" : "Add your API key to connect"),
                 connected: torBoxConnectionVerified,
-                icon: "bolt.horizontal.circle.fill"
+                icon: "link"
             ) {
                 selectedSettingsSection = "TorBox"
             }
@@ -351,7 +351,53 @@ struct TorBoxSettingsView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)
+
+            VStack(alignment: .leading, spacing: 11) {
+                Text("MORE DEBRID SERVICES")
+                    .font(.system(size: 9, weight: .heavy))
+                    .tracking(1.7)
+                    .foregroundStyle(accent)
+                    .padding(.top, 12)
+
+                Text("Additional providers will appear here as their sign-in, connection testing, and playback integrations are completed.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                comingSoonServiceCard("Real-Debrid", subtitle: "Multi-hoster and cached torrents", icon: "link")
+                comingSoonServiceCard("AllDebrid", subtitle: "Multi-hoster and cached torrents", icon: "arrow.triangle.2.circlepath")
+                comingSoonServiceCard("Premiumize", subtitle: "Cloud, Usenet, and cached downloads", icon: "cloud")
+                comingSoonServiceCard("Debrid-Link", subtitle: "Multi-hoster and torrent debrid", icon: "link.circle")
+                comingSoonServiceCard("Offcloud", subtitle: "Cloud-based link and torrent debrid", icon: "cloud.arrow.down")
+            }
         }
+    }
+
+    private func comingSoonServiceCard(_ title: String, subtitle: String, icon: String) -> some View {
+        HStack(spacing: 13) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(accent.opacity(0.85))
+                .frame(width: 46, height: 46)
+                .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 13))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(subtitle)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 5)
+            Text("COMING SOON")
+                .font(.system(size: 8, weight: .heavy))
+                .tracking(0.7)
+                .foregroundStyle(accent)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.06), lineWidth: 1))
     }
 
     private func connectionServiceCard(
