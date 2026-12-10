@@ -2,7 +2,9 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var selectedTab = "Home"
-    @State private var homeNavigationRevision = 0
+    @State private var homeResetToken = 0
+    @State private var discoveryIsForYou = true
+    @State private var isHomeTransitioning = false
     @Namespace private var navNamespace
     @State private var showingProfileChooser = false
     @State private var newProfileName = ""
@@ -37,12 +39,17 @@ struct ContentView: View {
                     case "Search":
                         ElixorDiscoveryView(searchMode: true)
                     default:
-                        ElixorDiscoveryView(searchMode: false)
+                        ElixorDiscoveryView(
+                            searchMode: false,
+                            homeResetToken: homeResetToken,
+                            onDiscoveryFilterChange: { isForYou in
+                                discoveryIsForYou = isForYou
+                            }
+                        )
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .id(selectedTab == "Home" ? "Home-\(homeNavigationRevision)" : selectedTab)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .transition(.opacity)
 
                 bottomNavigation
             }
@@ -51,7 +58,7 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $showingProfileChooser) {
             profileChooser
         }
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedTab)
+        .animation(.easeInOut(duration: 0.22), value: selectedTab)
         .onChange(of: profiles.activeProfileID) { _ in
             WatchHistoryStore.shared.syncProfile()
             MyListStore.shared.syncProfile()
@@ -443,16 +450,37 @@ struct ContentView: View {
     private func navigationItem(_ title: String, icon: String) -> some View {
         let isSelected = selectedTab == title
         return Button {
-            // Home is also the reset action for Discovery's internal
-            // For You / Movies / Shows / Explore filters. Re-tapping Home
-            // deliberately recreates Discovery so its selection returns to For You.
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) {
-                if title == "Home" {
-                    homeNavigationRevision += 1
+            guard !isHomeTransitioning else { return }
+
+            if title == "Home" {
+                // Home is a no-op on For You. From any other Discovery state,
+                // issue one reset request without recreating the whole screen.
+                guard selectedTab != "Home" || !discoveryIsForYou else { return }
+                isHomeTransitioning = true
+                if selectedTab != "Home" {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        selectedTab = "Home"
+                    }
                 }
-                selectedTab = title
+                homeResetToken &+= 1
+                discoveryIsForYou = true
+
+                Task { @MainActor in
+                    do {
+                        try await Task.sleep(nanoseconds: 380_000_000)
+                    } catch {
+                        return
+                    }
+                    isHomeTransitioning = false
+                }
+            } else {
+                guard selectedTab != title else { return }
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    selectedTab = title
+                }
             }
         } label: {
+
             ZStack {
                 if isSelected {
                     Capsule()
