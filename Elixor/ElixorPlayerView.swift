@@ -382,7 +382,7 @@ struct ElixorPlayerView: View {
     private func signalPlaybackStartedIfNeeded(position: Double) {
         guard position >= 0.25, !didSignalPlaybackStarted else { return }
         didSignalPlaybackStarted = true
-        ElixorDiagnostics.shared.log("NOW_PLAYING_DISMISSED reason=mpv_playback_progress position=\\(String(format: "%.2f", position))")
+        ElixorDiagnostics.shared.log("NOW_PLAYING_DISMISSED reason=mpv_playback_progress position=\(String(format: "%.2f", position))")
         onPlaybackStarted?()
     }
 
