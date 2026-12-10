@@ -27,6 +27,8 @@ struct ElixorPlayerView: View {
     @State private var didApplyResumePosition = false
     @State private var didLogStartupCompletion = false
     @State private var didSignalPlaybackStarted = false
+    @State private var didRecordPlaybackActivity = false
+    @State private var handoffLoadedFileCountBaseline = 0
     @StateObject private var controller = MPVVideoController()
     @State private var activeURL: URL
     @State private var activeSourceLabel: String
@@ -230,6 +232,7 @@ struct ElixorPlayerView: View {
             controlsVisible = false
             signalPlaybackStartedIfNeeded(position: controller.position)
             if controller.loadedFileCount > 0 {
+                recordPlaybackActivityIfNeeded()
                 startIntroLookupIfNeeded()
             }
         }
@@ -251,11 +254,19 @@ struct ElixorPlayerView: View {
                 if let startupStartedAt {
                     ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FILE_LOADED elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s")
                 }
-                if isEpisodeHandoffLoading {
-                    // Do not unlock autoplay merely because MPV reports a loaded file;
-                    // the previous episode can still be reporting its final position.
-                    ElixorDiagnostics.shared.log("PLAYER_HANDOFF_FILE_LOADED loadedFiles=\(count)")
+
+                // A new file-loaded event after an episode identity change confirms
+                // MPV has accepted the replacement media. Unlock the new timeline
+                // even when it resumes beyond five seconds.
+                if isEpisodeHandoffLoading && count > handoffLoadedFileCountBaseline {
+                    isEpisodeHandoffLoading = false
+                    didRequestNextEpisode = false
+                    nextEpisodeWasCancelled = false
+                    shouldShowNextEpisodeCard = false
+                    ElixorDiagnostics.shared.log("PLAYER_HANDOFF_READY fileLoadedCount=\(count)")
                 }
+
+                recordPlaybackActivityIfNeeded()
                 startIntroLookupIfNeeded()
             }
             guard automaticFallbackPendingLoad else { return }
@@ -329,6 +340,7 @@ struct ElixorPlayerView: View {
             // that the replacement media has loaded. This prevents stale end-of-file
             // state from reopening the old Play Next card during the handoff.
             isEpisodeHandoffLoading = true
+            handoffLoadedFileCountBaseline = controller.loadedFileCount
             controller.load(url: newURL)
             startIntroLookupIfNeeded()
         }
@@ -337,7 +349,9 @@ struct ElixorPlayerView: View {
             // The new URL arrives later, so waiting for onChange(url) can let the
             // previous episode's credits state trigger another Play Next card.
             isEpisodeHandoffLoading = true
+            handoffLoadedFileCountBaseline = controller.loadedFileCount
             didSignalPlaybackStarted = false
+            didRecordPlaybackActivity = false
             didLogStartupCompletion = false
             nextEpisodeTask?.cancel()
             nextEpisodeTask = nil
@@ -383,13 +397,12 @@ struct ElixorPlayerView: View {
         }
     }
 
-    private func signalPlaybackStartedIfNeeded(position: Double) {
-        guard position >= 0.25, !didSignalPlaybackStarted else { return }
-        didSignalPlaybackStarted = true
+    private func recordPlaybackActivityIfNeeded() {
+        guard !didRecordPlaybackActivity else { return }
+        didRecordPlaybackActivity = true
 
-        // Record the event on first real media progress, not when a player view
-        // appears or when a source is merely selected. No completion or watch-time
-        // threshold is required for recommendations to learn from this session.
+        // The file-loaded event is the playback-start event for recommendations.
+        // It has no watch-time or completion threshold: a short session counts.
         if let historyTitle {
             if let seasonNumber = historySeasonNumber,
                let episodeNumber = historyEpisodeNumber {
@@ -404,7 +417,12 @@ struct ElixorPlayerView: View {
             }
         }
 
-        ElixorDiagnostics.shared.log("PLAYBACK_ACTIVITY_RECORDED title=\(historyTitle?.displayTitle ?? title) position=\(String(format: "%.2f", position))")
+        ElixorDiagnostics.shared.log("PLAYBACK_ACTIVITY_RECORDED title=\(historyTitle?.displayTitle ?? title) event=file_loaded")
+    }
+
+    private func signalPlaybackStartedIfNeeded(position: Double) {
+        guard position >= 0.25, !didSignalPlaybackStarted else { return }
+        didSignalPlaybackStarted = true
         ElixorDiagnostics.shared.log("NOW_PLAYING_DISMISSED reason=mpv_playback_progress position=\(String(format: "%.2f", position))")
         onPlaybackStarted?()
     }
