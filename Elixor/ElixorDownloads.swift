@@ -1,6 +1,11 @@
 import SwiftUI
 import Foundation
 
+private enum ElixorDownloadPaths {
+    static let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("ElixorDownloads", isDirectory: true)
+}
+
 enum ElixorDownloadStatus: String, Codable {
     case queued, downloading, paused, completed, failed
 }
@@ -40,7 +45,7 @@ struct ElixorDownloadItem: Codable, Identifiable {
     }
     var localURL: URL? {
         guard let fileName else { return nil }
-        return ElixorDownloadManager.downloadsDirectory.appendingPathComponent(fileName)
+        return ElixorDownloadPaths.directory.appendingPathComponent(fileName)
     }
     var tmdbTitle: TMDBTitle? {
         guard let tmdbID else { return nil }
@@ -64,10 +69,7 @@ struct ElixorDownloadItem: Codable, Identifiable {
 @MainActor
 final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
     static let shared = ElixorDownloadManager()
-    static var downloadsDirectory: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("ElixorDownloads", isDirectory: true)
-    }
+    static var downloadsDirectory: URL { ElixorDownloadPaths.directory }
 
     @Published private(set) var items: [ElixorDownloadItem] = []
     @Published private(set) var lastError: String?
