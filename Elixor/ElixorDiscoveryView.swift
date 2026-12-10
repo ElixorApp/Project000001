@@ -1243,11 +1243,16 @@ struct ElixorDiscoveryView: View {
 
     @MainActor
     private func loadPersonalizedRecommendations() async {
-        personalizedRecommendations = []
-
         let seeds = recommendationSeeds
-        guard selectedHomeFilter == "For You", !seeds.isEmpty else { return }
+        guard selectedHomeFilter == "For You" else { return }
+        guard !seeds.isEmpty else {
+            personalizedRecommendations = []
+            return
+        }
 
+        // Keep the previous shelf visible while the new profile is computed.
+        // Watched titles disappear immediately through forYouPickedItems filtering;
+        // fresh recommendations replace the shelf as soon as the parallel fetch completes.
         let taskKey = recommendationSeedKey
         let watchedKeys = Set(watchHistory.recentlyWatched.map {
             "\($0.title.mediaType)-\($0.title.id)"
