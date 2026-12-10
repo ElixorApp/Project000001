@@ -924,11 +924,9 @@ struct ElixorDiscoveryView: View {
     }
 
     private var movieTrendingItems: [TMDBTitle] {
-        let now = Date()
-        return uniqueDiscoveryTitles(movieTrendingFeed.filter {
-            guard let date = $0.releaseDateValue else { return false }
-            return date <= now
-        })
+        // Trending is an activity ranking, not a release-date category.
+        // Keep titles with missing/future dates instead of collapsing the shelf.
+        uniqueDiscoveryTitles(movieTrendingFeed.filter { !$0.isTV })
     }
 
     private var showPopularItems: [TMDBTitle] {
@@ -937,11 +935,7 @@ struct ElixorDiscoveryView: View {
     }
 
     private var showTrendingItems: [TMDBTitle] {
-        let now = Date()
-        return uniqueDiscoveryTitles(showTrendingFeed.filter {
-            guard let date = $0.releaseDateValue else { return false }
-            return date <= now
-        })
+        uniqueDiscoveryTitles(showTrendingFeed.filter(\.isTV))
     }
 
     private var showAiringTodayItems: [TMDBTitle] {
@@ -1613,10 +1607,14 @@ struct ElixorDiscoveryView: View {
         // erase successful results from another shelf.
         async let movieTrending2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 2)
         async let movieTrending3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 3)
+        async let movieTrending4Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 4)
+        async let movieTrending5Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 5)
         async let showTrending2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingTV(page: 2)
         async let showTrending3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingTV(page: 3)
         async let movies2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 2)
         async let movies3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 3)
+        async let movies4Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 4)
+        async let movies5Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 5)
         async let shows2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularTV(page: 2)
         async let shows3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularTV(page: 3)
         async let nowPlaying2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchNowPlayingMovies(page: 2)
@@ -1625,6 +1623,8 @@ struct ElixorDiscoveryView: View {
         async let upcoming3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchUpcomingMovies(page: 3)
         async let topRatedMovies2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 2)
         async let topRatedMovies3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 3)
+        async let topRatedMovies4Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 4)
+        async let topRatedMovies5Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 5)
         async let airingToday2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchAiringTodayTV(page: 2)
         async let airingToday3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchAiringTodayTV(page: 3)
         async let onTheAir2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchOnTheAirTV(page: 2)
@@ -1632,18 +1632,18 @@ struct ElixorDiscoveryView: View {
         async let topRatedShows2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedTV(page: 2)
         async let topRatedShows3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedTV(page: 3)
 
-        let movieTrendingPages = newMovieTrending + (await movieTrending2Task ?? []) + (await movieTrending3Task ?? [])
+        let movieTrendingPages = newMovieTrending + (await movieTrending2Task ?? []) + (await movieTrending3Task ?? []) + (await movieTrending4Task ?? []) + (await movieTrending5Task ?? [])
         let showTrendingPages = newShowTrending + (await showTrending2Task ?? []) + (await showTrending3Task ?? [])
         let allMovieTrending = uniqueDiscoveryTitles(movieTrendingPages.filter { !$0.isTV })
         let allShowTrending = uniqueDiscoveryTitles(showTrendingPages.filter(\.isTV))
 
         movieTrendingFeed = allMovieTrending
         showTrendingFeed = allShowTrending
-        movies = uniqueDiscoveryTitles((newMovies + (await movies2Task ?? []) + (await movies3Task ?? [])).filter { !$0.isTV })
+        movies = uniqueDiscoveryTitles((newMovies + (await movies2Task ?? []) + (await movies3Task ?? []) + (await movies4Task ?? []) + (await movies5Task ?? [])).filter { !$0.isTV })
         shows = uniqueDiscoveryTitles((newShows + (await shows2Task ?? []) + (await shows3Task ?? [])).filter(\.isTV))
         nowPlayingMovies = uniqueDiscoveryTitles(newNowPlaying + (await nowPlaying2Task ?? []) + (await nowPlaying3Task ?? []))
         upcomingMovies = uniqueDiscoveryTitles(newUpcoming + (await upcoming2Task ?? []) + (await upcoming3Task ?? []))
-        topRatedMovies = uniqueDiscoveryTitles(newTopRatedMovies + (await topRatedMovies2Task ?? []) + (await topRatedMovies3Task ?? []))
+        topRatedMovies = uniqueDiscoveryTitles((newTopRatedMovies + (await topRatedMovies2Task ?? []) + (await topRatedMovies3Task ?? []) + (await topRatedMovies4Task ?? []) + (await topRatedMovies5Task ?? [])).filter { !$0.isTV })
         airingTodayShows = uniqueDiscoveryTitles(newAiringToday + (await airingToday2Task ?? []) + (await airingToday3Task ?? []))
         onTheAirShows = uniqueDiscoveryTitles(newOnTheAir + (await onTheAir2Task ?? []) + (await onTheAir3Task ?? []))
         topRatedShows = uniqueDiscoveryTitles(newTopRatedShows + (await topRatedShows2Task ?? []) + (await topRatedShows3Task ?? []))
@@ -1651,9 +1651,9 @@ struct ElixorDiscoveryView: View {
         // Keep the Discovery-wide trending shelf rich while ensuring each
         // dedicated tab uses only its own media type and valid release dates.
         trending = uniqueDiscoveryTitles(newTrending + allMovieTrending + allShowTrending)
-        featuredTrendingMovies = movieTrendingItems
-        featuredPopularMovies = uniqueDiscoveryTitles(movies)
-        featuredCriticsMovies = uniqueDiscoveryTitles(topRatedMovies)
+        featuredTrendingMovies = uniqueDiscoveryTitles(allMovieTrending)
+        featuredPopularMovies = uniqueDiscoveryTitles(movies.filter { !$0.isTV })
+        featuredCriticsMovies = uniqueDiscoveryTitles(topRatedMovies.filter { !$0.isTV })
 
         if trending.isEmpty && movies.isEmpty && shows.isEmpty {
             errorMessage = "Discovery couldn't load. Check your connection and try again."
