@@ -324,6 +324,7 @@ struct MyListView: View {
 
 private struct MyListCollectionView: View {
     @ObservedObject private var store = MyListStore.shared
+    @Environment(\.dismiss) private var dismiss
     let listID: UUID
     @State private var selectedFilter = "All"
 
@@ -342,10 +343,33 @@ private struct MyListCollectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
-            Text(list?.name ?? "My List")
-                .font(.system(size: 27, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.top, 14)
+            HStack(spacing: 12) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(.white.opacity(0.075), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to Library")
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("YOUR COLLECTION")
+                        .font(.system(size: 9, weight: .bold))
+                        .tracking(1.7)
+                        .foregroundStyle(accent)
+                    Text(list?.name ?? "My List")
+                        .font(.system(size: 25, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(.top, 14)
 
             HStack(spacing: 8) {
                 ForEach(filters, id: \.self) { filter in
