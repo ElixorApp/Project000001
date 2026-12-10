@@ -360,7 +360,8 @@ final class ElixorPlaybackService {
         // when a cached torrent is already in the account; the readiness lookup
         // below retrieves its existing files. This avoids a slow, files=true
         // account-library request before the first add can even begin.
-        let pendingCandidates = cachedCandidates
+        var pendingCandidates = cachedCandidates
+        var existingTorrents: [TorBoxTorrent] = []
 
         // Ask TorBox to prepare every remaining cached hash concurrently. The
         // previous implementation added one hash, polled the entire library up
