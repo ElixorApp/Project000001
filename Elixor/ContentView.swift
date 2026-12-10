@@ -4,7 +4,6 @@ struct ContentView: View {
     @State private var selectedTab = "Home"
     @State private var homeNavigationRevision = 0
     @Namespace private var navNamespace
-    @State private var navShimmerOffset: CGFloat = -1.8
     @State private var showingProfileChooser = false
     @State private var newProfileName = ""
     @State private var profileStatus = ""
@@ -439,9 +438,6 @@ struct ContentView: View {
             LinearGradient(colors: [background.opacity(0), background.opacity(0.92), background], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom)
         }
-        .onAppear {
-            withAnimation(.linear(duration: 3.1).repeatForever(autoreverses: false)) { navShimmerOffset = 1.8 }
-        }
     }
 
     private func navigationItem(_ title: String, icon: String) -> some View {
@@ -471,16 +467,22 @@ struct ContentView: View {
                         .frame(width: 112, height: 52)
                         .matchedGeometryEffect(id: "bottom-active-pill", in: navNamespace)
                         .overlay {
-                            GeometryReader { geometry in
-                                LinearGradient(
-                                    colors: [.clear, Color.white.opacity(0.30), .clear],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                                .frame(width: geometry.size.width * 0.42)
-                                .offset(x: navShimmerOffset * geometry.size.width)
-                                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
-                                .mask(Capsule())
+                            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { timeline in
+                                GeometryReader { geometry in
+                                    let cycle = timeline.date.timeIntervalSinceReferenceDate
+                                        .truncatingRemainder(dividingBy: 3.1) / 3.1
+                                    let shimmerOffset = -1.8 + (cycle * 3.6)
+
+                                    LinearGradient(
+                                        colors: [.clear, Color.white.opacity(0.30), .clear],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                    .frame(width: geometry.size.width * 0.42)
+                                    .offset(x: shimmerOffset * geometry.size.width)
+                                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                                    .mask(Capsule())
+                                }
                             }
                         }
                 }
