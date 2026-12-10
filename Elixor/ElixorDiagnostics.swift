@@ -553,3 +553,4 @@ struct SupportAndDiagnosticsView: View {
         }
         .contentShape(Rectangle())
     }
+}
