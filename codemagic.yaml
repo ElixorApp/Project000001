@@ -29,6 +29,18 @@ workflows:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Inject bundled TMDB access token
+        script: |
+          set -euo pipefail
+          APP_PATH="build/Build/Products/Release-iphoneos/Elixor.app"
+          INFO_PLIST="$APP_PATH/Info.plist"
+          if [ -n "${TMDB_READ_ACCESS_TOKEN:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Add :TMDBReadAccessToken string $TMDB_READ_ACCESS_TOKEN" "$INFO_PLIST"
+            echo "PASS: bundled TMDB access token injected."
+          else
+            echo "WARNING: TMDB_READ_ACCESS_TOKEN is not configured in Codemagic. TMDB discovery will need a saved user token."
+          fi
+
       - name: Package unsigned IPA
         script: |
           mkdir -p Payload
