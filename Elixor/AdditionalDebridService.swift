@@ -330,4 +330,175 @@ final class AdditionalDebridService {
     }
 
 
+
+    // MARK: - Torrent-to-MPV Resolution
+
+    /// Resolves a scraper info-hash through each configured debrid account.
+    /// A provider failure is isolated; callers can continue to the next provider.
+    func resolveTorrent(hash: String, fileIndex: Int? = nil) async -> [(AdditionalDebridProvider, URL)] {
+        let normalized = hash.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard normalized.count == 40, normalized.allSatisfy({ $0.isHexDigit }) else { return [] }
+        var results: [(AdditionalDebridProvider, URL)] = []
+        for provider in AdditionalDebridProvider.allCases where hasCredential(for: provider) {
+            do {
+                if let url = try await resolveTorrent(normalized, fileIndex: fileIndex, provider: provider) {
+                    results.append((provider, url))
+                    ElixorDiagnostics.shared.log("DEBRID_TORRENT_RESOLVED provider=\(provider.rawValue)")
+                }
+            } catch {
+                ElixorDiagnostics.shared.log("DEBRID_TORRENT_FAILED provider=\(provider.rawValue) error=\(error.localizedDescription)")
+            }
+        }
+        return results
+    }
+
+    private func resolveTorrent(_ hash: String, fileIndex: Int?, provider: AdditionalDebridProvider) async throws -> URL? {
+        guard let token = credential(for: provider) else { throw AdditionalDebridError.missingCredential }
+        switch provider {
+        case .premiumize:
+            var request = URLRequest(url: URL(string: "https://www.premiumize.me/api/transfer/directdl")!, timeoutInterval: 35)
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            var form = URLComponents()
+            form.queryItems = [URLQueryItem(name: "apikey", value: token), URLQueryItem(name: "src", value: "magnet:?xt=urn:btih:\(hash)")]
+            request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+            let json = try await jsonResponse(for: request)
+            guard let content = json["content"] as? [[String: Any]] else { return nil }
+            let videos = content.compactMap { item -> (String, URL)? in
+                guard let path = item["path"] as? String, let raw = item["link"] as? String,
+                      let url = URL(string: raw), Self.isVideo(path) else { return nil }
+                return (path, url)
+            }
+            return videos.first?.1
+
+        case .allDebrid:
+            let magnetID = try await allDebridUpload(hash, token: token)
+            var ready = false
+            for _ in 0..<12 {
+                let status = try await allDebridPost("https://api.alldebrid.com/v4.1/magnet/status", token: token,
+                                                     fields: [URLQueryItem(name: "id", value: String(magnetID))])
+                let data = status["data"] as? [String: Any] ?? status
+                let magnets = data["magnets"] as? [[String: Any]] ?? []
+                if let item = magnets.first, (item["statusCode"] as? Int) == 4 { ready = true; break }
+                if let item = magnets.first, let code = item["statusCode"] as? Int, code >= 5 {
+                    throw AdditionalDebridError.rejected("AllDebrid could not prepare this torrent (status \(code)).")
+                }
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            guard ready else { return nil }
+            let filesJSON = try await allDebridPost("https://api.alldebrid.com/v4/magnet/files", token: token,
+                                                    fields: [URLQueryItem(name: "id", value: String(magnetID))])
+            let root = filesJSON["data"] as? [String: Any] ?? filesJSON
+            let magnets = root["magnets"] as? [[String: Any]] ?? []
+            guard let first = magnets.first else { return nil }
+            var links: [(String, String)] = []
+            func walk(_ nodes: [[String: Any]]) {
+                for node in nodes {
+                    let name = node["n"] as? String ?? ""
+                    if let link = node["l"] as? String { links.append((name, link)) }
+                    if let children = node["e"] as? [[String: Any]] { walk(children) }
+                }
+            }
+            if let files = first["files"] as? [[String: Any]] { walk(files) }
+            guard let selected = links.first(where: { Self.isVideo($0.0) }),
+                  let unlocked = try await allDebridPost("https://api.alldebrid.com/v4/link/unlock", token: token,
+                                                         fields: [URLQueryItem(name: "link", value: selected.1)])["data"] as? [String: Any],
+                  let raw = unlocked["link"] as? String else { return nil }
+            return URL(string: raw)
+
+        case .realDebrid:
+            let magnet = "magnet:?xt=urn:btih:\(hash)"
+            let added = try await rdPost("https://api.real-debrid.com/rest/1.0/torrents/addMagnet", token: token,
+                                         fields: [URLQueryItem(name: "magnet", value: magnet)])
+            guard let torrentID = added["id"] as? String else { return nil }
+            let infoURL = URL(string: "https://api.real-debrid.com/rest/1.0/torrents/info/\(torrentID)")!
+            var info: [String: Any] = [:]
+            for _ in 0..<12 {
+                info = try await rdGet(infoURL, token: token)
+                let status = info["status"] as? String ?? ""
+                if status == "downloaded" { break }
+                if status == "error" || status == "magnet_error" { throw AdditionalDebridError.rejected("Real-Debrid could not prepare this torrent.") }
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            guard let files = info["files"] as? [[String: Any]] else { return nil }
+            let videoFiles = files.filter { Self.isVideo($0["path"] as? String ?? "") }
+            guard !videoFiles.isEmpty else { return nil }
+            let chosen = videoFiles.first(where: { ($0["selected"] as? Int) == 1 }) ?? videoFiles.first!
+            guard let fileID = chosen["id"] as? Int else { return nil }
+            _ = try await rdPost("https://api.real-debrid.com/rest/1.0/torrents/selectFiles/\(torrentID)", token: token,
+                                 fields: [URLQueryItem(name: "files", value: String(fileID))])
+            // Selection can trigger the final file preparation; re-read info before extracting the link.
+            info = try await rdGet(infoURL, token: token)
+            guard let links = info["links"] as? [String], let link = links.first else { return nil }
+            let unlocked = try await rdPost("https://api.real-debrid.com/rest/1.0/unrestrict/link", token: token,
+                                            fields: [URLQueryItem(name: "link", value: link)])
+            guard let raw = unlocked["download"] as? String else { return nil }
+            return URL(string: raw)
+
+        case .debridLink, .offcloud:
+            // These providers currently have no verified, complete torrent-to-file
+            // workflow in this adapter. Never report a cache check as playable.
+            return nil
+        }
+    }
+
+    private static func isVideo(_ path: String) -> Bool {
+        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        return ["mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "mpeg", "mpg"].contains(ext)
+    }
+
+    private func formRequest(_ url: String, token: String, fields: [URLQueryItem], bearer: Bool = true) throws -> URLRequest {
+        guard let endpoint = URL(string: url) else { throw AdditionalDebridError.invalidResponse }
+        var request = URLRequest(url: endpoint, timeoutInterval: 35)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        if bearer { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        var form = URLComponents()
+        form.queryItems = fields
+        request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        return request
+    }
+
+    private func jsonResponse(for request: URLRequest) async throws -> [String: Any] {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (json["status"] as? String == "success" || json["status"] as? String == "ok") else {
+            throw AdditionalDebridError.invalidResponse
+        }
+        return json
+    }
+
+    private func rdGet(_ url: URL, token: String) async throws -> [String: Any] {
+        var request = URLRequest(url: url, timeoutInterval: 25)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw AdditionalDebridError.invalidResponse }
+        return json
+    }
+
+    private func rdPost(_ url: String, token: String, fields: [URLQueryItem]) async throws -> [String: Any] {
+        let request = try formRequest(url, token: token, fields: fields)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw AdditionalDebridError.invalidResponse }
+        if data.isEmpty { return [:] }
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    private func allDebridPost(_ url: String, token: String, fields: [URLQueryItem]) async throws -> [String: Any] {
+        let request = try formRequest(url, token: token, fields: fields)
+        return try await jsonResponse(for: request)
+    }
+
+    private func allDebridUpload(_ hash: String, token: String) async throws -> Int {
+        let response = try await allDebridPost("https://api.alldebrid.com/v4/magnet/upload", token: token,
+                                               fields: [URLQueryItem(name: "magnets[]", value: "magnet:?xt=urn:btih:\(hash)")])
+        let data = response["data"] as? [String: Any] ?? response
+        guard let magnets = data["magnets"] as? [[String: Any]], let id = magnets.first?["id"] as? Int else {
+            throw AdditionalDebridError.invalidResponse
+        }
+        return id
+    }
+
 }
