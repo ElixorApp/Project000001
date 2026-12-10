@@ -6,10 +6,10 @@ struct TorBoxSettingsView: View {
     @State private var connectionStatus = "Not connected"
     @State private var isTesting = false
 
-    @State private var tmdbToken = ""
     @State private var hasSavedTMDBToken = false
-    @State private var tmdbStatus = "Not connected"
+    @State private var tmdbStatus = "Checking TMDB..."
     @State private var isTestingTMDB = false
+    @State private var tmdbConnectionVerified = false
 
     // Stream add-on state
     @State private var addonURL = ""
@@ -36,7 +36,20 @@ struct TorBoxSettingsView: View {
             hasSavedAPIKey = TorBoxService.shared.hasSavedAPIKey
             hasSavedTMDBToken = TMDBService.shared.hasSavedAccessToken
             if hasSavedAPIKey { connectionStatus = "Key saved securely on this device" }
-            if hasSavedTMDBToken { tmdbStatus = "Token saved securely on this device" }
+            if hasSavedTMDBToken {
+                tmdbStatus = "Built-in TMDB access configured"
+                Task {
+                    do {
+                        tmdbConnectionVerified = try await TMDBService.shared.testConnection()
+                        tmdbStatus = tmdbConnectionVerified ? "Connected and verified" : "Unable to verify TMDB"
+                    } catch {
+                        tmdbConnectionVerified = false
+                        tmdbStatus = error.localizedDescription
+                    }
+                }
+            } else {
+                tmdbStatus = "TMDB access is not configured in this build"
+            }
         }
         .onChange(of: profiles.activeProfileID) { _ in
             apiKey = ""
@@ -135,7 +148,7 @@ struct TorBoxSettingsView: View {
                     settingsCategory(
                         "Connections",
                         subtitle: "TorBox and movie discovery services",
-                        detail: "\(hasSavedAPIKey ? "TorBox connected" : "TorBox not connected") · \(hasSavedTMDBToken ? "TMDB connected" : "TMDB not connected")",
+                        detail: "\(hasSavedAPIKey ? "TorBox key saved" : "TorBox not connected") · \(tmdbConnectionVerified ? "TMDB connected" : (hasSavedTMDBToken ? "TMDB configured" : "TMDB unavailable"))",
                         icon: "link"
                     ) { selectedSettingsSection = "Connections" }
                     settingsCategory(
@@ -215,9 +228,9 @@ struct TorBoxSettingsView: View {
                     .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
 
                 if section == "Connections" {
+                    connectionsOverview
+                } else if section == "TorBox" {
                     torBoxSection
-                    Divider().overlay(.white.opacity(0.12))
-                    tmdbSection
                 } else if section == "Stream Sources" {
                     streamSourcesSection
                 } else if section == "Subtitles" {
@@ -269,6 +282,89 @@ struct TorBoxSettingsView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [Color.white.opacity(0.065), Color.white.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.075), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Connections overview
+
+    private var connectionsOverview: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            connectionServiceCard(
+                title: "TorBox",
+                subtitle: "Debrid streaming provider",
+                detail: hasSavedAPIKey ? "API key saved on this device" : "Add your API key to connect",
+                connected: hasSavedAPIKey,
+                icon: "bolt.horizontal.circle.fill"
+            ) {
+                selectedSettingsSection = "TorBox"
+            }
+            connectionServiceCard(
+                title: "TMDB",
+                subtitle: "Movie and television discovery",
+                detail: tmdbStatus,
+                connected: tmdbConnectionVerified,
+                icon: "film"
+            ) {
+                Task {
+                    isTestingTMDB = true
+                    defer { isTestingTMDB = false }
+                    do {
+                        tmdbConnectionVerified = try await TMDBService.shared.testConnection()
+                        tmdbStatus = tmdbConnectionVerified ? "Connected and verified" : "Unable to verify TMDB"
+                    } catch {
+                        tmdbConnectionVerified = false
+                        tmdbStatus = error.localizedDescription
+                    }
+                }
+            }
+
+            Text("TMDB access is supplied by the Elixor app build. You don't need to enter or manage a TMDB key.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
+        }
+    }
+
+    private func connectionServiceCard(
+        title: String,
+        subtitle: String,
+        detail: String,
+        connected: Bool,
+        icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 13) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 48, height: 48)
+                    .background(accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(detail).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack(spacing: 5) {
+                        Circle().fill(connected ? Color.green : Color.orange).frame(width: 7, height: 7)
+                        Text(connected ? "CONNECTED" : "NOT CONNECTED")
+                            .font(.system(size: 8, weight: .heavy))
+                            .tracking(0.7)
+                            .foregroundStyle(connected ? Color.green : Color.orange)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(LinearGradient(colors: [Color.white.opacity(0.065), Color.white.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -347,92 +443,6 @@ struct TorBoxSettingsView: View {
             .disabled(isTesting)
 
             statusText(connectionStatus)
-        }
-    }
-
-    // MARK: - TMDB
-
-    private var tmdbSection: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            connectionHeading(
-                title: "The Movie Database",
-                subtitle: "Movie and TV discovery"
-            )
-
-            Text("TMDB provides Elixor with movie posters, descriptions, cast information, ratings and recommendations.")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 9) {
-                Text("API READ ACCESS TOKEN")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(1.5)
-
-                SecureField(
-                    hasSavedTMDBToken ? "Saved token — enter a new token to replace" : "Paste your TMDB Read Access Token",
-                    text: $tmdbToken
-                )
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(15)
-                .background(Color.white.opacity(0.07))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-
-            Button {
-                let saved = TMDBService.shared.saveAccessToken(tmdbToken)
-                if saved {
-                    tmdbToken = ""
-                    hasSavedTMDBToken = true
-                }
-                tmdbStatus = saved
-                    ? "TMDB token saved securely on this device"
-                    : "Enter a non-empty token to save"
-            } label: {
-                settingsButton(hasSavedTMDBToken ? "Update TMDB Token" : "Save TMDB Token")
-            }
-
-            Button {
-                Task {
-                    isTestingTMDB = true
-                    defer { isTestingTMDB = false }
-
-                    do {
-                        let connected = try await TMDBService.shared.testConnection()
-                        tmdbStatus = connected
-                            ? "Connected to TMDB"
-                            : "TMDB connection failed"
-                    } catch {
-                        tmdbStatus = error.localizedDescription
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    if isTestingTMDB {
-                        ProgressView().tint(.white)
-                    }
-
-                    Text(isTestingTMDB ? "Testing..." : "Test TMDB Connection")
-                }
-                .fontWeight(.semibold)
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(Color.white.opacity(0.10))
-                .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-            .disabled(isTestingTMDB)
-
-            statusText(tmdbStatus)
-
-            Link(
-                "Get a free TMDB API token",
-                destination: URL(
-                    string: "https://www.themoviedb.org/settings/api"
-                )!
-            )
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(accent)
         }
     }
 
