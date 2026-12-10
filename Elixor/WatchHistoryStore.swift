@@ -121,7 +121,35 @@ final class WatchHistoryStore: ObservableObject {
 
     func recordMoviePlaybackStarted(for title: TMDBTitle) {
         syncProfile()
+        let existingIndex = entries.firstIndex {
+            $0.title.id == title.id &&
+            $0.title.mediaType == title.mediaType &&
+            !$0.isEpisode
+        }
+        let existing = existingIndex.map { entries[$0] }
+        let now = Date()
+
+        // Record the viewing event immediately, not only after the first
+        // progress checkpoint. This makes recommendation seeds react to every
+        // movie playback, including repeat watches of an existing title.
         updateFeedback(for: title) { $0.starts += 1 }
+        let entry = ElixorWatchHistoryEntry(
+            title: title,
+            position: existing?.isCompleted == true ? 0 : (existing?.position ?? 0),
+            duration: existing?.duration ?? 0,
+            lastPlayedAt: now,
+            profileID: loadedProfileID,
+            isCompleted: false
+        )
+
+        if let existingIndex {
+            entries[existingIndex] = entry
+        } else {
+            entries.insert(entry, at: 0)
+        }
+        entries.sort { $0.lastPlayedAt > $1.lastPlayedAt }
+        if entries.count > 100 { entries = Array(entries.prefix(100)) }
+        persistEntries()
     }
 
     func recordEarlyExit(for title: TMDBTitle) {
