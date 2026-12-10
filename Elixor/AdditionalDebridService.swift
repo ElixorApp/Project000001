@@ -5,6 +5,8 @@ enum AdditionalDebridProvider: String, CaseIterable, Identifiable {
     case realDebrid = "Real-Debrid"
     case allDebrid = "AllDebrid"
     case premiumize = "Premiumize"
+    case debridLink = "Debrid-Link"
+    case offcloud = "Offcloud"
 
     var id: String { rawValue }
 
@@ -17,6 +19,8 @@ enum AdditionalDebridProvider: String, CaseIterable, Identifiable {
         case .realDebrid: return "realdebrid"
         case .allDebrid: return "alldebrid"
         case .premiumize: return "premiumize"
+        case .debridLink: return "debridlink"
+        case .offcloud: return "offcloud"
         }
     }
 
@@ -25,6 +29,8 @@ enum AdditionalDebridProvider: String, CaseIterable, Identifiable {
         case .realDebrid: return "Torrent cache and unrestricted links"
         case .allDebrid: return "Cached magnets and hoster links"
         case .premiumize: return "Cloud transfers and cached downloads"
+        case .debridLink: return "Cached torrents and direct downloads"
+        case .offcloud: return "Cloud and instant downloads"
         }
     }
 
@@ -33,6 +39,8 @@ enum AdditionalDebridProvider: String, CaseIterable, Identifiable {
         case .realDebrid: return "link"
         case .allDebrid: return "arrow.triangle.2.circlepath"
         case .premiumize: return "cloud"
+        case .debridLink: return "link.circle"
+        case .offcloud: return "cloud.arrow.down.fill"
         }
     }
 
@@ -42,7 +50,7 @@ enum AdditionalDebridProvider: String, CaseIterable, Identifiable {
         switch self {
         case .realDebrid: return "OAuth access token"
         case .allDebrid: return "API key"
-        case .premiumize: return "API key"
+        case .premiumize, .debridLink, .offcloud: return "API key"
         }
     }
 
@@ -51,6 +59,8 @@ enum AdditionalDebridProvider: String, CaseIterable, Identifiable {
         case .realDebrid: return "Connect with Real-Debrid OAuth"
         case .allDebrid: return "Paste your AllDebrid API key"
         case .premiumize: return "Paste your Premiumize API key"
+        case .debridLink: return "Paste your Debrid-Link API key"
+        case .offcloud: return "Paste your Offcloud API key"
         }
     }
 }
@@ -135,6 +145,30 @@ final class AdditionalDebridService {
             urlString = "https://api.alldebrid.com/v4/user"
         case .premiumize:
             urlString = "https://www.premiumize.me/api/account/info"
+        case .debridLink:
+            urlString = "https://debrid-link.com/api/v2/account/infos"
+        case .offcloud:
+            // Offcloud authenticates with the key query parameter, not Bearer auth.
+            var components = URLComponents(string: "https://offcloud.com/api/cache")!
+            components.queryItems = [URLQueryItem(name: "key", value: token)]
+            guard let offcloudURL = components.url else { throw AdditionalDebridError.invalidResponse }
+            var offcloudRequest = URLRequest(url: offcloudURL, timeoutInterval: 15)
+            offcloudRequest.httpMethod = "POST"
+            var form = URLComponents()
+            form.queryItems = [URLQueryItem(name: "hashes[]", value: String(repeating: "0", count: 40))]
+            offcloudRequest.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+            offcloudRequest.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            do {
+                let (data, response) = try await URLSession.shared.data(for: offcloudRequest)
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                    throw AdditionalDebridError.rejected("Offcloud rejected the API key or is unavailable.")
+                }
+                guard (try? JSONSerialization.jsonObject(with: data)) != nil else {
+                    throw AdditionalDebridError.invalidResponse
+                }
+                return true
+            } catch let error as AdditionalDebridError { throw error }
+            catch { throw AdditionalDebridError.rejected(error.localizedDescription) }
         }
 
         guard let url = URL(string: urlString) else {
@@ -152,7 +186,12 @@ final class AdditionalDebridService {
                 throw AdditionalDebridError.rejected("\(provider.rawValue) returned HTTP \(http.statusCode). Check the credential and account status.")
             }
 
-            if provider != .realDebrid {
+            if provider == .debridLink {
+                guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      json["success"] as? Bool == true || json["value"] != nil else {
+                    throw AdditionalDebridError.rejected("Debrid-Link did not accept the API key.")
+                }
+            } else if provider == .allDebrid || provider == .premiumize {
                 guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       json["status"] as? String == "success" else {
                     let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String
