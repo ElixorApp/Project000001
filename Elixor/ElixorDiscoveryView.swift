@@ -186,14 +186,6 @@ struct ElixorDiscoveryView: View {
 
     private var discoveryMasthead: some View {
         HStack(alignment: .center, spacing: 10) {
-            Image("ElixorAppIcon")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 30, height: 30)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 0.8))
-                .accessibilityLabel("Elixor app icon")
-
             Text("YOUR NEXT FAVORITE STARTS HERE")
                 .font(.system(size: 9, weight: .bold))
                 .tracking(2.2)
