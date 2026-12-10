@@ -381,9 +381,7 @@ struct TorBoxSettingsView: View {
                 ForEach([
                     AdditionalDebridProvider.allDebrid,
                     .premiumize,
-                    .realDebrid,
-                    .debridLink,
-                    .offcloud
+                    .realDebrid
                 ]) { provider in
                     connectionServiceCard(
                         title: provider.rawValue,
