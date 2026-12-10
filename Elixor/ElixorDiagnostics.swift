@@ -349,88 +349,202 @@ private extension Data {
     }
 }
 
-struct PlaybackDiagnosticsView: View {
+struct SupportAndDiagnosticsView: View {
     @StateObject private var diagnostics = ElixorDiagnostics.shared
     @State private var exportURL: URL?
     @State private var showExportError = false
     @State private var copiedReport = false
+    @State private var showClearConfirmation = false
 
-    private let accent = Color(red: 0.35, green: 0.55, blue: 1.0)
+    private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Playback Diagnostics").font(.system(size: 19, weight: .bold))
-                Text("Quick report for ChatGPT • detailed ZIP optional").font(.system(size: 12)).foregroundStyle(accent)
-            }
-            Text("Reproduce a playback issue, then copy the compact report and paste it directly into chat. Full logs stay saved on this device.")
-                .font(.system(size: 13)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 20) {
+            supportCard
 
-            Button {
-                UIPasteboard.general.string = diagnostics.compactReportText
-                copiedReport = true
-            } label: {
-                Label(copiedReport ? "Compact Report Copied" : "Copy Compact Report", systemImage: copiedReport ? "checkmark" : "doc.on.doc")
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Playback diagnostics")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("Tools to help identify and report playback issues")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("Reproduce a playback issue, then copy the compact report or export the detailed logs. Your diagnostic history stays on this device unless you choose to share it.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    UIPasteboard.general.string = diagnostics.compactReportText
+                    copiedReport = true
+                } label: {
+                    Label(
+                        copiedReport ? "Compact Report Copied" : "Copy Compact Report",
+                        systemImage: copiedReport ? "checkmark" : "doc.on.doc"
+                    )
                     .font(.system(size: 14, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(15)
-                    .background(accent)
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
+                    .background(
+                        LinearGradient(
+                            colors: [accent, Color(red: 0.72, green: 0.55, blue: 0.29)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .foregroundStyle(Color.black.opacity(0.9))
+                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                }
+                .buttonStyle(.plain)
 
-            Button {
-                diagnostics.makeExportZip { url in
-                    exportURL = url
-                    if url == nil { showExportError = true }
-                }
-            } label: {
-                Label("Export Detailed ZIP (Optional)", systemImage: "archivebox")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(12)
-                    .background(Color.white.opacity(0.10))
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-            if let exportURL {
-                ShareLink(item: exportURL) {
-                    Label("Share Detailed ZIP", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 12, weight: .semibold))
+                Button {
+                    diagnostics.makeExportZip { url in
+                        exportURL = url
+                        if url == nil { showExportError = true }
+                    }
+                } label: {
+                    Label("Export Detailed ZIP", systemImage: "archivebox")
+                        .font(.system(size: 13, weight: .semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(12)
-                        .background(Color.white.opacity(0.10))
+                        .padding(13)
+                        .background(Color.white.opacity(0.075))
                         .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .clipShape(RoundedRectangle(cornerRadius: 13))
+                        .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.07), lineWidth: 1))
                 }
+                .buttonStyle(.plain)
+
+                if let exportURL {
+                    ShareLink(item: exportURL) {
+                        Label("Share Detailed ZIP", systemImage: "square.and.arrow.up")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(13)
+                            .background(Color.white.opacity(0.075))
+                            .foregroundStyle(accent)
+                            .clipShape(RoundedRectangle(cornerRadius: 13))
+                    }
+                }
+
+                HStack {
+                    Text("\(diagnostics.entries.count) recent entries saved on this device")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear logs", role: .destructive) {
+                        showClearConfirmation = true
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .tint(accent)
+                }
+                .padding(.top, 2)
+
+                Text("REPORT PREVIEW")
+                    .font(.system(size: 9, weight: .heavy))
+                    .tracking(1.5)
+                    .foregroundStyle(accent)
+                    .padding(.top, 3)
+
+                ScrollView {
+                    Text(diagnostics.compactReportText)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(13)
+                }
+                .frame(height: 190)
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 13))
+                .overlay(RoundedRectangle(cornerRadius: 13).stroke(.white.opacity(0.06), lineWidth: 1))
             }
-            Button {
-                diagnostics.clear()
-                exportURL = nil
-                copiedReport = false
-            } label: {
-                Label("Clear Diagnostics", systemImage: "trash")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-            Text("\(diagnostics.entries.count) recent entries saved on this device (maximum 700)")
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            Text("REPORT PREVIEW")
-                .font(.system(size: 9, weight: .bold)).tracking(1.2).foregroundStyle(accent)
-            ScrollView {
-                Text(diagnostics.compactReportText)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .padding(12)
-            }
-            .frame(height: 190)
-            .background(Color.black.opacity(0.35))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .padding(17)
+            .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.065), lineWidth: 1))
         }
         .alert("Couldn't create diagnostics ZIP", isPresented: $showExportError) {
             Button("OK", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Clear all saved playback diagnostics?",
+            isPresented: $showClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Diagnostics", role: .destructive) {
+                diagnostics.clear()
+                exportURL = nil
+                copiedReport = false
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This only removes diagnostic logs stored on this device.")
+        }
+    }
+
+    private var supportCard: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("NEED A HAND?")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(1.7)
+                    .foregroundStyle(accent)
+                Text("We're here to help.")
+                    .font(.system(size: 21, weight: .medium, design: .serif))
+                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                Text("Find help with setup, streaming sources, or playback. Support contact links will be added before the public release.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            supportPlaceholderRow(
+                icon: "envelope.fill",
+                title: "Email support",
+                subtitle: "Official support address coming soon"
+            )
+
+            Divider().overlay(.white.opacity(0.08))
+
+            supportPlaceholderRow(
+                icon: "bubble.left.and.bubble.right.fill",
+                title: "Elixor on Reddit",
+                subtitle: "Developer account and community link coming soon"
+            )
+        }
+        .padding(17)
+        .background(
+            LinearGradient(
+                colors: [Color(red: 0.16, green: 0.13, blue: 0.085), Color.white.opacity(0.025)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 18)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent.opacity(0.18), lineWidth: 1))
+    }
+
+    private func supportPlaceholderRow(icon: String, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(accent)
+                .frame(width: 36, height: 36)
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text("SOON")
+                .font(.system(size: 8, weight: .heavy))
+                .tracking(1)
+                .foregroundStyle(accent)
         }
     }
 }
