@@ -1607,6 +1607,11 @@ private struct ElixorNowPlayingView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 54)
+                    // Keep the Now Playing title inside the central safe column.
+                    // This view intentionally ignores the system safe area for its
+                    // full-screen artwork, so GeometryReader insets can be zero in
+                    // landscape even when the Dynamic Island occupies the edge.
+                    .padding(.horizontal, 110)
 
                     Spacer(minLength: max(geometry.safeAreaInsets.bottom + 18, 34))
                 }
