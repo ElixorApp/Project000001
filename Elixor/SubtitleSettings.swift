@@ -83,6 +83,8 @@ struct SubtitleSettingsPanel: View {
     var onChange: (ElixorSubtitleStyle) -> Void = { _ in }
     var showsDelay = true
 
+    private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
+
     private let colors: [(String, String)] = [
         ("White", "#FFFFFF"),
         ("Yellow", "#FFFF00"),
@@ -95,13 +97,13 @@ struct SubtitleSettingsPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 settingTitle("Text size", value: "\(Int(style.fontSize))")
                 Slider(value: binding(\.fontSize), in: 24...72, step: 1)
-                    .tint(.blue)
+                    .tint(accent)
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 settingTitle("Vertical position", value: style.verticalPosition >= 90 ? "Near bottom" : "\(Int(style.verticalPosition))%")
                 Slider(value: binding(\.verticalPosition), in: 60...100, step: 1)
-                    .tint(.blue)
+                    .tint(accent)
             }
 
             VStack(alignment: .leading, spacing: 9) {
@@ -141,7 +143,7 @@ struct SubtitleSettingsPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 settingTitle("Text outline", value: String(format: "%.1f", style.outlineSize))
                 Slider(value: binding(\.outlineSize), in: 0...5, step: 0.5)
-                    .tint(.blue)
+                    .tint(accent)
             }
 
             Toggle(isOn: Binding(
@@ -158,7 +160,7 @@ struct SubtitleSettingsPanel: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .tint(.blue)
+            .tint(accent)
 
             if showsDelay {
                 Divider().overlay(.white.opacity(0.12))
@@ -169,7 +171,7 @@ struct SubtitleSettingsPanel: View {
                         Spacer()
                         Text(delayLabel)
                             .font(.system(size: 13, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(accent)
                     }
                     Text("Negative values show subtitles earlier. Positive values show them later.")
                         .font(.system(size: 11))
@@ -181,16 +183,16 @@ struct SubtitleSettingsPanel: View {
                             Image(systemName: "minus.circle.fill").font(.system(size: 25))
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(accent)
                         Slider(value: binding(\.delay), in: -10...10, step: 0.1)
-                            .tint(.blue)
+                            .tint(accent)
                         Button {
                             setDelay(min(10, style.delay + 0.1))
                         } label: {
                             Image(systemName: "plus.circle.fill").font(.system(size: 25))
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(accent)
                     }
                     HStack {
                         Text("−10s")
@@ -239,7 +241,7 @@ struct SubtitleSettingsPanel: View {
         HStack {
             Text(title).font(.system(size: 14, weight: .semibold))
             Spacer()
-            Text(value).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(.blue)
+            Text(value).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(accent)
         }
     }
 }
