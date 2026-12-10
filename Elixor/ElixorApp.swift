@@ -4,6 +4,18 @@ import UIKit
 final class ElixorAppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == "com.elixor.ios.downloads" else {
+            completionHandler()
+            return
+        }
+        ElixorDownloadManager.shared.setBackgroundCompletionHandler(completionHandler)
+    }
+
+    func application(
+        _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
         ElixorOrientation.currentMask
