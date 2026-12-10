@@ -51,7 +51,6 @@ struct ElixorPlayerView: View {
     @State private var scrubValue: Double = 0
     @State private var controlsVisible = false
     @State private var systemVolume = AVAudioSession.sharedInstance().outputVolume
-    @AppStorage("com.elixor.player.videoDisplayMode") private var videoDisplayMode = "fit"
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var nextEpisodeCountdown = 60
     @State private var nextEpisodeTask: Task<Void, Never>?
@@ -479,6 +478,32 @@ struct ElixorPlayerView: View {
     private func playerSettingsPanel(in size: CGSize) -> some View {
         floatingSettingsPanel(title: "Player Settings", subtitle: "Playback, diagnostics and on-screen display", size: size) {
             VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("VIDEO DISPLAY")
+                        .font(.system(size: 9, weight: .semibold))
+                        .tracking(1.6)
+                        .foregroundStyle(.white.opacity(0.55))
+                    HStack(spacing: 7) {
+                        ForEach(["fit", "fill", "stretch"], id: \.self) { mode in
+                            Button {
+                                controller.setVideoDisplayMode(mode)
+                            } label: {
+                                Text(mode.capitalized)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(controller.videoDisplayMode == mode ? Color.black : .white.opacity(0.78))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(
+                                        controller.videoDisplayMode == mode
+                                            ? Color(red: 0.84, green: 0.70, blue: 0.43)
+                                            : Color.white.opacity(0.07),
+                                        in: RoundedRectangle(cornerRadius: 9)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
                 Toggle("Show time remaining", isOn: $showTimeRemaining).tint(.blue)
                 Toggle("Hide provider name", isOn: $hideProviderName).tint(.blue)
                 Toggle("Rewind 5 seconds after pause", isOn: $rewindAfterPause).tint(.blue)
@@ -1451,6 +1476,7 @@ private struct SystemVolumeSlider: UIViewRepresentable {
 private struct ElixorNowPlayingView: View {
     let title: String
     let backdropURL: URL?
+    let statusText: String
     let onSkip: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1542,13 +1568,28 @@ private struct ElixorNowPlayingView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .opacity(hasRevealed || reduceMotion ? 1 : 0)
                             .offset(y: hasRevealed || reduceMotion ? 0 : 12)
+
+                        HStack(spacing: 9) {
+                            Circle()
+                                .fill(gold)
+                                .frame(width: 5, height: 5)
+                                .shadow(color: gold.opacity(0.65), radius: 5)
+                            Text(statusText)
+                                .font(.system(size: 10, weight: .medium))
+                                .tracking(0.8)
+                                .foregroundStyle(ivory.opacity(0.72))
+                                .contentTransition(.opacity)
+                        }
+                        .opacity(hasRevealed || reduceMotion ? 1 : 0)
+                        .padding(.top, 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 54)
 
                     Spacer(minLength: max(geometry.safeAreaInsets.bottom + 18, 34))
                 }
-                .padding(.horizontal, 27)
+                .padding(.leading, max(geometry.safeAreaInsets.leading, 27) + 14)
+                .padding(.trailing, max(geometry.safeAreaInsets.trailing, 27) + 14)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
@@ -1616,6 +1657,7 @@ struct ElixorPlaybackLaunchView: View {
                 ElixorNowPlayingView(
                     title: title,
                     backdropURL: historyTitle?.backdropURL,
+                    statusText: url == nil ? "Finding your stream" : "Connecting to your stream",
                     onSkip: finishOpening
                 )
                 .transition(.opacity)
