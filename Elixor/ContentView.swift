@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct ContentView: View {
     @State private var selectedTab = "Home"
@@ -69,13 +70,10 @@ struct ContentView: View {
             guard let item else { return }
             let profileID = profiles.activeProfileID
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self),
-                   let data {
-                    await MainActor.run {
-                        profiles.updateAvatar(data, for: profileID)
-                        selectedAvatarItem = nil
-                    }
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    profiles.updateAvatar(data, for: profileID)
                 }
+                selectedAvatarItem = nil
             }
         }
         .alert("Edit profile name", isPresented: $showingEditProfile) {
@@ -542,17 +540,27 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
-    private func profileAvatar(for name: String, size: CGFloat) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.27)
-                .fill(LinearGradient(
-                    colors: [accent, Color(red: 0.30, green: 0.22, blue: 0.12)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ))
-            Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.48, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+    private func profileAvatar(for profile: ElixorProfile, size: CGFloat) -> some View {
+        Group {
+            if let data = profile.avatarData, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipped()
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: size * 0.27)
+                        .fill(LinearGradient(
+                            colors: [accent, Color(red: 0.30, green: 0.22, blue: 0.12)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ))
+                    Text(String(profile.name.prefix(1)).uppercased())
+                        .font(.system(size: size * 0.48, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+            }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.27))
