@@ -1812,6 +1812,29 @@ enum ElixorOrientation {
     // policy to landscape so device rotation cannot dismiss the player layout.
     static private(set) var currentMask: UIInterfaceOrientationMask = .portrait
 
+    @MainActor
+    static func setAndWait(_ orientation: ElixorOrientation) async {
+        set(orientation)
+        guard orientation == .landscape else { return }
+
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard !scenes.isEmpty else {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return
+        }
+
+        // Geometry updates are asynchronous. Wait until UIKit reports the
+        // requested orientation so the SwiftUI full-screen cover is first
+        // laid out at its final landscape size rather than rotating mid-transition.
+        for _ in 0..<24 {
+            if scenes.contains(where: { $0.interfaceOrientation.isLandscape }) {
+                return
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        ElixorDiagnostics.shared.log("ORIENTATION_WAIT_TIMEOUT requested=landscape")
+    }
+
     static func set(_ orientation: ElixorOrientation) {
         let mask: UIInterfaceOrientationMask = orientation == .landscape
             ? .landscape
