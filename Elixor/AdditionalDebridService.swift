@@ -2,6 +2,8 @@ import Foundation
 import Security
 
 enum AdditionalDebridProvider: String, CaseIterable, Identifiable {
+    // Only providers approved for the initial Elixor release are exposed.
+    static var allCases: [AdditionalDebridProvider] { [.realDebrid, .allDebrid, .premiumize] }
     case realDebrid = "Real-Debrid"
     case allDebrid = "AllDebrid"
     case premiumize = "Premiumize"
