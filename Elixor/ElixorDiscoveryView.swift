@@ -2643,8 +2643,8 @@ struct ElixorTitleDetailView: View {
         isPreparingPlayback = true
         defer { isPreparingPlayback = false }
 
-        if !showPlayer { ElixorOrientation.set(.landscape) }
-
+        // Orientation is requested exactly once when playEpisode presents the
+        // full-screen player, after any required season lookup has completed.
         let savedEpisodeIsLoaded = episodes.contains {
             $0.season_number == seasonNumber && $0.episode_number == episodeNumber
         }
@@ -2667,7 +2667,6 @@ struct ElixorTitleDetailView: View {
     @MainActor
     private func playEpisode(_ episode: TMDBEpisode, resumePositionOverride: Double? = nil) async {
         guard loadingEpisodeID == nil else { return }
-        if !showPlayer { ElixorOrientation.set(.landscape) }
         loadingEpisodeID = episode.id
         let playerAlreadyPresented = showPlayer
         if !playerAlreadyPresented {
