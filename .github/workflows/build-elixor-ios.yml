@@ -31,7 +31,7 @@ jobs:
   build:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     # Use the Apple Silicon macOS pool as an alternate to the congested Intel pool.
-    runs-on: macos-15
+    runs-on: macos-15-intel
 
     steps:
       - name: Check out the complete cinematic Elixor app project
