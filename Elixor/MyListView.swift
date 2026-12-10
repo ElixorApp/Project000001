@@ -140,13 +140,13 @@ struct MyListView: View {
 
     private var libraryPrelude: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("YOUR PERSONAL COLLECTION")
+            Text("YOUR COLLECTION")
                 .font(.system(size: 9, weight: .bold)).tracking(2.6).foregroundStyle(accent)
-            Text("A place for every story.")
+            Text("Everything you want to return to.")
                 .font(.system(size: 27, weight: .medium, design: .serif))
                 .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Your saved titles, collections, and unfinished stories.")
+            Text("Saved titles, collections, and unfinished stories—all in one place.")
                 .font(.system(size: 12)).foregroundStyle(.white.opacity(0.52))
         }.padding(.top, 5)
     }
@@ -257,17 +257,17 @@ struct MyListView: View {
                 Button {
                     showingTorBoxLibrary = true
                 } label: {
-                    Label("TorBox Library", systemImage: "externaldrive.fill")
+                    Label("TorBox Cloud Library", systemImage: "externaldrive.fill")
                 }
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "externaldrive.fill")
-                    Text("TorBox")
+                    Text("Cloud")
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .bold))
                 }
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(red: 0.82, green: 0.81, blue: 1.0))
+                .foregroundStyle(accent)
                 .padding(.horizontal, 13)
                 .padding(.vertical, 11)
                 .background(accent.opacity(0.14), in: Capsule())
