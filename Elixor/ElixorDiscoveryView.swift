@@ -625,7 +625,9 @@ struct ElixorDiscoveryView: View {
                         Text("·")
                         Text(item.isTV ? "SERIES" : "MOVIE")
                         Text("·")
-                        Label(item.rating, systemImage: "star.fill")
+                        if !item.rating.isEmpty {
+                            Label(item.rating, systemImage: "star.fill")
+                        }
                     }
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.82))
@@ -1401,13 +1403,13 @@ struct ElixorDiscoveryView: View {
                     .multilineTextAlignment(.leading)
 
                 HStack(spacing: 4) {
-                    Image(systemName: "star.fill")
-                        .foregroundStyle(.yellow)
-
-                    Text(item.rating)
-
+                    if !item.rating.isEmpty {
+                        Image(systemName: "star.fill")
+                            .foregroundStyle(.yellow)
+                        Text(item.rating)
+                    }
                     if !item.releaseYear.isEmpty {
-                        Text("· " + item.releaseYear)
+                        Text(item.rating.isEmpty ? item.releaseYear : "· " + item.releaseYear)
                     }
                 }
                 .font(.system(size: 10))
@@ -1437,77 +1439,73 @@ struct ElixorDiscoveryView: View {
         isLoading = true
         errorMessage = nil
 
-        do {
-            async let trendingTask = TMDBService.shared.fetchTrending()
-            async let moviesTask = TMDBService.shared.fetchPopularMovies()
-            async let showsTask = TMDBService.shared.fetchPopularTV()
-            async let topMoviesTask = TMDBService.shared.fetchTopMovies()
-            async let topShowsTask = TMDBService.shared.fetchTopTV()
-            async let nowPlayingTask = TMDBService.shared.fetchNowPlayingMovies()
-            async let upcomingTask = TMDBService.shared.fetchUpcomingMovies()
-            async let topRatedMoviesTask = TMDBService.shared.fetchTopRatedMovies()
-            async let airingTodayTask = TMDBService.shared.fetchAiringTodayTV()
-            async let onTheAirTask = TMDBService.shared.fetchOnTheAirTV()
-            async let topRatedShowsTask = TMDBService.shared.fetchTopRatedTV()
+        async let trendingTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTrending()
+        async let moviesTask: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies()
+        async let showsTask: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularTV()
+        async let topMoviesTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTopMovies()
+        async let topShowsTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTopTV()
+        async let nowPlayingTask: [TMDBTitle]? = try? await TMDBService.shared.fetchNowPlayingMovies()
+        async let upcomingTask: [TMDBTitle]? = try? await TMDBService.shared.fetchUpcomingMovies()
+        async let topRatedMoviesTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies()
+        async let airingTodayTask: [TMDBTitle]? = try? await TMDBService.shared.fetchAiringTodayTV()
+        async let onTheAirTask: [TMDBTitle]? = try? await TMDBService.shared.fetchOnTheAirTV()
+        async let topRatedShowsTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedTV()
 
-            let (newTrending, newMovies, newShows, newTopMovies, newTopShows,
-                 newNowPlaying, newUpcoming, newTopRatedMovies, newAiringToday,
-                 newOnTheAir, newTopRatedShows) = try await (
-                trendingTask, moviesTask, showsTask, topMoviesTask, topShowsTask,
-                nowPlayingTask, upcomingTask, topRatedMoviesTask, airingTodayTask,
-                onTheAirTask, topRatedShowsTask
-            )
+        let newTrending = await trendingTask ?? []
+        let newMovies = await moviesTask ?? []
+        let newShows = await showsTask ?? []
+        let newTopMovies = await topMoviesTask ?? []
+        let newTopShows = await topShowsTask ?? []
+        let newNowPlaying = await nowPlayingTask ?? []
+        let newUpcoming = await upcomingTask ?? []
+        let newTopRatedMovies = await topRatedMoviesTask ?? []
+        let newAiringToday = await airingTodayTask ?? []
+        let newOnTheAir = await onTheAirTask ?? []
+        let newTopRatedShows = await topRatedShowsTask ?? []
 
-            trending = newTrending
-            movies = newMovies
-            shows = newShows
-            topMovies = newTopMovies
-            topShows = newTopShows
-            print("Elixor Top 10 diagnostics: TMDB returned movies=\(newTopMovies.count), shows=\(newTopShows.count); For You chart candidates movies=\(uniqueDiscoveryTitles(newTopMovies).prefix(10).count), shows=\(uniqueDiscoveryTitles(newTopShows).prefix(10).count)")
-            nowPlayingMovies = newNowPlaying
-            upcomingMovies = newUpcoming
-            topRatedMovies = newTopRatedMovies
-            airingTodayShows = newAiringToday
-            onTheAirShows = newOnTheAir
-            topRatedShows = newTopRatedShows
+        trending = newTrending
+        movies = newMovies
+        shows = newShows
+        topMovies = Array(uniqueDiscoveryTitles(newTopMovies).prefix(10))
+        topShows = Array(uniqueDiscoveryTitles(newTopShows).prefix(10))
+        print("Elixor Top 10 diagnostics: TMDB returned movies=\(newTopMovies.count), shows=\(newTopShows.count); unique chart entries movies=\(topMovies.count), shows=\(topShows.count)")
+        nowPlayingMovies = newNowPlaying
+        upcomingMovies = newUpcoming
+        topRatedMovies = newTopRatedMovies
+        airingTodayShows = newAiringToday
+        onTheAirShows = newOnTheAir
+        topRatedShows = newTopRatedShows
 
-            // Populate a useful first-pass Discovery screen immediately. The
-            // additional editorial pages fill the 20-title shelves afterward.
-            featuredTrendingMovies = uniqueDiscoveryTitles(newTrending.filter { !$0.isTV })
-            featuredPopularMovies = uniqueDiscoveryTitles(newMovies)
-            featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies)
-            isLoading = false
+        featuredTrendingMovies = uniqueDiscoveryTitles(newTrending.filter { !$0.isTV })
+        featuredPopularMovies = uniqueDiscoveryTitles(newMovies)
+        featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies)
+        isLoading = false
 
-            // Fetch three pages for each editorial movie feed so each curated
-            // collection can reliably hold 20 distinct titles after cross-list dedup.
-            do {
-                async let trendingPage1Task = TMDBService.shared.fetchTrendingMovies(page: 1)
-                async let trendingPage2Task = TMDBService.shared.fetchTrendingMovies(page: 2)
-                async let trendingPage3Task = TMDBService.shared.fetchTrendingMovies(page: 3)
-                async let popularPage2Task = TMDBService.shared.fetchPopularMovies(page: 2)
-                async let popularPage3Task = TMDBService.shared.fetchPopularMovies(page: 3)
-                async let criticsPage2Task = TMDBService.shared.fetchTopRatedMovies(page: 2)
-                async let criticsPage3Task = TMDBService.shared.fetchTopRatedMovies(page: 3)
+        // Load each editorial feed independently so one failed endpoint does not
+        // discard other collections or their successful pagination results.
+        async let trend1Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 1)
+        async let trend2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 2)
+        async let trend3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 3)
+        async let pop2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 2)
+        async let pop3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 3)
+        async let critics2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 2)
+        async let critics3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 3)
 
-                let (trendingPage1, trendingPage2, trendingPage3,
-                     popularPage2, popularPage3, criticsPage2, criticsPage3) = try await (
-                    trendingPage1Task, trendingPage2Task, trendingPage3Task,
-                    popularPage2Task, popularPage3Task, criticsPage2Task, criticsPage3Task
-                )
-                featuredTrendingMovies = uniqueDiscoveryTitles(trendingPage1 + trendingPage2 + trendingPage3)
-                featuredPopularMovies = uniqueDiscoveryTitles(newMovies + popularPage2 + popularPage3)
-                featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies + criticsPage2 + criticsPage3)
-            } catch {
-                // Keep the first-page collections available if additional pages fail.
-                featuredTrendingMovies = uniqueDiscoveryTitles(trending.filter { !$0.isTV })
-                featuredPopularMovies = uniqueDiscoveryTitles(newMovies)
-                featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies)
-                print("Elixor featured collection pagination error: \(error.localizedDescription)")
-            }
-        } catch {
-            errorMessage = error.localizedDescription
+        let trend1 = await trend1Task ?? []
+        let trend2 = await trend2Task ?? []
+        let trend3 = await trend3Task ?? []
+        let pop2 = await pop2Task ?? []
+        let pop3 = await pop3Task ?? []
+        let critics2 = await critics2Task ?? []
+        let critics3 = await critics3Task ?? []
+
+        featuredTrendingMovies = uniqueDiscoveryTitles((trend1 + trend2 + trend3).filter { !$0.isTV })
+        featuredPopularMovies = uniqueDiscoveryTitles(newMovies + pop2 + pop3)
+        featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies + critics2 + critics3)
+
+        if trending.isEmpty && movies.isEmpty && shows.isEmpty {
+            errorMessage = "Discovery couldn't load. Check your connection and try again."
         }
-
         isLoading = false
     }
 
@@ -1852,7 +1850,9 @@ struct ElixorTitleDetailView: View {
                     .shadow(color: .black.opacity(0.55), radius: 12)
                 HStack(spacing: 10) {
                     if !currentTitle.releaseYear.isEmpty { Text(currentTitle.releaseYear) }
-                    Label(currentTitle.rating, systemImage: "star.fill").foregroundStyle(accent)
+                    if !currentTitle.rating.isEmpty {
+                        Label(currentTitle.rating, systemImage: "star.fill").foregroundStyle(accent)
+                    }
                     Text(currentTitle.isTV ? "SERIES" : "FILM")
                     if let runtime = details?.displayRuntime, !runtime.isEmpty { Text(runtime) }
                     if let genres = details?.genreNames, let first = genres.first { Text(first.uppercased()) }
@@ -2175,8 +2175,10 @@ struct ElixorTitleDetailView: View {
             HStack {
                 Text("TMDB rating")
                 Spacer()
-                Label(currentTitle.rating, systemImage: "star.fill")
-                    .foregroundStyle(.yellow)
+                if !currentTitle.rating.isEmpty {
+                    Label(currentTitle.rating, systemImage: "star.fill")
+                        .foregroundStyle(.yellow)
+                }
             }
         }
         .font(.system(size: 13, weight: .medium))
