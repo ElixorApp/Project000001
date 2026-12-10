@@ -4,10 +4,12 @@ import Combine
 struct ElixorProfile: Codable, Identifiable, Equatable {
     let id: UUID
     var name: String
+    var avatarData: Data?
 
-    init(id: UUID = UUID(), name: String) {
+    init(id: UUID = UUID(), name: String, avatarData: Data? = nil) {
         self.id = id
         self.name = name
+        self.avatarData = avatarData
     }
 }
 
@@ -109,6 +111,12 @@ final class ProfileManager: ObservableObject {
         TorBoxService.shared.deleteAPIKey(for: id)
         persist()
         return true
+    }
+
+    func updateAvatar(_ data: Data?, for id: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].avatarData = data
+        persist()
     }
 
     func selectProfile(_ id: UUID) {
