@@ -7,6 +7,11 @@ struct TorBoxSettingsView: View {
     @State private var isTesting = false
     @State private var torBoxConnectionVerified = false
 
+    @State private var selectedDebridCredential = ""
+    @State private var selectedDebridStatus = "Not connected"
+    @State private var selectedDebridVerified = false
+    @State private var isTestingDebrid = false
+
     @State private var hasSavedTMDBToken = false
     @State private var tmdbStatus = "Checking TMDB..."
     @State private var isTestingTMDB = false
@@ -255,6 +260,8 @@ struct TorBoxSettingsView: View {
                     connectionsOverview
                 } else if section == "TorBox" {
                     torBoxSection
+                } else if let provider = AdditionalDebridProvider.allCases.first(where: { $0.rawValue == section }) {
+                    additionalDebridSection(provider)
                 } else if section == "Stream Sources" {
                     streamSourcesSection
                 } else if section == "Subtitles" {
@@ -364,11 +371,23 @@ struct TorBoxSettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                comingSoonServiceCard("Real-Debrid", subtitle: "Multi-hoster and cached torrents", icon: "link")
-                comingSoonServiceCard("AllDebrid", subtitle: "Multi-hoster and cached torrents", icon: "arrow.triangle.2.circlepath")
-                comingSoonServiceCard("Premiumize", subtitle: "Cloud, Usenet, and cached downloads", icon: "cloud")
-                comingSoonServiceCard("Debrid-Link", subtitle: "Multi-hoster and torrent debrid", icon: "link.circle")
-                comingSoonServiceCard("Offcloud", subtitle: "Cloud-based link and torrent debrid", icon: "cloud.arrow.down")
+                ForEach([AdditionalDebridProvider.allDebrid, .premiumize]) { provider in
+                    connectionServiceCard(
+                        title: provider.rawValue,
+                        subtitle: provider.subtitle,
+                        detail: AdditionalDebridService.shared.hasCredential(for: provider) ? "Credential saved · test connection" : "Add your own API key",
+                        connected: false,
+                        icon: provider.icon
+                    ) {
+                        selectedDebridCredential = ""
+                        selectedDebridVerified = false
+                        selectedDebridStatus = AdditionalDebridService.shared.hasCredential(for: provider) ? "Credential saved · not yet verified" : "Not connected"
+                        selectedSettingsSection = provider.rawValue
+                    }
+                }
+                comingSoonServiceCard("Real-Debrid", subtitle: "OAuth device authorization is being prepared", icon: "link")
+                comingSoonServiceCard("Debrid-Link", subtitle: "Provider adapter in development", icon: "link.circle")
+                comingSoonServiceCard("Offcloud", subtitle: "Provider adapter in development", icon: "cloud.arrow.down")
             }
         }
     }
@@ -441,6 +460,76 @@ struct TorBoxSettingsView: View {
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.075), lineWidth: 1))
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Additional Debrid Providers
+
+    private func additionalDebridSection(_ provider: AdditionalDebridProvider) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            connectionHeading(title: provider.rawValue, subtitle: provider.subtitle)
+
+            Text(provider.credentialLabel.uppercased())
+                .font(.system(size: 11, weight: .bold))
+                .tracking(1.5)
+
+            SecureField(
+                AdditionalDebridService.shared.hasCredential(for: provider)
+                    ? "Saved credential — enter a replacement"
+                    : provider.credentialHint,
+                text: $selectedDebridCredential
+            )
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .padding(15)
+            .background(Color.white.opacity(0.07))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            Button {
+                let saved = AdditionalDebridService.shared.saveCredential(selectedDebridCredential, for: provider)
+                if saved {
+                    selectedDebridCredential = ""
+                    selectedDebridVerified = false
+                    selectedDebridStatus = "Credential saved securely on this device"
+                } else {
+                    selectedDebridStatus = "Enter a credential before saving"
+                }
+            } label: {
+                settingsButton("Save \(provider.rawValue) Credential")
+            }
+
+            Button {
+                Task {
+                    isTestingDebrid = true
+                    defer { isTestingDebrid = false }
+                    do {
+                        selectedDebridVerified = try await AdditionalDebridService.shared.testConnection(for: provider)
+                        selectedDebridStatus = selectedDebridVerified ? "Connected and verified" : "Unable to verify account"
+                    } catch {
+                        selectedDebridVerified = false
+                        selectedDebridStatus = error.localizedDescription
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if isTestingDebrid { ProgressView().tint(.white) }
+                    Text(isTestingDebrid ? "Testing..." : "Test \(provider.rawValue) Connection")
+                }
+                .fontWeight(.semibold)
+                .frame(maxWidth: .infinity)
+                .padding()
+                .background(Color.white.opacity(0.10))
+                .foregroundStyle(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .disabled(isTestingDebrid || !AdditionalDebridService.shared.hasCredential(for: provider))
+
+            statusText(selectedDebridStatus)
+
+            Text("Your credential is stored in the iOS Keychain for the active Elixor profile. Playback integration is being developed separately and will not replace or interfere with TorBox.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: - TorBox
