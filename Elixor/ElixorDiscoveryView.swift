@@ -3,7 +3,11 @@ import SwiftUI
 
 struct ElixorDiscoveryView: View {
     let searchMode: Bool
+    var homeResetToken: Int = 0
+    var onDiscoveryFilterChange: ((Bool) -> Void)? = nil
 
+    @State private var discoveryContentOpacity: Double = 1
+    @State private var homeResetTask: Task<Void, Never>?
     @State private var trending: [TMDBTitle] = []
     @State private var movieTrendingFeed: [TMDBTitle] = []
     @State private var showTrendingFeed: [TMDBTitle] = []
@@ -139,6 +143,7 @@ struct ElixorDiscoveryView: View {
                 .padding(.bottom, 30)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .opacity(discoveryContentOpacity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(background)
@@ -176,14 +181,55 @@ struct ElixorDiscoveryView: View {
                 }
             }
         }
+        .onChange(of: homeResetToken) { _ in
+            guard !searchMode else { return }
+            resetDiscoveryToForYou()
+        }
+        .onChange(of: selectedHomeFilter) { newValue in
+            onDiscoveryFilterChange?(newValue == "For You" && !isCategoryMenuPresented && selectedGenre == nil)
+        }
+        .onChange(of: isCategoryMenuPresented) { presented in
+            onDiscoveryFilterChange?(selectedHomeFilter == "For You" && !presented && selectedGenre == nil)
+        }
         .onDisappear {
             searchTask?.cancel()
             searchTask = nil
+            homeResetTask?.cancel()
+            homeResetTask = nil
         }
         .fullScreenCover(item: $selectedTitle) { title in
             ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition, resumeEpisode: selectedResumeEpisode)
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func resetDiscoveryToForYou() {
+        guard selectedHomeFilter != "For You" || isCategoryMenuPresented || selectedGenre != nil else {
+            onDiscoveryFilterChange?(true)
+            return
+        }
+
+        homeResetTask?.cancel()
+        withAnimation(.easeOut(duration: 0.11)) {
+            discoveryContentOpacity = 0
+        }
+        homeResetTask = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 120_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            selectedHomeFilter = "For You"
+            selectedGenre = nil
+            isCategoryMenuPresented = false
+            spotlightIndex = 0
+            onDiscoveryFilterChange?(true)
+            withAnimation(.easeIn(duration: 0.20)) {
+                discoveryContentOpacity = 1
+            }
+            homeResetTask = nil
+        }
     }
 
     private var discoveryMasthead: some View {
@@ -227,7 +273,8 @@ struct ElixorDiscoveryView: View {
         HStack(spacing: 4) {
             ForEach(["For You", "Movies", "Shows"], id: \.self) { category in
                 Button {
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                    guard selectedHomeFilter != category || selectedGenre != nil || isCategoryMenuPresented else { return }
+                    withAnimation(.easeInOut(duration: 0.22)) {
                         selectedHomeFilter = category
                         selectedGenre = nil
                         isCategoryMenuPresented = false
@@ -332,37 +379,47 @@ struct ElixorDiscoveryView: View {
     }
 
     private var categoryPickerPanel: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("EXPLORE BY GENRE")
-                        .font(.system(size: 9, weight: .bold)).tracking(1.8).foregroundStyle(accent)
-                    Text("Find your next world")
-                        .font(.system(size: 19, weight: .medium, design: .serif)).foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("THE ELIXOR UNIVERSE")
+                        .font(.system(size: 9, weight: .bold))
+                        .tracking(2.1)
+                        .foregroundStyle(accent)
+                    Text("Explore by genre")
+                        .font(.system(size: 23, weight: .medium, design: .serif))
+                        .foregroundStyle(.white)
+                    Text("Choose a world. We'll find the stories.")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.52))
                 }
-                Spacer()
-                Text("TMDB")
-                    .font(.system(size: 8, weight: .bold)).tracking(1).foregroundStyle(.white.opacity(0.38))
+                Spacer(minLength: 0)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 19, weight: .light))
+                    .foregroundStyle(accent.opacity(0.85))
+                    .padding(.bottom, 7)
             }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(genreOptions, id: \.name) { genre in
                     genrePickerButton(genre)
                 }
             }
         }
-        .padding(15)
+        .padding(13)
         .background {
-            RoundedRectangle(cornerRadius: 20).fill(.ultraThinMaterial)
-                .overlay(RoundedRectangle(cornerRadius: 20).fill(
-                    LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.018)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                ))
-                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(0.24), accent.opacity(0.20), Color.white.opacity(0.045)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1
-                ))
-                .shadow(color: .black.opacity(0.42), radius: 22, x: 0, y: 12)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color(red: 0.045, green: 0.050, blue: 0.070))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(LinearGradient(colors: [Color.white.opacity(0.065), Color.white.opacity(0.008)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.18), accent.opacity(0.34), Color.white.opacity(0.045)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.38), radius: 24, x: 0, y: 12)
         }
-        .padding(.horizontal, 17)
+        .padding(.horizontal, 16)
     }
 
     private func genrePickerButton(_ genre: (name: String, movieID: Int, tvID: Int)) -> some View {
@@ -375,23 +432,78 @@ struct ElixorDiscoveryView: View {
                 selectedHomeFilter = "Categories"
                 spotlightIndex = 0
                 isCategoryMenuPresented = false
+                onDiscoveryFilterChange?(false)
                 await loadGenre(genre, mediaType: mediaType)
             }
         } label: {
-            HStack(spacing: 9) {
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(LinearGradient(colors: [accent.opacity(0.75), accent.opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 3, height: 25)
-                Text(genre.name).font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.38))
+            ZStack(alignment: .bottomLeading) {
+                if let artworkURL = genreArtworkURL(for: genre) {
+                    AsyncImage(url: artworkURL) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            genreArtworkFallback
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 86)
+                    .clipped()
+                } else {
+                    genreArtworkFallback
+                }
+                LinearGradient(colors: [.black.opacity(0.04), .black.opacity(0.28), .black.opacity(0.88)], startPoint: .top, endPoint: .bottom)
+                HStack(alignment: .bottom, spacing: 7) {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(LinearGradient(colors: [accent, accent.opacity(0.22)], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 3, height: 25)
+                    Text(genre.name)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .padding(6)
+                        .background(.black.opacity(0.32), in: Circle())
+                }
+                .padding(10)
             }
-            .foregroundStyle(.white.opacity(0.92))
-            .padding(.horizontal, 10).padding(.vertical, 10)
-            .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.075), lineWidth: 1))
+            .frame(height: 86)
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.13), lineWidth: 1))
+            .shadow(color: .black.opacity(0.24), radius: 8, x: 0, y: 4)
         }
         .buttonStyle(.plain)
+    }
+
+    private var genreArtworkFallback: some View {
+        LinearGradient(
+            colors: [Color(red: 0.19, green: 0.16, blue: 0.12), Color(red: 0.075, green: 0.085, blue: 0.12), Color.black],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "sparkle")
+                .font(.system(size: 24, weight: .ultraLight))
+                .foregroundStyle(accent.opacity(0.35))
+                .padding(12)
+        }
+    }
+
+    private func genreArtworkURL(for genre: (name: String, movieID: Int, tvID: Int)) -> URL? {
+        if genre.name == "Holiday", let seasonal = holidayTitles.first {
+            return seasonal.backdropURL ?? seasonal.posterURL
+        }
+        let mediaType = selectedHomeFilter == "Shows" ? "tv" : (selectedHomeFilter == "Movies" ? "movie" : genreMediaType)
+        let genreID = mediaType == "tv" ? genre.tvID : genre.movieID
+        let source = mediaType == "tv" ? (shows + showTrendingFeed + topShows) : (movies + movieTrendingFeed + topMovies + holidayTitles)
+        guard genreID > 0,
+              let match = source.first(where: { $0.genre_ids?.contains(genreID) == true }) else {
+            return source.first?.backdropURL ?? source.first?.posterURL
+        }
+        return match.backdropURL ?? match.posterURL
     }
 
     private var genreOptions: [(name: String, movieID: Int, tvID: Int)] {
@@ -752,9 +864,14 @@ struct ElixorDiscoveryView: View {
     }
 
     private var forYouPickedItems: [TMDBTitle] {
-        let source = (!recommendationSeeds.isEmpty && !personalizedRecommendations.isEmpty)
-            ? personalizedRecommendations : topRatedMovies
-        return uniqueDiscoveryTitles(source, excluding: Set(spotlightItems.map(discoveryTitleKey)).union(continueWatchingTitleKeys))
+        let watchedKeys = Set(watchHistory.recentlyWatched.map { discoveryTitleKey($0.title) })
+        let savedKeys = Set(myListStore.lists.flatMap(\.titles).map(discoveryTitleKey))
+        let source = personalizedRecommendations.isEmpty ? (topRatedMovies + topRatedShows) : personalizedRecommendations
+        let excluded = Set(spotlightItems.map(discoveryTitleKey))
+            .union(continueWatchingTitleKeys)
+            .union(watchedKeys)
+            .union(savedKeys)
+        return uniqueDiscoveryTitles(source, excluding: excluded)
     }
 
     private var forYouTopMovieItems: [TMDBTitle] {
@@ -777,7 +894,8 @@ struct ElixorDiscoveryView: View {
     }
 
     private var moviePopularItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(movies.filter { !$0.isTV })
+        let topChartKeys = Set(topMovies.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(movies.filter { !$0.isTV }, excluding: topChartKeys)
     }
 
     private var movieNowPlayingItems: [TMDBTitle] {
@@ -814,7 +932,8 @@ struct ElixorDiscoveryView: View {
     }
 
     private var showPopularItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(shows.filter(\.isTV))
+        let topChartKeys = Set(topShows.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(shows.filter(\.isTV), excluding: topChartKeys)
     }
 
     private var showTrendingItems: [TMDBTitle] {
@@ -1471,8 +1590,12 @@ struct ElixorDiscoveryView: View {
         showTrendingFeed = uniqueDiscoveryTitles(newShowTrending)
         movies = uniqueDiscoveryTitles(newMovies.filter { !$0.isTV })
         shows = uniqueDiscoveryTitles(newShows.filter(\.isTV))
-        topMovies = Array(uniqueDiscoveryTitles(newTopMovies).prefix(10))
-        topShows = Array(uniqueDiscoveryTitles(newTopShows).prefix(10))
+        topMovies = Array(uniqueDiscoveryTitles(newTopMovies.filter { !$0.isTV }).sorted {
+            ($0.popularity ?? 0) > ($1.popularity ?? 0)
+        }.prefix(10))
+        topShows = Array(uniqueDiscoveryTitles(newTopShows.filter(\.isTV)).sorted {
+            ($0.popularity ?? 0) > ($1.popularity ?? 0)
+        }.prefix(10))
         print("Elixor Top 10 diagnostics: TMDB returned movies=\(newTopMovies.count), shows=\(newTopShows.count); unique chart entries movies=\(topMovies.count), shows=\(topShows.count)")
         nowPlayingMovies = uniqueDiscoveryTitles(newNowPlaying.filter { !$0.isTV })
         upcomingMovies = uniqueDiscoveryTitles(newUpcoming.filter { !$0.isTV })
@@ -1516,8 +1639,8 @@ struct ElixorDiscoveryView: View {
 
         movieTrendingFeed = allMovieTrending
         showTrendingFeed = allShowTrending
-        movies = uniqueDiscoveryTitles(newMovies + (await movies2Task ?? []) + (await movies3Task ?? []))
-        shows = uniqueDiscoveryTitles(newShows + (await shows2Task ?? []) + (await shows3Task ?? []))
+        movies = uniqueDiscoveryTitles((newMovies + (await movies2Task ?? []) + (await movies3Task ?? [])).filter { !$0.isTV })
+        shows = uniqueDiscoveryTitles((newShows + (await shows2Task ?? []) + (await shows3Task ?? [])).filter(\.isTV))
         nowPlayingMovies = uniqueDiscoveryTitles(newNowPlaying + (await nowPlaying2Task ?? []) + (await nowPlaying3Task ?? []))
         upcomingMovies = uniqueDiscoveryTitles(newUpcoming + (await upcoming2Task ?? []) + (await upcoming3Task ?? []))
         topRatedMovies = uniqueDiscoveryTitles(newTopRatedMovies + (await topRatedMovies2Task ?? []) + (await topRatedMovies3Task ?? []))
