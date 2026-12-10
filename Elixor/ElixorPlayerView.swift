@@ -1771,6 +1771,10 @@ enum ElixorOrientation {
         let mask: UIInterfaceOrientationMask = orientation == .landscape
             ? .landscape
             : .portrait
+        // Ignore duplicate policy requests during a single handoff. Multiple
+        // geometry updates while SwiftUI is presenting the full-screen player
+        // can make the rotation visibly stutter.
+        guard currentMask != mask else { return }
         currentMask = mask
         // On iOS 16+, request the geometry from the active scene. Merely setting
         // UIDevice.orientation is not sufficient for every SwiftUI presentation.
