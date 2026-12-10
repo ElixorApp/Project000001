@@ -243,10 +243,17 @@ struct TorBoxSettingsView: View {
             VStack(alignment: .leading, spacing: 22) {
                 Button {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        selectedSettingsSection = nil
+                        if section == "TorBox" || AdditionalDebridProvider.allCases.contains(where: { $0.rawValue == section }) {
+                            selectedSettingsSection = "Connections"
+                        } else {
+                            selectedSettingsSection = nil
+                        }
                     }
                 } label: {
-                    Label("All settings", systemImage: "chevron.left")
+                    Label(
+                        section == "TorBox" || AdditionalDebridProvider.allCases.contains(where: { $0.rawValue == section }) ? "Connections" : "All settings",
+                        systemImage: "chevron.left"
+                    )
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(accent)
                 }
@@ -371,23 +378,30 @@ struct TorBoxSettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                ForEach([AdditionalDebridProvider.allDebrid, .premiumize]) { provider in
+                ForEach([
+                    AdditionalDebridProvider.allDebrid,
+                    .premiumize,
+                    .realDebrid,
+                    .debridLink,
+                    .offcloud
+                ]) { provider in
                     connectionServiceCard(
                         title: provider.rawValue,
                         subtitle: provider.subtitle,
-                        detail: AdditionalDebridService.shared.hasCredential(for: provider) ? "Credential saved · test connection" : "Add your own API key",
+                        detail: AdditionalDebridService.shared.hasCredential(for: provider)
+                            ? "Credential saved · test connection"
+                            : "Add your own API key",
                         connected: false,
                         icon: provider.icon
                     ) {
                         selectedDebridCredential = ""
                         selectedDebridVerified = false
-                        selectedDebridStatus = AdditionalDebridService.shared.hasCredential(for: provider) ? "Credential saved · not yet verified" : "Not connected"
+                        selectedDebridStatus = AdditionalDebridService.shared.hasCredential(for: provider)
+                            ? "Credential saved · not yet verified"
+                            : "Not connected"
                         selectedSettingsSection = provider.rawValue
                     }
                 }
-                comingSoonServiceCard("Real-Debrid", subtitle: "OAuth device authorization is being prepared", icon: "link")
-                comingSoonServiceCard("Debrid-Link", subtitle: "Provider adapter in development", icon: "link.circle")
-                comingSoonServiceCard("Offcloud", subtitle: "Provider adapter in development", icon: "cloud.arrow.down")
             }
         }
     }
