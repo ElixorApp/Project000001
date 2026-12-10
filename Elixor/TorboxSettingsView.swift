@@ -5,6 +5,7 @@ struct TorBoxSettingsView: View {
     @State private var hasSavedAPIKey = false
     @State private var connectionStatus = "Not connected"
     @State private var isTesting = false
+    @State private var torBoxConnectionVerified = false
 
     @State private var hasSavedTMDBToken = false
     @State private var tmdbStatus = "Checking TMDB..."
@@ -35,7 +36,18 @@ struct TorBoxSettingsView: View {
             addons = StreamProviderService.shared.getAddons()
             hasSavedAPIKey = TorBoxService.shared.hasSavedAPIKey
             hasSavedTMDBToken = TMDBService.shared.hasSavedAccessToken
-            if hasSavedAPIKey { connectionStatus = "Key saved securely on this device" }
+            if hasSavedAPIKey {
+                connectionStatus = "Key saved securely on this device"
+                Task {
+                    do {
+                        torBoxConnectionVerified = try await TorBoxService.shared.testConnection()
+                        connectionStatus = torBoxConnectionVerified ? "Connected and verified" : "Unable to verify TorBox"
+                    } catch {
+                        torBoxConnectionVerified = false
+                        connectionStatus = error.localizedDescription
+                    }
+                }
+            }
             if hasSavedTMDBToken {
                 tmdbStatus = "Built-in TMDB access configured"
                 Task {
@@ -54,9 +66,21 @@ struct TorBoxSettingsView: View {
         .onChange(of: profiles.activeProfileID) { _ in
             apiKey = ""
             hasSavedAPIKey = TorBoxService.shared.hasSavedAPIKey
+            torBoxConnectionVerified = false
             connectionStatus = hasSavedAPIKey
                 ? "Key saved securely for this profile"
                 : "No TorBox key saved for this profile"
+            if hasSavedAPIKey {
+                Task {
+                    do {
+                        torBoxConnectionVerified = try await TorBoxService.shared.testConnection()
+                        connectionStatus = torBoxConnectionVerified ? "Connected and verified" : "Unable to verify TorBox"
+                    } catch {
+                        torBoxConnectionVerified = false
+                        connectionStatus = error.localizedDescription
+                    }
+                }
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -297,8 +321,8 @@ struct TorBoxSettingsView: View {
             connectionServiceCard(
                 title: "TorBox",
                 subtitle: "Debrid streaming provider",
-                detail: hasSavedAPIKey ? "API key saved on this device" : "Add your API key to connect",
-                connected: hasSavedAPIKey,
+                detail: torBoxConnectionVerified ? "Connection verified" : (hasSavedAPIKey ? "API key saved · not verified" : "Add your API key to connect"),
+                connected: torBoxConnectionVerified,
                 icon: "bolt.horizontal.circle.fill"
             ) {
                 selectedSettingsSection = "TorBox"
@@ -403,6 +427,7 @@ struct TorBoxSettingsView: View {
                 if saved {
                     apiKey = ""
                     hasSavedAPIKey = true
+                    torBoxConnectionVerified = false
                 }
                 connectionStatus = saved
                     ? "API key saved securely on this device"
@@ -418,8 +443,9 @@ struct TorBoxSettingsView: View {
 
                     do {
                         let connected = try await TorBoxService.shared.testConnection()
+                        torBoxConnectionVerified = connected
                         connectionStatus = connected
-                            ? "Connected to TorBox"
+                            ? "Connected and verified"
                             : "Connection failed. Check your API key."
                     } catch {
                         connectionStatus = error.localizedDescription
