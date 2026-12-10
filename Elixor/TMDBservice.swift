@@ -331,9 +331,18 @@ final class TMDBService {
         return response.results
     }
 
-    func fetchPopularMovies() async throws -> [TMDBTitle] {
+    func fetchTrendingMovies(page: Int = 1) async throws -> [TMDBTitle] {
         let response: TMDBResponse = try await request(
-            path: "/movie/popular"
+            path: "/trending/movie/week",
+            queryItems: [URLQueryItem(name: "page", value: String(page))]
+        )
+        return response.results
+    }
+
+    func fetchPopularMovies(page: Int = 1) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/movie/popular",
+            queryItems: [URLQueryItem(name: "page", value: String(page))]
         )
         return response.results
     }
@@ -375,8 +384,11 @@ final class TMDBService {
         return response.results
     }
 
-    func fetchTopRatedMovies() async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(path: "/movie/top_rated")
+    func fetchTopRatedMovies(page: Int = 1) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/movie/top_rated",
+            queryItems: [URLQueryItem(name: "page", value: String(page))]
+        )
         return response.results
     }
 
