@@ -295,10 +295,14 @@ final class ElixorPlaybackService {
             sortedCandidates.prefix(maximumCandidates)
         )
 
+        // Prepare shared stream state before resolving any provider.
+        var playableStreams: [ElixorStreamCandidate] = []
+        var deliveredIDs = Set<String>()
+        var additionalStreams: [ElixorStreamCandidate] = []
+
         // Resolve hashes through every configured non-TorBox debrid account
         // independently. A missing credential or provider outage must not block
         // TorBox, and successful URLs are delivered directly to the existing MPV path.
-        var additionalStreams: [ElixorStreamCandidate] = []
         for candidate in selectedCandidates {
             let resolved = await AdditionalDebridService.shared.resolveTorrent(
                 hash: candidate.infoHash,
@@ -350,9 +354,6 @@ final class ElixorPlaybackService {
         }
 
         // MARK: Prepare Cached Sources
-
-        var playableStreams: [ElixorStreamCandidate] = []
-        var deliveredIDs = Set<String>()
 
         let cachedCandidates = selectedCandidates.filter {
             cachedHashes.contains($0.infoHash.lowercased())
