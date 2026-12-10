@@ -230,7 +230,7 @@ final class ElixorPlaybackService {
             ElixorDiagnostics.shared.log("TORBOX_EARLY_RESOLUTION_COMPLETE sources=\(earlyStreams.count)")
         }
 
-        let deferredLimit = earlyTorrentTask == nil || deliveredStreams.isEmpty
+        let deferredLimit = earlyTorrentTask == nil
             ? maximumCandidates
             : max(0, maximumCandidates - earlyTorrentCandidateCount)
         let deferredBatch = Array(deferredTorrentCandidates.prefix(deferredLimit))
