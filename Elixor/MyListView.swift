@@ -9,6 +9,7 @@ struct MyListView: View {
     @State private var listBeingDeleted: ElixorSavedList?
     @State private var statusMessage: String?
     @State private var showingTorBoxLibrary = false
+    @State private var showingDownloads = false
     @State private var selectedTitle: TMDBTitle?
     @State private var selectedResumePosition: Double = 0
     @State private var selectedResumeEpisode: ElixorWatchHistoryEntry?
@@ -22,6 +23,33 @@ struct MyListView: View {
                     header
                     libraryPrelude
                     libraryOverview
+                    Button {
+                        showingDownloads = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(accent)
+                                .frame(width: 42, height: 42)
+                                .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Downloads")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Text("Your offline library · \(ElixorDownloadManager.shared.activeProfileItems.filter { $0.status == .completed }.count) saved")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.white.opacity(0.5))
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.42))
+                        }
+                        .padding(13)
+                        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 15))
+                        .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(accent.opacity(0.18), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                     if !watchHistory.continueWatching.isEmpty {
                         continueWatchingShelf
                     }
@@ -131,6 +159,9 @@ struct MyListView: View {
         }
         .sheet(isPresented: $showingTorBoxLibrary) {
             TorBoxLibraryView()
+        }
+        .sheet(isPresented: $showingDownloads) {
+            ElixorDownloadsView()
         }
         .fullScreenCover(item: $selectedTitle) { title in
             ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition, resumeEpisode: selectedResumeEpisode)
