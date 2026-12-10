@@ -379,47 +379,68 @@ struct ElixorDiscoveryView: View {
     }
 
     private var categoryPickerPanel: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 7) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 10, weight: .bold))
                     Text("THE ELIXOR UNIVERSE")
                         .font(.system(size: 9, weight: .bold))
-                        .tracking(2.1)
-                        .foregroundStyle(accent)
-                    Text("Explore by genre")
-                        .font(.system(size: 23, weight: .medium, design: .serif))
+                        .tracking(2.4)
+                }
+                .foregroundStyle(accent)
+
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Find your\nnext obsession.")
+                            .font(.system(size: 31, weight: .medium, design: .serif))
+                            .tracking(-0.7)
+                            .lineSpacing(-2)
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("A universe of stories, picked by the feeling.")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.56))
+                    }
+                    Spacer(minLength: 0)
+                    ZStack {
+                        Circle()
+                            .fill(RadialGradient(colors: [accent.opacity(0.24), accent.opacity(0.035), .clear], center: .center, startRadius: 3, endRadius: 57))
+                            .frame(width: 112, height: 112)
+                        Circle().strokeBorder(accent.opacity(0.28), lineWidth: 1).frame(width: 78, height: 78)
+                        Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1).frame(width: 96, height: 96)
+                        Image(systemName: "sparkles.tv")
+                            .font(.system(size: 31, weight: .ultraLight))
+                            .foregroundStyle(LinearGradient(colors: [Color.white, accent], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    }
+                    .frame(width: 112, height: 112)
+                    .accessibilityHidden(true)
+                }
+            }
+            .padding(.top, 8)
+
+            VStack(alignment: .leading, spacing: 13) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Browse by genre")
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("Choose a world. We'll find the stories.")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.52))
+                    Spacer()
+                    Text("15 WORLDS")
+                        .font(.system(size: 8, weight: .bold))
+                        .tracking(1.6)
+                        .foregroundStyle(accent.opacity(0.9))
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "sparkles")
-                    .font(.system(size: 19, weight: .light))
-                    .foregroundStyle(accent.opacity(0.85))
-                    .padding(.bottom, 7)
-            }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(genreOptions, id: \.name) { genre in
-                    genrePickerButton(genre)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) {
+                    ForEach(genreOptions, id: \.name) { genre in
+                        genrePickerButton(genre)
+                    }
                 }
             }
         }
-        .padding(13)
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(red: 0.045, green: 0.050, blue: 0.070))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(LinearGradient(colors: [Color.white.opacity(0.065), Color.white.opacity(0.008)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.18), accent.opacity(0.34), Color.white.opacity(0.045)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.38), radius: 24, x: 0, y: 12)
-        }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 18)
     }
 
     private func genrePickerButton(_ genre: (name: String, movieID: Int, tvID: Int)) -> some View {
@@ -436,74 +457,80 @@ struct ElixorDiscoveryView: View {
                 await loadGenre(genre, mediaType: mediaType)
             }
         } label: {
-            ZStack(alignment: .bottomLeading) {
-                if let artworkURL = genreArtworkURL(for: genre) {
-                    AsyncImage(url: artworkURL) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            genreArtworkFallback
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 86)
-                    .clipped()
-                } else {
-                    genreArtworkFallback
-                }
-                LinearGradient(colors: [.black.opacity(0.04), .black.opacity(0.28), .black.opacity(0.88)], startPoint: .top, endPoint: .bottom)
-                HStack(alignment: .bottom, spacing: 7) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(LinearGradient(colors: [accent, accent.opacity(0.22)], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 3, height: 25)
-                    Text(genre.name)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 11) {
+                Image(systemName: genreSymbol(for: genre.name))
+                    .font(.system(size: 17, weight: .light))
+                    .foregroundStyle(genreTint(for: genre.name))
+                    .frame(height: 20)
+                Text(genre.name == "Science Fiction" ? "Sci-Fi" : genre.name)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                HStack {
                     Spacer(minLength: 0)
                     Image(systemName: "arrow.up.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .padding(6)
-                        .background(.black.opacity(0.32), in: Circle())
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.34))
                 }
-                .padding(10)
+                .frame(height: 8)
             }
-            .frame(height: 86)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.13), lineWidth: 1))
-            .shadow(color: .black.opacity(0.24), radius: 8, x: 0, y: 4)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 77, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(LinearGradient(colors: [genreTint(for: genre.name).opacity(0.13), Color.white.opacity(0.035), Color.white.opacity(0.018)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.085), lineWidth: 1)
+                    }
+            }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Explore \(genre.name)")
     }
 
-    private var genreArtworkFallback: some View {
-        LinearGradient(
-            colors: [Color(red: 0.19, green: 0.16, blue: 0.12), Color(red: 0.075, green: 0.085, blue: 0.12), Color.black],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        .overlay(alignment: .topTrailing) {
-            Image(systemName: "sparkle")
-                .font(.system(size: 24, weight: .ultraLight))
-                .foregroundStyle(accent.opacity(0.35))
-                .padding(12)
+    private func genreSymbol(for name: String) -> String {
+        switch name {
+        case "Action": return "bolt"
+        case "Adventure": return "safari"
+        case "Animation": return "wand.and.stars"
+        case "Comedy": return "face.smiling"
+        case "Crime": return "eye"
+        case "Documentary": return "camera"
+        case "Drama": return "theatermasks"
+        case "Family": return "house"
+        case "Fantasy": return "sparkles"
+        case "Horror": return "moon.stars"
+        case "Mystery": return "magnifyingglass"
+        case "Romance": return "heart"
+        case "Science Fiction": return "atom"
+        case "Thriller": return "waveform.path.ecg"
+        case "Holiday": return "snowflake"
+        default: return "play.rectangle"
         }
     }
 
-    private func genreArtworkURL(for genre: (name: String, movieID: Int, tvID: Int)) -> URL? {
-        if genre.name == "Holiday", let seasonal = holidayTitles.first {
-            return seasonal.backdropURL ?? seasonal.posterURL
+    private func genreTint(for name: String) -> Color {
+        switch name {
+        case "Action": return Color(red: 0.91, green: 0.61, blue: 0.30)
+        case "Adventure": return Color(red: 0.79, green: 0.70, blue: 0.43)
+        case "Animation": return Color(red: 0.68, green: 0.63, blue: 0.94)
+        case "Comedy": return Color(red: 0.91, green: 0.73, blue: 0.43)
+        case "Crime": return Color(red: 0.67, green: 0.73, blue: 0.83)
+        case "Documentary": return Color(red: 0.51, green: 0.76, blue: 0.72)
+        case "Drama": return Color(red: 0.82, green: 0.62, blue: 0.65)
+        case "Family": return Color(red: 0.79, green: 0.75, blue: 0.52)
+        case "Fantasy": return Color(red: 0.71, green: 0.61, blue: 0.92)
+        case "Horror": return Color(red: 0.69, green: 0.68, blue: 0.77)
+        case "Mystery": return Color(red: 0.56, green: 0.68, blue: 0.83)
+        case "Romance": return Color(red: 0.91, green: 0.61, blue: 0.69)
+        case "Science Fiction": return Color(red: 0.56, green: 0.76, blue: 0.89)
+        case "Thriller": return Color(red: 0.79, green: 0.62, blue: 0.48)
+        case "Holiday": return Color(red: 0.78, green: 0.83, blue: 0.77)
+        default: return accent
         }
-        let mediaType = selectedHomeFilter == "Shows" ? "tv" : (selectedHomeFilter == "Movies" ? "movie" : genreMediaType)
-        let genreID = mediaType == "tv" ? genre.tvID : genre.movieID
-        let source = mediaType == "tv" ? (shows + showTrendingFeed + topShows) : (movies + movieTrendingFeed + topMovies + holidayTitles)
-        guard genreID > 0,
-              let match = source.first(where: { $0.genre_ids?.contains(genreID) == true }) else {
-            return source.first?.backdropURL ?? source.first?.posterURL
-        }
-        return match.backdropURL ?? match.posterURL
     }
 
     private var genreOptions: [(name: String, movieID: Int, tvID: Int)] {
