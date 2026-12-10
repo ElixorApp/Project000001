@@ -40,6 +40,16 @@ struct TMDBTitle: Codable, Identifiable {
         return String(date.prefix(4))
     }
 
+    var releaseDateValue: Date? {
+        guard let rawDate = release_date ?? first_air_date, !rawDate.isEmpty else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: rawDate)
+    }
+
     var posterURL: URL? {
         guard let path = poster_path else { return nil }
         return URL(string: "https://image.tmdb.org/t/p/w500\(path)")
@@ -339,6 +349,14 @@ final class TMDBService {
         return response.results
     }
 
+    func fetchTrendingTV(page: Int = 1) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/trending/tv/week",
+            queryItems: [URLQueryItem(name: "page", value: String(page))]
+        )
+        return response.results
+    }
+
     func fetchPopularMovies(page: Int = 1) async throws -> [TMDBTitle] {
         let response: TMDBResponse = try await request(
             path: "/movie/popular",
@@ -347,9 +365,10 @@ final class TMDBService {
         return response.results
     }
 
-    func fetchPopularTV() async throws -> [TMDBTitle] {
+    func fetchPopularTV(page: Int = 1) async throws -> [TMDBTitle] {
         let response: TMDBResponse = try await request(
-            path: "/tv/popular"
+            path: "/tv/popular",
+            queryItems: [URLQueryItem(name: "page", value: String(page))]
         )
         return response.results
     }
@@ -402,13 +421,25 @@ final class TMDBService {
         return results.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }.prefix(10).map { $0 }
     }
 
-    func fetchNowPlayingMovies() async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(path: "/movie/now_playing")
+    func fetchNowPlayingMovies(page: Int = 1) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/movie/now_playing",
+            queryItems: [
+                URLQueryItem(name: "region", value: "US"),
+                URLQueryItem(name: "page", value: String(page))
+            ]
+        )
         return response.results
     }
 
-    func fetchUpcomingMovies() async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(path: "/movie/upcoming")
+    func fetchUpcomingMovies(page: Int = 1) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/movie/upcoming",
+            queryItems: [
+                URLQueryItem(name: "region", value: "US"),
+                URLQueryItem(name: "page", value: String(page))
+            ]
+        )
         return response.results
     }
 
@@ -420,18 +451,27 @@ final class TMDBService {
         return response.results
     }
 
-    func fetchAiringTodayTV() async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(path: "/tv/airing_today")
+    func fetchAiringTodayTV(page: Int = 1) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/tv/airing_today",
+            queryItems: [URLQueryItem(name: "page", value: String(page))]
+        )
         return response.results
     }
 
-    func fetchOnTheAirTV() async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(path: "/tv/on_the_air")
+    func fetchOnTheAirTV(page: Int = 1) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/tv/on_the_air",
+            queryItems: [URLQueryItem(name: "page", value: String(page))]
+        )
         return response.results
     }
 
-    func fetchTopRatedTV() async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(path: "/tv/top_rated")
+    func fetchTopRatedTV(page: Int = 1) async throws -> [TMDBTitle] {
+        let response: TMDBResponse = try await request(
+            path: "/tv/top_rated",
+            queryItems: [URLQueryItem(name: "page", value: String(page))]
+        )
         return response.results
     }
 
