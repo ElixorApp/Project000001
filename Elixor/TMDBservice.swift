@@ -51,7 +51,7 @@ struct TMDBTitle: Codable, Identifiable {
     }
 
     var rating: String {
-        guard let vote_average else { return "N/A" }
+        guard let vote_average, vote_average > 0 else { return "" }
         return String(format: "%.1f", vote_average)
     }
 
