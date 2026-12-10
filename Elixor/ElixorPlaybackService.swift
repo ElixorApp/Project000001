@@ -394,23 +394,29 @@ final class ElixorPlaybackService {
         // Ask TorBox to prepare every remaining cached hash concurrently. The
         // previous implementation added one hash, polled the entire library up
         // to four times, then repeated that wait serially for each candidate.
-        await withTaskGroup(of: (String, Bool).self) { group in
-            for candidate in pendingCandidates {
-                group.addTask {
-                    do {
-                        try await TorBoxService.shared.addTorrentIfCached(
-                            infoHash: candidate.infoHash.lowercased(),
-                            name: "\(title.displayTitle) - \(candidate.streamName)"
-                        )
-                        return (candidate.infoHash.lowercased(), true)
-                    } catch {
-                        print("ELIXOR: TorBox add failed for \(candidate.streamName): \(error.localizedDescription)")
-                        return (candidate.infoHash.lowercased(), false)
+        // Keep the request fan-out bounded to avoid flooding TorBox with
+        // a burst of 15 simultaneous add requests on slower networks.
+        for batchStart in stride(from: 0, to: pendingCandidates.count, by: 5) {
+            let batchEnd = min(batchStart + 5, pendingCandidates.count)
+            let addBatch = Array(pendingCandidates[batchStart..<batchEnd])
+            await withTaskGroup(of: (String, Bool).self) { group in
+                for candidate in addBatch {
+                    group.addTask {
+                        do {
+                            try await TorBoxService.shared.addTorrentIfCached(
+                                infoHash: candidate.infoHash.lowercased(),
+                                name: "\(title.displayTitle) - \(candidate.streamName)"
+                            )
+                            return (candidate.infoHash.lowercased(), true)
+                        } catch {
+                            print("ELIXOR: TorBox add failed for \(candidate.streamName): \(error.localizedDescription)")
+                            return (candidate.infoHash.lowercased(), false)
+                        }
                     }
                 }
-            }
-            for await result in group {
-                ElixorDiagnostics.shared.log("TORBOX_ADD_RESULT hash=\(result.0.prefix(8)) success=\(result.1)")
+                for await result in group {
+                    ElixorDiagnostics.shared.log("TORBOX_ADD_RESULT hash=\(result.0.prefix(8)) success=\(result.1)")
+                }
             }
         }
 
