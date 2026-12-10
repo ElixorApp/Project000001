@@ -274,15 +274,9 @@ struct ElixorPlayerView: View {
             showFallbackNotice("Source switched automatically")
         }
         .onChange(of: controller.position) { position in
-            // Ignore the previous episode's tail position while the next source
-            // is being resolved and handed to MPV.
-            if isEpisodeHandoffLoading && controller.duration > 0 && position < 5 {
-                isEpisodeHandoffLoading = false
-                didRequestNextEpisode = false
-                nextEpisodeWasCancelled = false
-                shouldShowNextEpisodeCard = false
-                ElixorDiagnostics.shared.log("PLAYER_HANDOFF_READY position=\(String(format: "%.1f", position))")
-            }
+            // The handoff is unlocked by the replacement file-loaded event,
+            // not by the old episode's position resetting to zero. That prevents
+            // a stale tail/end-of-file callback from reopening the previous card.
             guard !isEpisodeHandoffLoading else { return }
 
             // Count every real playback start, even when the viewer watches briefly.
