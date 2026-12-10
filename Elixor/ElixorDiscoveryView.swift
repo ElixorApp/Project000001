@@ -1286,8 +1286,13 @@ struct ElixorDiscoveryView: View {
         // Fetch seed recommendations concurrently. The old implementation awaited
         // each title and genre sequentially, so a refresh could sit behind 15–20
         // network round-trips before Picked For You changed.
+        // Recent viewing must move the shelf, not merely add a few titles at the end.
+        // Seeds are ordered newest-first, so apply a clear recency multiplier while
+        // retaining the existing feedback weight and multi-seed affinity blending.
         let weightedSeeds = seeds.enumerated().map { index, seed in
-            (index, seed, watchHistory.recommendationWeight(for: seed))
+            let recencyMultiplier = 1.0 + Double(seeds.count - index - 1) * 0.45
+            let profileWeight = watchHistory.recommendationWeight(for: seed)
+            return (index, seed, profileWeight * recencyMultiplier)
         }
         var seedResults: [(Int, [Int], Double, [TMDBTitle])] = []
         await withTaskGroup(of: (Int, [Int], Double, [TMDBTitle]).self) { group in
