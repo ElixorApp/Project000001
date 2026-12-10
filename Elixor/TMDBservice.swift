@@ -355,7 +355,7 @@ final class TMDBService {
     }
 
     func fetchTopMovies() async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(
+        let first: TMDBResponse = try await request(
             path: "/discover/movie",
             queryItems: [
                 URLQueryItem(name: "sort_by", value: "popularity.desc"),
@@ -363,15 +363,43 @@ final class TMDBService {
                 URLQueryItem(name: "page", value: "1")
             ]
         )
-        return response.results.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }.prefix(10).map { $0 }
+        var results = first.results
+        var seen = Set(results.map(\.id))
+        if results.count < 10 {
+            let second: TMDBResponse = try await request(
+                path: "/discover/movie",
+                queryItems: [
+                    URLQueryItem(name: "sort_by", value: "popularity.desc"),
+                    URLQueryItem(name: "include_adult", value: "false"),
+                    URLQueryItem(name: "page", value: "2")
+                ]
+            )
+            results.append(contentsOf: second.results.filter { seen.insert($0.id).inserted })
+        }
+        return results.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }.prefix(10).map { $0 }
     }
 
     func fetchTopTV() async throws -> [TMDBTitle] {
-        let response: TMDBResponse = try await request(
+        let first: TMDBResponse = try await request(
             path: "/discover/tv",
-            queryItems: [URLQueryItem(name: "sort_by", value: "popularity.desc"), URLQueryItem(name: "page", value: "1")]
+            queryItems: [
+                URLQueryItem(name: "sort_by", value: "popularity.desc"),
+                URLQueryItem(name: "page", value: "1")
+            ]
         )
-        return response.results.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }.prefix(10).map { $0 }
+        var results = first.results
+        var seen = Set(results.map(\.id))
+        if results.count < 10 {
+            let second: TMDBResponse = try await request(
+                path: "/discover/tv",
+                queryItems: [
+                    URLQueryItem(name: "sort_by", value: "popularity.desc"),
+                    URLQueryItem(name: "page", value: "2")
+                ]
+            )
+            results.append(contentsOf: second.results.filter { seen.insert($0.id).inserted })
+        }
+        return results.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }.prefix(10).map { $0 }
     }
 
     func fetchNowPlayingMovies() async throws -> [TMDBTitle] {
