@@ -1278,94 +1278,110 @@ struct ElixorDiscoveryView: View {
             if anime { animeCandidateKeys.insert(key) }
         }
 
-        // Build a weighted profile from recent viewing, resolving missing TMDB genres.
-        for seed in seeds {
-            guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
-            let seedWeight = watchHistory.recommendationWeight(for: seed)
-            var seedGenreIDs = seed.genre_ids ?? []
-            if seedGenreIDs.isEmpty {
-                do {
-                    let details = try await TMDBService.shared.fetchTitleDetails(for: seed)
-                    seedGenreIDs = details.genres?.map(\.id) ?? []
-                } catch {
-                    print("Elixor genre profile error (\(seed.displayTitle)): \(error.localizedDescription)")
+        // Fetch seed recommendations concurrently. The old implementation awaited
+        // each title and genre sequentially, so a refresh could sit behind 15–20
+        // network round-trips before Picked For You changed.
+        let weightedSeeds = seeds.enumerated().map { index, seed in
+            (index, seed, watchHistory.recommendationWeight(for: seed))
+        }
+        var seedResults: [(Int, [Int], Double, [TMDBTitle])] = []
+        await withTaskGroup(of: (Int, [Int], Double, [TMDBTitle]).self) { group in
+            for (index, seed, seedWeight) in weightedSeeds {
+                group.addTask {
+                    var seedGenreIDs = seed.genre_ids ?? []
+                    if seedGenreIDs.isEmpty {
+                        do {
+                            let details = try await TMDBService.shared.fetchTitleDetails(for: seed)
+                            seedGenreIDs = details.genres?.map(\.id) ?? []
+                        } catch {
+                            print("Elixor genre profile error (\(seed.displayTitle)): \(error.localizedDescription)")
+                        }
+                    }
+
+                    let results: [TMDBTitle]
+                    do {
+                        results = try await TMDBService.shared.fetchRecommendations(for: seed)
+                    } catch {
+                        print("Elixor recommendations seed error (\(seed.displayTitle)): \(error.localizedDescription)")
+                        results = []
+                    }
+                    return (index, seedGenreIDs, seedWeight, results)
                 }
-            }
-            for genreID in Set(seedGenreIDs) {
-                genreAffinityTotals[genreID, default: 0] += seedWeight
-                genreAffinityCounts[genreID, default: 0] += 1
             }
 
-            do {
-                let results = try await TMDBService.shared.fetchRecommendations(for: seed)
-                for (rank, item) in results.enumerated() {
-                    addCandidate(item, weight: seedWeight, rank: rank)
-                }
-            } catch {
-                print("Elixor recommendations seed error (\(seed.displayTitle)): \(error.localizedDescription)")
+            for await result in group {
+                seedResults.append(result)
             }
         }
 
         guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
 
-        // Recommendations endpoints are not enough: discover new titles from
-        // learned genres in BOTH movies and TV, so interests can cross formats.
-        let discoveredGenres = genreAffinityTotals.keys.sorted {
+        for (_, seedGenreIDs, seedWeight, results) in seedResults.sorted(by: { $0.0 < $1.0 }) {
+            for genreID in Set(seedGenreIDs) {
+                genreAffinityTotals[genreID, default: 0] += seedWeight
+                genreAffinityCounts[genreID, default: 0] += 1
+            }
+            for (rank, item) in results.enumerated() {
+                addCandidate(item, weight: seedWeight, rank: rank)
+            }
+        }
+
+        guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+
+        // Discover matching genres in parallel across movies, TV, and anime.
+        let discoveredGenres = Array(genreAffinityTotals.keys.sorted {
             let left = genreAffinityTotals[$0, default: 0] / Double(max(1, genreAffinityCounts[$0, default: 1]))
             let right = genreAffinityTotals[$1, default: 0] / Double(max(1, genreAffinityCounts[$1, default: 1]))
             return left > right
-        }.prefix(4)
+        }.prefix(4))
 
-        for genreID in discoveredGenres {
-            guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+        var genreJobs: [(index: Int, genreID: Int, mediaType: String, weight: Double, anime: Bool, country: String?, language: String?)] = []
+        for (genreIndex, genreID) in discoveredGenres.enumerated() {
             let profileWeight = genreAffinityTotals[genreID, default: 0] /
                 Double(max(1, genreAffinityCounts[genreID, default: 1]))
-            for mediaType in ["movie", "tv"] {
-                do {
-                    let response = try await TMDBService.shared.fetchByGenrePage(
-                        genreID,
-                        mediaType: mediaType,
-                        page: 1
-                    )
-                    for (rank, item) in response.results.prefix(30).enumerated() {
-                        addCandidate(item, weight: 0.55 + profileWeight * 0.25, rank: rank)
+            genreJobs.append((genreIndex * 4, genreID, "movie", 0.55 + profileWeight * 0.25, false, nil, nil))
+            genreJobs.append((genreIndex * 4 + 1, genreID, "tv", 0.55 + profileWeight * 0.25, false, nil, nil))
+            if genreID == 16 {
+                genreJobs.append((genreIndex * 4 + 2, 16, "tv", 1.35 + profileWeight * 0.25, true, "JP", "ja"))
+                genreJobs.append((genreIndex * 4 + 3, 16, "movie", 1.25 + profileWeight * 0.25, true, "JP", "ja"))
+            }
+        }
+
+        var genreResults: [(Int, [TMDBTitle], Bool)] = []
+        await withTaskGroup(of: (Int, [TMDBTitle], Bool).self) { group in
+            for job in genreJobs {
+                group.addTask {
+                    do {
+                        let response = try await TMDBService.shared.fetchByGenrePage(
+                            job.genreID,
+                            mediaType: job.mediaType,
+                            page: 1,
+                            originCountry: job.country,
+                            originalLanguage: job.language
+                        )
+                        return (job.index, Array(response.results.prefix(30)), job.anime)
+                    } catch {
+                        print("Elixor genre discovery error genre=\(job.genreID) media=\(job.mediaType): \(error.localizedDescription)")
+                        return (job.index, [], job.anime)
                     }
-                } catch {
-                    print("Elixor genre discovery error genre=\(genreID) media=\(mediaType): \(error.localizedDescription)")
                 }
             }
 
-            // TMDB classifies anime under Animation rather than a dedicated Anime genre.
-            // Add Japanese-language animation explicitly when Animation is in the profile.
-            if genreID == 16 {
-                do {
-                    let response = try await TMDBService.shared.fetchByGenrePage(
-                        16,
-                        mediaType: "tv",
-                        page: 1,
-                        originCountry: "JP",
-                        originalLanguage: "ja"
-                    )
-                    for (rank, item) in response.results.prefix(30).enumerated() {
-                        addCandidate(item, weight: 1.35 + profileWeight * 0.25, rank: rank, anime: true)
-                    }
-                } catch {
-                    print("Elixor anime discovery error: \(error.localizedDescription)")
-                }
-                do {
-                    let response = try await TMDBService.shared.fetchByGenrePage(
-                        16,
-                        mediaType: "movie",
-                        page: 1,
-                        originCountry: "JP",
-                        originalLanguage: "ja"
-                    )
-                    for (rank, item) in response.results.prefix(30).enumerated() {
-                        addCandidate(item, weight: 1.25 + profileWeight * 0.25, rank: rank, anime: true)
-                    }
-                } catch {
-                    print("Elixor anime movie discovery error: \(error.localizedDescription)")
-                }
+            for await result in group {
+                genreResults.append(result)
+            }
+        }
+
+        guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+
+        for (_, results, isAnime) in genreResults.sorted(by: { $0.0 < $1.0 }) {
+            for (rank, item) in results.enumerated() {
+                addCandidate(
+                    item,
+                    weight: isAnime ? 1.35 : 0.55,
+                    rank: rank,
+                    anime: isAnime
+                )
             }
         }
 
