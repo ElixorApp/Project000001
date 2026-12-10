@@ -276,8 +276,23 @@ final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloa
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)),
               let item = items.first(where: { $0.id == id }) else { return }
-        let suggested = downloadTask.response?.suggestedFilename
-        let ext = URL(fileURLWithPath: suggested ?? "video.mp4").pathExtension
+        guard let response = downloadTask.response as? HTTPURLResponse,
+              (200...299).contains(response.statusCode) else {
+            update(id) { $0.status = .failed; $0.errorMessage = "The source rejected the download request." }
+            tasks[id] = nil
+            startNextDownloads()
+            return
+        }
+        let suggested = response.suggestedFilename
+        let ext = URL(fileURLWithPath: suggested ?? downloadTask.originalRequest?.url?.lastPathComponent ?? "video.mp4").pathExtension.lowercased()
+        let mime = (response.mimeType ?? "").lowercased()
+        let isPlaylist = ["m3u8", "mpd"].contains(ext) || mime.contains("mpegurl") || mime.contains("dash+xml")
+        guard !isPlaylist else {
+            update(id) { $0.status = .failed; $0.errorMessage = "This source is a streaming playlist, not a single offline video file. Choose a direct-download source." }
+            tasks[id] = nil
+            startNextDownloads()
+            return
+        }
         let safeTitle = item.displayTitle.replacingOccurrences(of: "[^A-Za-z0-9._-]+", with: "-", options: .regularExpression)
         let fileName = "\(safeTitle)-\(id.uuidString.prefix(8)).\(ext.isEmpty ? "mp4" : ext)"
         let destination = Self.downloadsDirectory.appendingPathComponent(fileName)
