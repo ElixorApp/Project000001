@@ -890,6 +890,8 @@ struct ElixorPlayerView: View {
                         Text(title).font(.system(size: 14, weight: .semibold, design: .serif)).lineLimit(1)
                         if !hideProviderName { Text(activeSourceLabel).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.58)).lineLimit(1) }
                     }
+                    .frame(maxWidth: 400, alignment: .leading)
+                    .padding(.leading, 14)
                     Spacer(minLength: 8)
                     Button { revealControls(); showSources = true } label: {
                         Label("Sources", systemImage: "arrow.left.arrow.right").font(.system(size: 11, weight: .semibold))
@@ -957,6 +959,26 @@ struct ElixorPlayerView: View {
                                 .background(.ultraThinMaterial, in: Capsule())
                                 .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
                         }.buttonStyle(.plain)
+                        Button {
+                            let nextMode: String
+                            switch controller.videoDisplayMode {
+                            case "fit": nextMode = "fill"
+                            case "fill": nextMode = "stretch"
+                            default: nextMode = "fit"
+                            }
+                            controller.setVideoDisplayMode(nextMode)
+                            revealControls()
+                        } label: {
+                            Label(controller.videoDisplayMode.capitalized, systemImage: "aspectratio")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11)
+                                .frame(height: 36)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Aspect ratio: \(controller.videoDisplayMode). Tap to cycle Fit, Fill, Stretch")
                         Button {
                             ElixorOrientation.set(
                                 ElixorOrientation.currentMask == .landscape ? .portrait : .landscape
