@@ -154,12 +154,16 @@ struct TorBoxSettingsView: View {
                         detail: "Default delay: \(String(format: "%+.1f", subtitlePreferences.style.delay))s",
                         icon: "captions.bubble"
                     ) { selectedSettingsSection = "Subtitles" }
+                }
+
+                VStack(alignment: .leading, spacing: 11) {
+                    settingsSectionHeading("HELP & SUPPORT", subtitle: "Get help and keep Elixor running smoothly")
                     settingsCategory(
-                        "Playback & diagnostics",
-                        subtitle: "Player preferences and troubleshooting tools",
-                        detail: "MPV playback",
-                        icon: "waveform"
-                    ) { selectedSettingsSection = "Playback" }
+                        "Support & Diagnostics",
+                        subtitle: "Contact, playback reports, and troubleshooting",
+                        detail: "Help center and diagnostic tools",
+                        icon: "questionmark.circle"
+                    ) { selectedSettingsSection = "Support" }
                 }
 
                 VStack(alignment: .leading, spacing: 11) {
@@ -206,7 +210,7 @@ struct TorBoxSettingsView: View {
                 }
                 .buttonStyle(.plain)
 
-                Text(section == "Playback" ? "Playback & diagnostics" : section)
+                Text(section)
                     .font(.system(size: 29, weight: .medium, design: .serif))
                     .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
 
@@ -218,13 +222,15 @@ struct TorBoxSettingsView: View {
                     streamSourcesSection
                 } else if section == "Subtitles" {
                     SubtitleSettingsPanel(style: $subtitlePreferences.style)
-                } else if section == "Playback" {
-                    PlaybackDiagnosticsView()
+                } else if section == "Support" {
+                    SupportAndDiagnosticsView()
                 } else {
                     aboutSection
                 }
             }
-            .padding(22)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 30)
         }
     }
 
@@ -622,22 +628,78 @@ struct TorBoxSettingsView: View {
     // MARK: - About
 
     private var aboutSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("ABOUT ELIXOR")
-                .font(.system(size: 11, weight: .bold))
-                .tracking(1.5)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("ELIXOR")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(2.0)
+                    .foregroundStyle(accent)
 
-            Text("Movie and television metadata provided by TMDB.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                Text("Your Personal Cinema")
+                    .font(.system(size: 21, weight: .medium, design: .serif))
+                    .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
 
-            Link(
-                "TMDB",
-                destination: URL(string: "https://www.themoviedb.org/")!
-            )
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(accent)
+                Text("A personal media experience built around discovery, playback, and your library.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(spacing: 0) {
+                aboutInfoRow(
+                    title: "Version",
+                    value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+                )
+                Divider().overlay(.white.opacity(0.08))
+                aboutInfoRow(
+                    title: "Build",
+                    value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
+                )
+            }
+            .padding(.horizontal, 14)
+            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("METADATA & ATTRIBUTION")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(1.5)
+                    .foregroundStyle(accent)
+
+                Text("Movie and television metadata provided by TMDB.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+
+                Link(
+                    "Visit The Movie Database",
+                    destination: URL(string: "https://www.themoviedb.org/")!
+                )
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(accent)
+            }
         }
+        .padding(17)
+        .background(
+            LinearGradient(
+                colors: [Color.white.opacity(0.055), Color.white.opacity(0.025)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 18)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.07), lineWidth: 1))
+    }
+
+    private func aboutInfoRow(title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.88))
+        }
+        .padding(.vertical, 12)
     }
 
     // MARK: - Shared UI
