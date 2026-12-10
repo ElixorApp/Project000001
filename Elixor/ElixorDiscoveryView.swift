@@ -1632,21 +1632,93 @@ struct ElixorDiscoveryView: View {
         async let topRatedShows2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedTV(page: 2)
         async let topRatedShows3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedTV(page: 3)
 
-        let movieTrendingPages = newMovieTrending + (await movieTrending2Task ?? []) + (await movieTrending3Task ?? []) + (await movieTrending4Task ?? []) + (await movieTrending5Task ?? [])
-        let showTrendingPages = newShowTrending + (await showTrending2Task ?? []) + (await showTrending3Task ?? [])
+        // Resolve each async page separately so Swift's type checker doesn't
+        // have to infer one enormous chained array-concatenation expression.
+        let movieTrendingPage2 = (await movieTrending2Task) ?? []
+        let movieTrendingPage3 = (await movieTrending3Task) ?? []
+        let movieTrendingPage4 = (await movieTrending4Task) ?? []
+        let movieTrendingPage5 = (await movieTrending5Task) ?? []
+        let showTrendingPage2 = (await showTrending2Task) ?? []
+        let showTrendingPage3 = (await showTrending3Task) ?? []
+
+        var movieTrendingPages = newMovieTrending
+        movieTrendingPages.append(contentsOf: movieTrendingPage2)
+        movieTrendingPages.append(contentsOf: movieTrendingPage3)
+        movieTrendingPages.append(contentsOf: movieTrendingPage4)
+        movieTrendingPages.append(contentsOf: movieTrendingPage5)
+        var showTrendingPages = newShowTrending
+        showTrendingPages.append(contentsOf: showTrendingPage2)
+        showTrendingPages.append(contentsOf: showTrendingPage3)
+
         let allMovieTrending = uniqueDiscoveryTitles(movieTrendingPages.filter { !$0.isTV })
         let allShowTrending = uniqueDiscoveryTitles(showTrendingPages.filter(\.isTV))
 
+        let moviesPage2 = (await movies2Task) ?? []
+        let moviesPage3 = (await movies3Task) ?? []
+        let moviesPage4 = (await movies4Task) ?? []
+        let moviesPage5 = (await movies5Task) ?? []
+        var moviePages = newMovies
+        moviePages.append(contentsOf: moviesPage2)
+        moviePages.append(contentsOf: moviesPage3)
+        moviePages.append(contentsOf: moviesPage4)
+        moviePages.append(contentsOf: moviesPage5)
+
+        let showsPage2 = (await shows2Task) ?? []
+        let showsPage3 = (await shows3Task) ?? []
+        var showPages = newShows
+        showPages.append(contentsOf: showsPage2)
+        showPages.append(contentsOf: showsPage3)
+
+        let topMoviesPage2 = (await topRatedMovies2Task) ?? []
+        let topMoviesPage3 = (await topRatedMovies3Task) ?? []
+        let topMoviesPage4 = (await topRatedMovies4Task) ?? []
+        let topMoviesPage5 = (await topRatedMovies5Task) ?? []
+        var topMoviePages = newTopRatedMovies
+        topMoviePages.append(contentsOf: topMoviesPage2)
+        topMoviePages.append(contentsOf: topMoviesPage3)
+        topMoviePages.append(contentsOf: topMoviesPage4)
+        topMoviePages.append(contentsOf: topMoviesPage5)
+
+        let nowPlayingPage2 = (await nowPlaying2Task) ?? []
+        let nowPlayingPage3 = (await nowPlaying3Task) ?? []
+        var nowPlayingPages = newNowPlaying
+        nowPlayingPages.append(contentsOf: nowPlayingPage2)
+        nowPlayingPages.append(contentsOf: nowPlayingPage3)
+
+        let upcomingPage2 = (await upcoming2Task) ?? []
+        let upcomingPage3 = (await upcoming3Task) ?? []
+        var upcomingPages = newUpcoming
+        upcomingPages.append(contentsOf: upcomingPage2)
+        upcomingPages.append(contentsOf: upcomingPage3)
+
+        let airingPage2 = (await airingToday2Task) ?? []
+        let airingPage3 = (await airingToday3Task) ?? []
+        var airingPages = newAiringToday
+        airingPages.append(contentsOf: airingPage2)
+        airingPages.append(contentsOf: airingPage3)
+
+        let onAirPage2 = (await onTheAir2Task) ?? []
+        let onAirPage3 = (await onTheAir3Task) ?? []
+        var onAirPages = newOnTheAir
+        onAirPages.append(contentsOf: onAirPage2)
+        onAirPages.append(contentsOf: onAirPage3)
+
+        let topShowsPage2 = (await topRatedShows2Task) ?? []
+        let topShowsPage3 = (await topRatedShows3Task) ?? []
+        var topShowPages = newTopRatedShows
+        topShowPages.append(contentsOf: topShowsPage2)
+        topShowPages.append(contentsOf: topShowsPage3)
+
         movieTrendingFeed = allMovieTrending
         showTrendingFeed = allShowTrending
-        movies = uniqueDiscoveryTitles((newMovies + (await movies2Task ?? []) + (await movies3Task ?? []) + (await movies4Task ?? []) + (await movies5Task ?? [])).filter { !$0.isTV })
-        shows = uniqueDiscoveryTitles((newShows + (await shows2Task ?? []) + (await shows3Task ?? [])).filter(\.isTV))
-        nowPlayingMovies = uniqueDiscoveryTitles(newNowPlaying + (await nowPlaying2Task ?? []) + (await nowPlaying3Task ?? []))
-        upcomingMovies = uniqueDiscoveryTitles(newUpcoming + (await upcoming2Task ?? []) + (await upcoming3Task ?? []))
-        topRatedMovies = uniqueDiscoveryTitles((newTopRatedMovies + (await topRatedMovies2Task ?? []) + (await topRatedMovies3Task ?? []) + (await topRatedMovies4Task ?? []) + (await topRatedMovies5Task ?? [])).filter { !$0.isTV })
-        airingTodayShows = uniqueDiscoveryTitles(newAiringToday + (await airingToday2Task ?? []) + (await airingToday3Task ?? []))
-        onTheAirShows = uniqueDiscoveryTitles(newOnTheAir + (await onTheAir2Task ?? []) + (await onTheAir3Task ?? []))
-        topRatedShows = uniqueDiscoveryTitles(newTopRatedShows + (await topRatedShows2Task ?? []) + (await topRatedShows3Task ?? []))
+        movies = uniqueDiscoveryTitles(moviePages.filter { !$0.isTV })
+        shows = uniqueDiscoveryTitles(showPages.filter(\.isTV))
+        nowPlayingMovies = uniqueDiscoveryTitles(nowPlayingPages)
+        upcomingMovies = uniqueDiscoveryTitles(upcomingPages)
+        topRatedMovies = uniqueDiscoveryTitles(topMoviePages.filter { !$0.isTV })
+        airingTodayShows = uniqueDiscoveryTitles(airingPages)
+        onTheAirShows = uniqueDiscoveryTitles(onAirPages)
+        topRatedShows = uniqueDiscoveryTitles(topShowPages)
 
         // Keep the Discovery-wide trending shelf rich while ensuring each
         // dedicated tab uses only its own media type and valid release dates.
