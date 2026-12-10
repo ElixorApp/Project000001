@@ -74,6 +74,8 @@ final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloa
     private let storageKey = "com.elixor.downloads.v1"
     private var session: URLSession!
     private var tasks: [UUID: URLSessionDownloadTask] = [:]
+    private var pendingURLs: [UUID: URL] = [:]
+    private let maximumConcurrentDownloads = 2
     private var backgroundCompletionHandler: (() -> Void)?
 
     private override init() {
@@ -153,8 +155,9 @@ final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloa
             createdAt: Date()
         )
         items.insert(item, at: 0)
+        pendingURLs[item.id] = url
         persist()
-        start(itemID: item.id, url: url)
+        startNextDownloads()
     }
 
     func pause(_ item: ElixorDownloadItem) {
@@ -165,29 +168,27 @@ final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloa
                 self.tasks[item.id] = nil
                 self.update(item.id) {
                     $0.resumeData = data
-                    $0.status = .paused
+                    $0.status = data == nil ? .failed : .paused
+                    if data == nil { $0.errorMessage = "The server did not provide resume data. Remove it and start again from the source." }
                 }
+                self.startNextDownloads()
             }
         }
     }
 
     func resume(_ item: ElixorDownloadItem) {
         guard item.status == .paused else { return }
-        if let data = item.resumeData {
-            let task = session.downloadTask(withResumeData: data)
-            launch(task, id: item.id)
-            update(item.id) { $0.resumeData = nil; $0.status = .downloading; $0.errorMessage = nil }
-        } else {
-            update(item.id) { $0.status = .failed; $0.errorMessage = "This download can’t be resumed. Remove it and start again from the source." }
-        }
+        startNextDownloads()
     }
 
     func cancel(_ item: ElixorDownloadItem) {
+        pendingURLs[item.id] = nil
         tasks[item.id]?.cancel()
         tasks[item.id] = nil
         if let url = item.localURL { try? FileManager.default.removeItem(at: url) }
         items.removeAll { $0.id == item.id }
         persist()
+        startNextDownloads()
     }
 
     func delete(_ item: ElixorDownloadItem) {
@@ -206,6 +207,24 @@ final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloa
 
     func setBackgroundCompletionHandler(_ handler: @escaping () -> Void) {
         backgroundCompletionHandler = handler
+    }
+
+    private func startNextDownloads() {
+        while tasks.count < maximumConcurrentDownloads {
+            if let next = items.first(where: { $0.status == .queued && pendingURLs[$0.id] != nil }),
+               let url = pendingURLs.removeValue(forKey: next.id) {
+                start(itemID: next.id, url: url)
+                continue
+            }
+            if let paused = items.first(where: { $0.status == .paused && $0.resumeData != nil }),
+               let data = paused.resumeData {
+                let task = session.downloadTask(withResumeData: data)
+                launch(task, id: paused.id)
+                update(paused.id) { $0.resumeData = nil; $0.status = .downloading; $0.errorMessage = nil }
+                continue
+            }
+            break
+        }
     }
 
     private func start(itemID: UUID, url: URL) {
@@ -238,6 +257,11 @@ final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloa
             guard item.status == .completed, let url = item.localURL else { return true }
             return FileManager.default.fileExists(atPath: url.path)
         }
+        for index in items.indices where items[index].status == .queued {
+            items[index].status = .failed
+            items[index].errorMessage = "Download interrupted before it started. Start it again from the source."
+        }
+        persist()
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
@@ -274,6 +298,7 @@ final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloa
             update(id) { $0.status = .failed; $0.errorMessage = error.localizedDescription }
         }
         tasks[id] = nil
+        startNextDownloads()
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -286,6 +311,7 @@ final class ElixorDownloadManager: NSObject, ObservableObject, URLSessionDownloa
             $0.status = .failed
             $0.errorMessage = error.localizedDescription
         }
+        startNextDownloads()
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
