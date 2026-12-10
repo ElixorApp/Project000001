@@ -444,22 +444,28 @@ struct ElixorPlayerView: View {
 
     private func sourcePanel(in size: CGSize) -> some View {
         floatingSettingsPanel(title: "Sources", subtitle: "\(streams.count) playable sources · Choose a stream", size: size) {
-            VStack(spacing: 0) {
-                ForEach(Array(streams.enumerated()), id: \.element.id) { index, stream in
+            VStack(spacing: 8) {
+                ForEach(streams, id: \.id) { stream in
                     sourceRow(stream)
-                    if index < streams.count - 1 {
-                        Divider().overlay(.white.opacity(0.08))
-                    }
                 }
                 if streams.isEmpty {
-                    Text("No other playable sources are available yet.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 18, weight: .light))
+                            .foregroundStyle(accent)
+                        Text("Finding more playable sources")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text("Additional providers may still be checking availability.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.52))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
                 }
             }
-            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -1346,6 +1352,14 @@ struct ElixorPlayerView: View {
             }
             .padding(14)
             .contentShape(Rectangle())
+            .background(
+                selected ? accent.opacity(0.13) : Color.white.opacity(0.035),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(selected ? accent.opacity(0.48) : Color.white.opacity(0.075), lineWidth: 1)
+            }
         }
         .buttonStyle(.plain)
     }
@@ -1371,6 +1385,14 @@ struct ElixorPlayerView: View {
             }
             .padding(14)
             .contentShape(Rectangle())
+            .background(
+                selected ? accent.opacity(0.13) : Color.white.opacity(0.035),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(selected ? accent.opacity(0.48) : Color.white.opacity(0.075), lineWidth: 1)
+            }
         }
         .buttonStyle(.plain)
     }
