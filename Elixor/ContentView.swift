@@ -443,9 +443,9 @@ struct ContentView: View {
     private func navigationItem(_ title: String, icon: String) -> some View {
         let isSelected = selectedTab == title
         return Button {
-            // Home is already active on Discovery. Re-tapping it must not
-            // recreate the screen or trigger another feed load.
-            guard !(title == "Home" && isSelected) else { return }
+            // Home is also the reset action for Discovery's internal
+            // For You / Movies / Shows / Explore filters. Re-tapping Home
+            // deliberately recreates Discovery so its selection returns to For You.
             withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) {
                 if title == "Home" {
                     homeNavigationRevision += 1
