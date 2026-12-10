@@ -2224,8 +2224,10 @@ struct ElixorTitleDetailView: View {
         availableStreams = []
         if !playerAlreadyPresented {
             streamURL = nil
-            // Present the Now Playing launch immediately; stream discovery continues
-            // behind it and the player takes over as soon as a source is selected.
+            // Request landscape before presenting the full-screen launch surface.
+            // Requesting rotation from the presented view's onAppear made iOS
+            // rotate during the modal transition, which caused a visible hitch.
+            ElixorOrientation.set(.landscape)
             showPlayer = true
         }
         defer { loadingEpisodeID = nil }
@@ -2309,7 +2311,9 @@ struct ElixorTitleDetailView: View {
         playbackError = nil
         availableStreams = []
         streamURL = nil
-        // Landscape + Now Playing begin on the tap, not after scraping finishes.
+        // Start the scene rotation before presenting the full-screen launch.
+        // This keeps the orientation change out of the modal presentation animation.
+        ElixorOrientation.set(.landscape)
         showPlayer = true
 
         defer {
