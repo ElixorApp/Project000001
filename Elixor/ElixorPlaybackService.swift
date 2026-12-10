@@ -45,6 +45,9 @@ final class ElixorPlaybackService {
         var deliveredIDs = Set<String>()
         var processedHashes = Set<String>()
         var torrentCandidates: [ElixorTorrentCandidate] = []
+        var deferredTorrentCandidates: [ElixorTorrentCandidate] = []
+        var earlyTorrentTask: Task<[ElixorStreamCandidate], Never>?
+        var earlyTorrentCandidateCount = 0
 
         print("======================================")
         print("ELIXOR: Starting optimized playback search")
@@ -178,14 +181,30 @@ final class ElixorPlaybackService {
                 )
             }
 
-            for candidate in newCandidates {
-                let hash = candidate.infoHash.lowercased()
+            let uniqueBatchCandidates = newCandidates
+                .filter { processedHashes.insert($0.infoHash.lowercased()).inserted }
+                .sorted { qualityScore($0.streamName) > qualityScore($1.streamName) }
+            torrentCandidates.append(contentsOf: uniqueBatchCandidates)
 
-                guard processedHashes.insert(hash).inserted else {
-                    continue
+            // Don't wait for every slower scraper before starting TorBox cache
+            // resolution. Kick off a small first wave as soon as the first
+            // torrent batch arrives; remaining hashes are resolved afterward.
+            if earlyTorrentTask == nil, !uniqueBatchCandidates.isEmpty {
+                let firstWave = Array(uniqueBatchCandidates.prefix(5))
+                earlyTorrentCandidateCount = firstWave.count
+                ElixorDiagnostics.shared.log("TORBOX_EARLY_RESOLUTION_BEGIN candidates=\(firstWave.count)")
+                earlyTorrentTask = Task {
+                    await self.resolveCachedTorrents(
+                        firstWave,
+                        title: title,
+                        seasonNumber: seasonNumber,
+                        episodeNumber: episodeNumber,
+                        onStream: onStream
+                    )
                 }
-
-                torrentCandidates.append(candidate)
+                deferredTorrentCandidates.append(contentsOf: uniqueBatchCandidates.dropFirst(firstWave.count))
+            } else {
+                deferredTorrentCandidates.append(contentsOf: uniqueBatchCandidates)
             }
 
             print(
@@ -199,27 +218,37 @@ final class ElixorPlaybackService {
             "ELIXOR: Provider discovery completed in \(String(format: "%.1f", providerElapsed)) seconds"
         )
 
-        // MARK: One Combined TorBox Resolution
+        // MARK: Early and Deferred TorBox Resolution
 
-        if !torrentCandidates.isEmpty {
+        if let earlyTorrentTask {
+            let earlyStreams = await earlyTorrentTask.value
+            for stream in earlyStreams {
+                if deliveredIDs.insert(stream.id).inserted {
+                    deliveredStreams.append(stream)
+                }
+            }
+            ElixorDiagnostics.shared.log("TORBOX_EARLY_RESOLUTION_COMPLETE sources=\(earlyStreams.count)")
+        }
 
-            print(
-                "ELIXOR: Sending \(torrentCandidates.count) combined candidates to TorBox"
-            )
-
-            let torrentStreams = await resolveCachedTorrents(
-                torrentCandidates,
+        let deferredLimit = earlyTorrentTask == nil || deliveredStreams.isEmpty
+            ? maximumCandidates
+            : max(0, maximumCandidates - earlyTorrentCandidateCount)
+        let deferredBatch = Array(deferredTorrentCandidates.prefix(deferredLimit))
+        if !deferredBatch.isEmpty {
+            ElixorDiagnostics.shared.log("TORBOX_DEFERRED_RESOLUTION_BEGIN candidates=\(deferredBatch.count)")
+            let deferredStreams = await resolveCachedTorrents(
+                deferredBatch,
                 title: title,
                 seasonNumber: seasonNumber,
                 episodeNumber: episodeNumber,
                 onStream: onStream
             )
-
-            for stream in torrentStreams {
+            for stream in deferredStreams {
                 if deliveredIDs.insert(stream.id).inserted {
                     deliveredStreams.append(stream)
                 }
             }
+            ElixorDiagnostics.shared.log("TORBOX_DEFERRED_RESOLUTION_COMPLETE sources=\(deferredStreams.count)")
         }
 
         // MARK: Final Results
