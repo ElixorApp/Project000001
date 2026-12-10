@@ -43,8 +43,7 @@ targets:
         product: ElixorSubtitleProbe
     settings:
       base:
-        # Preserve the existing app identity so upgrades retain the current container and LiveContainer slot.
-        PRODUCT_BUNDLE_IDENTIFIER: com.debridstream.ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.elixor.ios
         PRODUCT_NAME: Elixor
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
