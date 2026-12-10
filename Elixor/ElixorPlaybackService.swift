@@ -233,7 +233,10 @@ final class ElixorPlaybackService {
         let deferredLimit = earlyTorrentTask == nil
             ? maximumCandidates
             : max(0, maximumCandidates - earlyTorrentCandidateCount)
-        let deferredBatch = Array(deferredTorrentCandidates.prefix(deferredLimit))
+        let orderedDeferredCandidates = deferredTorrentCandidates.sorted {
+            qualityScore($0.streamName) > qualityScore($1.streamName)
+        }
+        let deferredBatch = Array(orderedDeferredCandidates.prefix(deferredLimit))
         if !deferredBatch.isEmpty {
             ElixorDiagnostics.shared.log("TORBOX_DEFERRED_RESOLUTION_BEGIN candidates=\(deferredBatch.count)")
             let deferredStreams = await resolveCachedTorrents(
