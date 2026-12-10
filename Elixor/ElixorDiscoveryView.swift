@@ -27,6 +27,9 @@ struct ElixorDiscoveryView: View {
     @State private var onTheAirShows: [TMDBTitle] = []
     @State private var topRatedShows: [TMDBTitle] = []
     @State private var holidayTitles: [TMDBTitle] = []
+    @State private var featuredTrendingMovies: [TMDBTitle] = []
+    @State private var featuredCriticsMovies: [TMDBTitle] = []
+    @State private var featuredPopularMovies: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
     @State private var genreTotalPages = 1
     @State private var genrePage = 1
@@ -104,28 +107,24 @@ struct ElixorDiscoveryView: View {
                                 }
                                 worldsSection
                                 featuredCollectionsSection
-                                if !recommendationSeeds.isEmpty && !personalizedRecommendations.isEmpty {
-                                    posterRow(title: "Picked For You", items: personalizedRecommendations)
-                                } else {
-                                    posterRow(title: "Picked For You", items: topRatedMovies)
-                                }
-                                posterRow(title: "Top 10 Movies", items: topMovies, ranked: true)
-                                posterRow(title: "Top 10 Shows", items: topShows, ranked: true)
-                                posterRow(title: "Trending This Week", items: trending)
+                                posterRow(title: "Picked For You", items: forYouPickedItems)
+                                posterRow(title: "Top 10 Movies", items: forYouTopMovieItems, ranked: true)
+                                posterRow(title: "Top 10 Shows", items: forYouTopShowItems, ranked: true)
+                                posterRow(title: "Trending This Week", items: forYouTrendingItems)
                             } else if selectedHomeFilter == "Movies" {
                                 posterRow(title: "Top 10 Movies · TMDB Popularity", items: topMovies, ranked: true)
-                                posterRow(title: "Popular Movies", items: movies)
-                                posterRow(title: "Now Playing in Theaters", items: nowPlayingMovies)
-                                posterRow(title: "Coming Soon", items: upcomingMovies)
-                                posterRow(title: "Top Rated Movies", items: topRatedMovies)
-                                posterRow(title: "Trending This Week", items: trending.filter { !$0.isTV })
+                                posterRow(title: "Popular Movies", items: moviePopularItems)
+                                posterRow(title: "Now Playing in Theaters", items: movieNowPlayingItems)
+                                posterRow(title: "Coming Soon", items: movieUpcomingItems)
+                                posterRow(title: "Top Rated Movies", items: movieTopRatedItems)
+                                posterRow(title: "Trending This Week", items: movieTrendingItems)
                             } else if selectedHomeFilter == "Shows" {
                                 posterRow(title: "Top 10 Shows · TMDB Popularity", items: topShows, ranked: true)
-                                posterRow(title: "Popular Shows", items: shows)
-                                posterRow(title: "Trending Shows", items: trending.filter { $0.isTV })
-                                posterRow(title: "Airing Today", items: airingTodayShows)
-                                posterRow(title: "Currently On Air", items: onTheAirShows)
-                                posterRow(title: "Top Rated Shows", items: topRatedShows)
+                                posterRow(title: "Popular Shows", items: showPopularItems)
+                                posterRow(title: "Trending Shows", items: showTrendingItems)
+                                posterRow(title: "Airing Today", items: showAiringTodayItems)
+                                posterRow(title: "Currently On Air", items: showOnAirItems)
+                                posterRow(title: "Top Rated Shows", items: showTopRatedItems)
                             } else if selectedGenre != nil {
                                 selectedGenreGrid
                             }
@@ -824,29 +823,135 @@ struct ElixorDiscoveryView: View {
         }
     }
 
+    private func discoveryTitleKey(_ item: TMDBTitle) -> String {
+        "\(item.mediaType)-\(item.id)"
+    }
+
+    private func uniqueDiscoveryTitles(_ items: [TMDBTitle], excluding excluded: Set<String> = []) -> [TMDBTitle] {
+        var seen = excluded
+        return items.filter { seen.insert(discoveryTitleKey($0)).inserted }
+    }
+
+    private var continueWatchingTitleKeys: Set<String> {
+        Set(watchHistory.continueWatching.map { discoveryTitleKey($0.title) })
+    }
+
+    private var forYouPickedItems: [TMDBTitle] {
+        let source = (!recommendationSeeds.isEmpty && !personalizedRecommendations.isEmpty)
+            ? personalizedRecommendations : topRatedMovies
+        return uniqueDiscoveryTitles(source, excluding: Set(spotlightItems.map(discoveryTitleKey)).union(continueWatchingTitleKeys))
+    }
+
+    private var forYouTopMovieItems: [TMDBTitle] {
+        let used = Set(spotlightItems.map(discoveryTitleKey))
+            .union(continueWatchingTitleKeys)
+            .union(forYouPickedItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(topMovies, excluding: used)
+    }
+
+    private var forYouTopShowItems: [TMDBTitle] {
+        let used = Set(spotlightItems.map(discoveryTitleKey))
+            .union(continueWatchingTitleKeys)
+            .union(forYouPickedItems.map(discoveryTitleKey))
+            .union(forYouTopMovieItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(topShows, excluding: used)
+    }
+
+    private var forYouTrendingItems: [TMDBTitle] {
+        let used = Set(spotlightItems.map(discoveryTitleKey))
+            .union(continueWatchingTitleKeys)
+            .union(forYouPickedItems.map(discoveryTitleKey))
+            .union(forYouTopMovieItems.map(discoveryTitleKey))
+            .union(forYouTopShowItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(trending, excluding: used)
+    }
+
+    private var moviePopularItems: [TMDBTitle] {
+        uniqueDiscoveryTitles(movies, excluding: Set(topMovies.map(discoveryTitleKey)))
+    }
+
+    private var movieNowPlayingItems: [TMDBTitle] {
+        let used = Set(topMovies.map(discoveryTitleKey)).union(moviePopularItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(nowPlayingMovies, excluding: used)
+    }
+
+    private var movieUpcomingItems: [TMDBTitle] {
+        let used = Set(topMovies.map(discoveryTitleKey))
+            .union(moviePopularItems.map(discoveryTitleKey))
+            .union(movieNowPlayingItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(upcomingMovies, excluding: used)
+    }
+
+    private var movieTopRatedItems: [TMDBTitle] {
+        let used = Set(topMovies.map(discoveryTitleKey))
+            .union(moviePopularItems.map(discoveryTitleKey))
+            .union(movieNowPlayingItems.map(discoveryTitleKey))
+            .union(movieUpcomingItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(topRatedMovies, excluding: used)
+    }
+
+    private var movieTrendingItems: [TMDBTitle] {
+        let used = Set(topMovies.map(discoveryTitleKey))
+            .union(moviePopularItems.map(discoveryTitleKey))
+            .union(movieNowPlayingItems.map(discoveryTitleKey))
+            .union(movieUpcomingItems.map(discoveryTitleKey))
+            .union(movieTopRatedItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(trending.filter { !$0.isTV }, excluding: used)
+    }
+
+    private var showPopularItems: [TMDBTitle] {
+        uniqueDiscoveryTitles(shows, excluding: Set(topShows.map(discoveryTitleKey)))
+    }
+
+    private var showTrendingItems: [TMDBTitle] {
+        let used = Set(topShows.map(discoveryTitleKey)).union(showPopularItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(trending.filter(\.isTV), excluding: used)
+    }
+
+    private var showAiringTodayItems: [TMDBTitle] {
+        let used = Set(topShows.map(discoveryTitleKey))
+            .union(showPopularItems.map(discoveryTitleKey))
+            .union(showTrendingItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(airingTodayShows, excluding: used)
+    }
+
+    private var showOnAirItems: [TMDBTitle] {
+        let used = Set(topShows.map(discoveryTitleKey))
+            .union(showPopularItems.map(discoveryTitleKey))
+            .union(showTrendingItems.map(discoveryTitleKey))
+            .union(showAiringTodayItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(onTheAirShows, excluding: used)
+    }
+
+    private var showTopRatedItems: [TMDBTitle] {
+        let used = Set(topShows.map(discoveryTitleKey))
+            .union(showPopularItems.map(discoveryTitleKey))
+            .union(showTrendingItems.map(discoveryTitleKey))
+            .union(showAiringTodayItems.map(discoveryTitleKey))
+            .union(showOnAirItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(topRatedShows, excluding: used)
+    }
+
     private var featuredEditorialCollections: [(title: String, detail: String, items: [TMDBTitle])] {
-        var usedArtwork = Set(worldArtwork.values.map(\.absoluteString))
+        // Editorial collections are movie-only, deduplicated by TMDB identity rather
+        // than backdrop URL. Artwork may be reused or absent without dropping a title.
         var candidates: [(String, String, [TMDBTitle])] = [
-            ("Trending This Week", "What's finding an audience", trending),
-            ("Critics' Favorites", "The highest-rated stories", topRatedMovies),
-            ("Popular Right Now", "The movies everyone is watching", topMovies)
+            ("Trending Now", "What's finding an audience", featuredTrendingMovies),
+            ("Critics' Favorites", "The highest-rated stories", featuredCriticsMovies),
+            ("Popular Right Now", "The movies everyone is watching", featuredPopularMovies)
         ]
         if !holidayTitles.isEmpty {
-            candidates.append(("Holiday Movie Night", "Seasonal favorites", holidayTitles))
+            candidates.append(("Holiday Movie Night", "Seasonal favorites", holidayTitles.filter { !$0.isTV }))
         }
+
+        var usedTitleKeys = Set<String>()
         var collections: [(title: String, detail: String, items: [TMDBTitle])] = []
         for (title, detail, items) in candidates {
-            guard items.contains(where: { item in
-                guard let url = item.backdropURL else { return false }
-                return !usedArtwork.contains(url.absoluteString)
-            }) else { continue }
-            let uniqueItems = items.filter { item in
-                guard let url = item.backdropURL else { return false }
-                return usedArtwork.insert(url.absoluteString).inserted
-            }
-            if !uniqueItems.isEmpty {
-                collections.append((title, detail, uniqueItems))
-            }
+            let uniqueItems = uniqueDiscoveryTitles(items, excluding: usedTitleKeys)
+            let collectionItems = Array(uniqueItems.prefix(20))
+            guard !collectionItems.isEmpty else { continue }
+            usedTitleKeys.formUnion(collectionItems.map(discoveryTitleKey))
+            collections.append((title, detail, collectionItems))
         }
         guard collections.count > 1 else { return collections }
         let week = Calendar.current.component(.weekOfYear, from: Date())
@@ -1464,6 +1569,33 @@ struct ElixorDiscoveryView: View {
             airingTodayShows = newAiringToday
             onTheAirShows = newOnTheAir
             topRatedShows = newTopRatedShows
+
+            // Fetch three pages for each editorial movie feed so each curated
+            // collection can reliably hold 20 distinct titles after cross-list dedup.
+            do {
+                async let trendingPage1Task = TMDBService.shared.fetchTrendingMovies(page: 1)
+                async let trendingPage2Task = TMDBService.shared.fetchTrendingMovies(page: 2)
+                async let trendingPage3Task = TMDBService.shared.fetchTrendingMovies(page: 3)
+                async let popularPage2Task = TMDBService.shared.fetchPopularMovies(page: 2)
+                async let popularPage3Task = TMDBService.shared.fetchPopularMovies(page: 3)
+                async let criticsPage2Task = TMDBService.shared.fetchTopRatedMovies(page: 2)
+                async let criticsPage3Task = TMDBService.shared.fetchTopRatedMovies(page: 3)
+
+                let (trendingPage1, trendingPage2, trendingPage3,
+                     popularPage2, popularPage3, criticsPage2, criticsPage3) = try await (
+                    trendingPage1Task, trendingPage2Task, trendingPage3Task,
+                    popularPage2Task, popularPage3Task, criticsPage2Task, criticsPage3Task
+                )
+                featuredTrendingMovies = uniqueDiscoveryTitles(trendingPage1 + trendingPage2 + trendingPage3)
+                featuredPopularMovies = uniqueDiscoveryTitles(newMovies + popularPage2 + popularPage3)
+                featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies + criticsPage2 + criticsPage3)
+            } catch {
+                // Keep the first-page collections available if additional pages fail.
+                featuredTrendingMovies = uniqueDiscoveryTitles(trending.filter { !$0.isTV })
+                featuredPopularMovies = uniqueDiscoveryTitles(newMovies)
+                featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies)
+                print("Elixor featured collection pagination error: \(error.localizedDescription)")
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
