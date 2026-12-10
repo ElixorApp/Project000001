@@ -66,8 +66,8 @@ final class WatchHistoryStore: ObservableObject {
             }
         }
         return latestByTitle.values
-            // Episode starts are recorded as soon as a playable stream is selected.
-            // Keep a new episode visible even before it reaches the 10-second progress threshold.
+            // Episode starts are recorded on first real media progress.
+            // Keep the new episode visible before the normal 10-second save threshold.
             .filter { !$0.isCompleted && ($0.position >= 10 || $0.isEpisode) }
             .sorted { $0.lastPlayedAt > $1.lastPlayedAt }
     }
@@ -162,9 +162,8 @@ final class WatchHistoryStore: ObservableObject {
         updateFeedback(for: title) { $0.forwardSkips += 1 }
     }
 
-    /// Records a TV episode as started on the first real playback progress event.
-    /// This prevents a completed previous episode from hiding the show in Continue Watching.
-    /// while the new episode is still below the normal progress-save threshold.
+    /// Records a TV episode as started on first real playback progress.
+    /// This keeps a new episode in Continue Watching before the normal progress-save threshold.
     func recordPlaybackStarted(
         for title: TMDBTitle,
         seasonNumber: Int,
