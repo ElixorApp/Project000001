@@ -683,16 +683,22 @@ struct ElixorDiscoveryView: View {
             .clipShape(RoundedRectangle(cornerRadius: 18))
         }
         .padding(.horizontal, 0)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 35)
+        // Spotlight owns drag gestures that begin inside its bounds. This
+        // prevents diagonal swipes from leaking into the parent Discovery
+        // ScrollView and nudging the page vertically.
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 14, coordinateSpace: .local)
                 .onEnded { value in
                     guard spotlightItems.count > 1 else { return }
-                    if value.translation.width < -40 {
-                        withAnimation(.easeInOut(duration: 0.35)) {
+                    let horizontal = value.translation.width
+                    let vertical = value.translation.height
+                    guard abs(horizontal) > 40,
+                          abs(horizontal) > abs(vertical) * 1.2 else { return }
+
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        if horizontal < 0 {
                             spotlightIndex = (spotlightIndex + 1) % spotlightItems.count
-                        }
-                    } else if value.translation.width > 40 {
-                        withAnimation(.easeInOut(duration: 0.35)) {
+                        } else {
                             spotlightIndex = (spotlightIndex - 1 + spotlightItems.count) % spotlightItems.count
                         }
                     }
