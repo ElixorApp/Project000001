@@ -1580,6 +1580,13 @@ struct ElixorDiscoveryView: View {
             onTheAirShows = newOnTheAir
             topRatedShows = newTopRatedShows
 
+            // Populate a useful first-pass Discovery screen immediately. The
+            // additional editorial pages fill the 20-title shelves afterward.
+            featuredTrendingMovies = uniqueDiscoveryTitles(newTrending.filter { !$0.isTV })
+            featuredPopularMovies = uniqueDiscoveryTitles(newMovies)
+            featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies)
+            isLoading = false
+
             // Fetch three pages for each editorial movie feed so each curated
             // collection can reliably hold 20 distinct titles after cross-list dedup.
             do {
