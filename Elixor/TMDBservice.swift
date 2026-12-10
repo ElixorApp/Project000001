@@ -566,10 +566,21 @@ final class TMDBService {
     func fetchIMDbID(
         for title: TMDBTitle
     ) async throws -> String? {
+        // IMDb IDs are stable identifiers. Cache them per TMDB media item so
+        // starting each episode of the same series doesn't pay another
+        // external_ids request before provider discovery can even begin.
+        let cacheKey = "com.elixor.tmdb.imdb-id.v1.\(title.mediaType).\(title.id)"
+        if let cachedID = UserDefaults.standard.string(forKey: cacheKey),
+           !cachedID.isEmpty {
+            return cachedID
+        }
+
         let externalIDs: TMDBExternalIDs = try await request(
             path: "/\(title.mediaType)/\(title.id)/external_ids"
         )
-
+        if let imdbID = externalIDs.imdb_id, !imdbID.isEmpty {
+            UserDefaults.standard.set(imdbID, forKey: cacheKey)
+        }
         return externalIDs.imdb_id
     }
 
