@@ -304,20 +304,15 @@ final class ElixorPlaybackService {
         print("ELIXOR: Checking \(hashes.count) hashes in TorBox")
 
         let cacheCheckStartedAt = Date()
-        let libraryStartedAt = Date()
 
-        // Both requests are independent. Run them together so source preparation
-        // doesn't pay the cache-check round trip and then a second library round trip.
-        // TorBox's normal list endpoint is server-cached; reserve bypass_cache for
-        // readiness polls immediately after Elixor adds a new cached torrent.
-        async let cachedHashesLookup = TorBoxService.shared.checkCachedHashes(hashes)
-        async let existingTorrentsLookup = TorBoxService.shared.getTorrents()
-
+        // Cache availability is the only prerequisite for a TorBox add.
+        // Do not make playback wait for a full account-library download before
+        // asking TorBox to expose files for the matching cached hashes.
         let cachedHashes: Set<String>
         do {
-            cachedHashes = try await cachedHashesLookup
+            cachedHashes = try await TorBoxService.shared.checkCachedHashes(hashes)
         } catch {
-            print("ELIXOR: Combined cache check failed: \(error.localizedDescription)")
+            print("ELIXOR: Cache check failed: \(error.localizedDescription)")
             return []
         }
 
@@ -328,17 +323,6 @@ final class ElixorPlaybackService {
         guard !cachedHashes.isEmpty else {
             print("ELIXOR: No cached torrent candidates")
             return []
-        }
-
-        // The request has been running while the cache check completed.
-        var existingTorrents: [TorBoxTorrent] = []
-        do {
-            existingTorrents = try await existingTorrentsLookup
-            let libraryElapsed = Date().timeIntervalSince(libraryStartedAt)
-            print("ELIXOR: Initial library lookup completed in \(String(format: "%.1f", libraryElapsed)) seconds")
-            print("ELIXOR: Retrieved \(existingTorrents.count) existing torrents")
-        } catch {
-            print("ELIXOR: Initial library lookup failed: \(error.localizedDescription)")
         }
 
         // MARK: Prepare Cached Sources
@@ -372,29 +356,11 @@ final class ElixorPlaybackService {
             )
         }
 
-        // Use files already present in the TorBox library immediately.
-        var pendingCandidates: [ElixorTorrentCandidate] = []
-        for candidate in cachedCandidates {
-            if let existing = existingTorrents.first(where: {
-                $0.hash?.lowercased() == candidate.infoHash.lowercased() &&
-                $0.files?.isEmpty == false
-            }) {
-                do {
-                    if let stream = try makePlayableStream(candidate: candidate, torrent: existing),
-                       deliveredIDs.insert(stream.id).inserted {
-                        playableStreams.append(stream)
-                        await onStream(stream)
-                        ElixorDiagnostics.shared.log("TORBOX_EXISTING_SOURCE_READY source=\(stream.streamName)")
-                    } else {
-                        ElixorDiagnostics.shared.log("TORBOX_EXISTING_FILE_NOT_MATCHED candidate=\(candidate.streamName)")
-                    }
-                } catch {
-                    print("ELIXOR: Existing TorBox candidate failed: \(error.localizedDescription)")
-                }
-            } else {
-                pendingCandidates.append(candidate)
-            }
-        }
+        // Treat all cached candidates as pending. TorBox handles duplicate hashes
+        // when a cached torrent is already in the account; the readiness lookup
+        // below retrieves its existing files. This avoids a slow, files=true
+        // account-library request before the first add can even begin.
+        let pendingCandidates = cachedCandidates
 
         // Ask TorBox to prepare every remaining cached hash concurrently. The
         // previous implementation added one hash, polled the entire library up
