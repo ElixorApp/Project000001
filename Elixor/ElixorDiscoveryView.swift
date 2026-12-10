@@ -51,10 +51,10 @@ struct ElixorDiscoveryView: View {
     private let background = Color(red: 0.027, green: 0.035, blue: 0.058)
 
     private var spotlightItems: [TMDBTitle] {
-        var items = trending
+        var items = uniqueDiscoveryTitles(trending, excluding: continueWatchingTitleKeys)
         for candidate in topMovies where !items.contains(where: {
             $0.id == candidate.id && $0.mediaType == candidate.mediaType
-        }) {
+        }) && !continueWatchingTitleKeys.contains(discoveryTitleKey(candidate)) {
             items.append(candidate)
             if items.count == 4 { break }
         }
@@ -945,11 +945,20 @@ struct ElixorDiscoveryView: View {
         }
 
         var usedTitleKeys = Set<String>()
+        let editorialBackfillPool = uniqueDiscoveryTitles(
+            featuredTrendingMovies + featuredCriticsMovies + featuredPopularMovies + holidayTitles.filter { !$0.isTV }
+        )
         var collections: [(title: String, detail: String, items: [TMDBTitle])] = []
         for (title, detail, items) in candidates {
-            let uniqueItems = uniqueDiscoveryTitles(items, excluding: usedTitleKeys)
-            let collectionItems = Array(uniqueItems.prefix(20))
-            guard !collectionItems.isEmpty else { continue }
+            var collectionItems = Array(uniqueDiscoveryTitles(items, excluding: usedTitleKeys).prefix(20))
+            if collectionItems.count < 20 {
+                let excluded = usedTitleKeys.union(collectionItems.map(discoveryTitleKey))
+                let backfill = uniqueDiscoveryTitles(editorialBackfillPool, excluding: excluded)
+                collectionItems.append(contentsOf: backfill.prefix(20 - collectionItems.count))
+            }
+            // Never publish a thin editorial shelf: every featured collection opens
+            // with a complete set of 20 distinct movie titles.
+            guard collectionItems.count == 20 else { continue }
             usedTitleKeys.formUnion(collectionItems.map(discoveryTitleKey))
             collections.append((title, detail, collectionItems))
         }
