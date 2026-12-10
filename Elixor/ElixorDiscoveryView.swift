@@ -36,7 +36,6 @@ struct ElixorDiscoveryView: View {
     @State private var isLoadingGenreMore = false
     @State private var genreMediaType = "movie"
     @State private var spotlightIndex = 0
-    @State private var worldArtwork: [String: URL] = [:]
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var myListStore = MyListStore.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
@@ -105,7 +104,6 @@ struct ElixorDiscoveryView: View {
                                 if !watchHistory.continueWatching.isEmpty {
                                     continueWatchingRow
                                 }
-                                worldsSection
                                 featuredCollectionsSection
                                 posterRow(title: "Picked For You", items: forYouPickedItems)
                                 posterRow(title: "Top 10 Movies", items: forYouTopMovieItems, ranked: true)
@@ -154,7 +152,7 @@ struct ElixorDiscoveryView: View {
         .task {
             watchHistory.syncProfile()
             await loadDiscovery()
-            await loadWorldArtwork()
+            await loadSeasonalCollections()
         }
         .task(id: recommendationSeedKey) {
             await loadPersonalizedRecommendations()
@@ -710,116 +708,20 @@ struct ElixorDiscoveryView: View {
         }.padding(.horizontal, 21).padding(.top, 4)
     }
 
-    private var worldsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            editorialHeading(eyebrow: "EXPLORE BY MOOD", title: "Worlds", detail: "Four signature worlds, always here")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 11) {
-                    worldTile("After Dark", detail: "Mystery · Thriller", symbol: "moon.stars.fill", artwork: worldArtwork["After Dark"], colors: [Color(red: 0.20, green: 0.17, blue: 0.34), Color(red: 0.06, green: 0.08, blue: 0.15)]) { chooseWorld("Mystery") }
-                    worldTile("Other Worlds", detail: "Sci-fi · Fantasy", symbol: "sparkles", artwork: worldArtwork["Other Worlds"], colors: [Color(red: 0.12, green: 0.27, blue: 0.39), Color(red: 0.08, green: 0.10, blue: 0.20)]) { chooseWorld("Science Fiction") }
-                    worldTile("The Human Story", detail: "Drama · Biography", symbol: "heart.text.square.fill", artwork: worldArtwork["The Human Story"], colors: [Color(red: 0.36, green: 0.22, blue: 0.25), Color(red: 0.12, green: 0.09, blue: 0.14)]) { chooseWorld("Drama") }
-                    worldTile("Weekend Cinema", detail: "Adventure · Comedy", symbol: "sun.max.fill", artwork: worldArtwork["Weekend Cinema"], colors: [Color(red: 0.36, green: 0.29, blue: 0.17), Color(red: 0.13, green: 0.12, blue: 0.12)]) { chooseWorld("Adventure") }
-                }.padding(.horizontal, 20)
-            }
-        }
-    }
-
-    private func worldTile(_ title: String, detail: String, symbol: String, artwork: URL?, colors: [Color], action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ZStack(alignment: .bottomLeading) {
-                GeometryReader { geometry in
-                    Group {
-                        if let artwork {
-                            AsyncImage(url: artwork) { phase in
-                                if let image = phase.image {
-                                    image.resizable().scaledToFill()
-                                } else {
-                                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                                }
-                            }
-                        } else {
-                            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                        }
-                    }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
-                }
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.02), location: 0),
-                        .init(color: .black.opacity(0.16), location: 0.38),
-                        .init(color: .black.opacity(0.88), location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                VStack(alignment: .leading, spacing: 6) {
-                    Image(systemName: symbol)
-                        .font(.system(size: 21, weight: .light))
-                        .foregroundStyle(.white.opacity(0.94))
-                    Spacer(minLength: 8)
-                    Text(title)
-                        .font(.system(size: 16, weight: .medium, design: .serif))
-                        .foregroundStyle(.white)
-                    Text(detail.uppercased())
-                        .font(.system(size: 8, weight: .bold))
-                        .tracking(1.1)
-                        .foregroundStyle(.white.opacity(0.72))
-                }
-                .padding(14)
-            }
-            .frame(width: 168, height: 128)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.16), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-
     @MainActor
-    private func loadWorldArtwork() async {
-        // Each permanent world requests its own genre feed. Select a different
-        // title/backdrop for every card so one title can never skin two worlds.
-        async let mysteryPage = TMDBService.shared.fetchByGenrePage(9648, mediaType: "movie", page: 1)
-        async let scienceFictionPage = TMDBService.shared.fetchByGenrePage(878, mediaType: "movie", page: 1)
-        async let dramaPage = TMDBService.shared.fetchByGenrePage(18, mediaType: "movie", page: 1)
-        async let adventurePage = TMDBService.shared.fetchByGenrePage(12, mediaType: "movie", page: 1)
+    private func loadSeasonalCollections() async {
+        // Seasonal programming is date-aware and independent of permanent
+        // Discovery sections, so removing Worlds does not remove holiday content.
+        let month = Calendar.current.component(.month, from: Date())
+        guard [11, 12, 1].contains(month) else {
+            holidayTitles = []
+            return
+        }
 
         do {
-            let pages = [
-                ("After Dark", try await mysteryPage),
-                ("Other Worlds", try await scienceFictionPage),
-                ("The Human Story", try await dramaPage),
-                ("Weekend Cinema", try await adventurePage)
-            ]
-            var usedArtwork = Set<String>()
-            var assignments: [String: URL] = [:]
-            for (world, page) in pages {
-                if let title = page.results.first(where: { item in
-                    guard let url = item.backdropURL else { return false }
-                    if world == "Other Worlds" && item.displayTitle.localizedCaseInsensitiveContains("doomsday") {
-                        return false
-                    }
-                    return !usedArtwork.contains(url.absoluteString)
-                }), let url = title.backdropURL {
-                    usedArtwork.insert(url.absoluteString)
-                    assignments[world] = url
-                }
-            }
-            worldArtwork = assignments
+            holidayTitles = try await TMDBService.shared.fetchHolidayTitles()
         } catch {
-            // Keep the individual gradient fallbacks if artwork cannot load.
-            print("Elixor world artwork error: \(error.localizedDescription)")
-        }
-
-        // Seasonal programming is date-aware rather than permanently occupying
-        // a core-world slot. Holiday titles appear during the holiday window.
-        let month = Calendar.current.component(.month, from: Date())
-        if [11, 12, 1].contains(month) {
-            do {
-                holidayTitles = try await TMDBService.shared.fetchHolidayTitles()
-            } catch {
-                print("Elixor seasonal collection error: \(error.localizedDescription)")
-            }
+            print("Elixor seasonal collection error: \(error.localizedDescription)")
         }
     }
 
@@ -843,18 +745,13 @@ struct ElixorDiscoveryView: View {
     }
 
     private var forYouTopMovieItems: [TMDBTitle] {
-        let used = Set(spotlightItems.map(discoveryTitleKey))
-            .union(continueWatchingTitleKeys)
-            .union(forYouPickedItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(topMovies, excluding: used)
+        // Top 10 is a ranked chart, not a recommendation shelf. Do not shrink
+        // the chart by excluding titles that also appear in personalized rows.
+        Array(uniqueDiscoveryTitles(topMovies).prefix(10))
     }
 
     private var forYouTopShowItems: [TMDBTitle] {
-        let used = Set(spotlightItems.map(discoveryTitleKey))
-            .union(continueWatchingTitleKeys)
-            .union(forYouPickedItems.map(discoveryTitleKey))
-            .union(forYouTopMovieItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(topShows, excluding: used)
+        Array(uniqueDiscoveryTitles(topShows).prefix(10))
     }
 
     private var forYouTrendingItems: [TMDBTitle] {
@@ -1022,13 +919,6 @@ struct ElixorDiscoveryView: View {
                 }
             }
         }
-    }
-
-    private func chooseWorld(_ name: String) {
-        guard let genre = genreOptions.first(where: { $0.name == name }) else { return }
-        selectedGenre = genre
-        selectedHomeFilter = "Categories"
-        Task { await loadGenre(genre, mediaType: "movie") }
     }
 
     private func isInMyList(_ item: TMDBTitle) -> Bool {
@@ -1573,6 +1463,7 @@ struct ElixorDiscoveryView: View {
             shows = newShows
             topMovies = newTopMovies
             topShows = newTopShows
+            print("Elixor Top 10 diagnostics: TMDB returned movies=\(newTopMovies.count), shows=\(newTopShows.count); For You chart candidates movies=\(uniqueDiscoveryTitles(newTopMovies).prefix(10).count), shows=\(uniqueDiscoveryTitles(newTopShows).prefix(10).count)")
             nowPlayingMovies = newNowPlaying
             upcomingMovies = newUpcoming
             topRatedMovies = newTopRatedMovies
