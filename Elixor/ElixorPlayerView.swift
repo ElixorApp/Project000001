@@ -458,7 +458,34 @@ struct ElixorPlayerView: View {
         floatingSettingsPanel(title: "Sources", subtitle: "\(streams.count) playable sources · Choose a stream", size: size) {
             VStack(spacing: 8) {
                 ForEach(streams, id: \.id) { stream in
-                    sourceRow(stream)
+                    HStack(spacing: 8) {
+                        sourceRow(stream)
+                            .frame(maxWidth: .infinity)
+                        Button {
+                            ElixorDownloadManager.shared.enqueue(
+                                url: stream.url,
+                                title: historyTitle,
+                                displayTitle: title,
+                                seasonNumber: historySeasonNumber,
+                                episodeNumber: historyEpisodeNumber,
+                                episodeName: historyEpisodeName
+                            )
+                        } label: {
+                            VStack(spacing: 5) {
+                                Image(systemName: "arrow.down.to.line")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text("SAVE")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .tracking(0.6)
+                            }
+                            .foregroundStyle(accent)
+                            .frame(width: 58, height: 72)
+                            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(accent.opacity(0.28), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Download \(stream.streamName)")
+                    }
                 }
                 if streams.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
