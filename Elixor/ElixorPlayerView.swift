@@ -945,6 +945,20 @@ struct ElixorPlayerView: View {
                                 videoDisplayMode = "stretch"
                                 controller.setVideoDisplayMode("stretch")
                             } label: { Label("Stretch", systemImage: videoDisplayMode == "stretch" ? "checkmark" : "arrow.up.left.and.arrow.down.right") }
+                            Divider()
+                            if ElixorOrientation.currentMask == .portrait {
+                                Button {
+                                    ElixorOrientation.set(.landscape)
+                                } label: {
+                                    Label("Return to Landscape", systemImage: "iphone.landscape")
+                                }
+                            } else {
+                                Button {
+                                    ElixorOrientation.set(.portrait)
+                                } label: {
+                                    Label("Switch to Portrait", systemImage: "iphone")
+                                }
+                            }
                         } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.white).frame(width: 36, height: 36)
@@ -1651,10 +1665,15 @@ enum ElixorOrientation {
     case portrait
     case landscape
 
+    // The app is portrait-locked outside playback. Playback switches this
+    // policy to landscape so device rotation cannot dismiss the player layout.
+    static private(set) var currentMask: UIInterfaceOrientationMask = .portrait
+
     static func set(_ orientation: ElixorOrientation) {
         let mask: UIInterfaceOrientationMask = orientation == .landscape
             ? .landscape
             : .portrait
+        currentMask = mask
         // On iOS 16+, request the geometry from the active scene. Merely setting
         // UIDevice.orientation is not sufficient for every SwiftUI presentation.
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
