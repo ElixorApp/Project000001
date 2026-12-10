@@ -1347,8 +1347,8 @@ struct ElixorDiscoveryView: View {
             }
         }
 
-        var genreResults: [(Int, [TMDBTitle], Bool)] = []
-        await withTaskGroup(of: (Int, [TMDBTitle], Bool).self) { group in
+        var genreResults: [(Int, [TMDBTitle], Double, Bool)] = []
+        await withTaskGroup(of: (Int, [TMDBTitle], Double, Bool).self) { group in
             for job in genreJobs {
                 group.addTask {
                     do {
@@ -1359,10 +1359,10 @@ struct ElixorDiscoveryView: View {
                             originCountry: job.country,
                             originalLanguage: job.language
                         )
-                        return (job.index, Array(response.results.prefix(30)), job.anime)
+                        return (job.index, Array(response.results.prefix(30)), job.weight, job.anime)
                     } catch {
                         print("Elixor genre discovery error genre=\(job.genreID) media=\(job.mediaType): \(error.localizedDescription)")
-                        return (job.index, [], job.anime)
+                        return (job.index, [], job.weight, job.anime)
                     }
                 }
             }
@@ -1374,14 +1374,9 @@ struct ElixorDiscoveryView: View {
 
         guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
 
-        for (_, results, isAnime) in genreResults.sorted(by: { $0.0 < $1.0 }) {
+        for (_, results, weight, isAnime) in genreResults.sorted(by: { $0.0 < $1.0 }) {
             for (rank, item) in results.enumerated() {
-                addCandidate(
-                    item,
-                    weight: isAnime ? 1.35 : 0.55,
-                    rank: rank,
-                    anime: isAnime
-                )
+                addCandidate(item, weight: weight, rank: rank, anime: isAnime)
             }
         }
 
