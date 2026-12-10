@@ -146,15 +146,18 @@ struct ElixorDiscoveryView: View {
                 items: collection.items,
                 genreID: collection.genreID,
                 mediaType: collection.mediaType,
-                totalPages: collection.totalPages
+                totalPages: collection.totalPages,
+                ranked: collection.ranked
             )
         }
         .task {
+            guard !searchMode else { return }
             watchHistory.syncProfile()
             await loadDiscovery()
             await loadSeasonalCollections()
         }
         .task(id: recommendationSeedKey) {
+            guard !searchMode else { return }
             await loadPersonalizedRecommendations()
         }
         .task(id: spotlightRotationKey) {
@@ -848,20 +851,11 @@ struct ElixorDiscoveryView: View {
         }
 
         var usedTitleKeys = Set<String>()
-        let editorialBackfillPool = uniqueDiscoveryTitles(
-            featuredTrendingMovies + featuredCriticsMovies + featuredPopularMovies + holidayTitles.filter { !$0.isTV }
-        )
         var collections: [(title: String, detail: String, items: [TMDBTitle])] = []
         for (title, detail, items) in candidates {
-            var collectionItems = Array(uniqueDiscoveryTitles(items, excluding: usedTitleKeys).prefix(20))
-            if title != "Holiday Movie Night", collectionItems.count < 20 {
-                let excluded = usedTitleKeys.union(collectionItems.map(discoveryTitleKey))
-                let backfill = uniqueDiscoveryTitles(editorialBackfillPool, excluding: excluded)
-                collectionItems.append(contentsOf: backfill.prefix(20 - collectionItems.count))
-            }
-            // Never publish a thin editorial shelf: every featured collection opens
-            // with a complete set of 20 distinct movie titles. Seasonal shelves are
-            // not padded with unrelated movies.
+            // Each editorial shelf is filled only from its own source feed.
+            // Cross-collection duplicates are removed, never replaced with unrelated titles.
+            let collectionItems = Array(uniqueDiscoveryTitles(items, excluding: usedTitleKeys).prefix(20))
             guard collectionItems.count == 20 else { continue }
             usedTitleKeys.formUnion(collectionItems.map(discoveryTitleKey))
             collections.append((title, detail, collectionItems))
@@ -1331,7 +1325,7 @@ struct ElixorDiscoveryView: View {
                                 totalPages: genreTotalPages
                             )
                         } else {
-                            selectedCollection = DiscoveryCollection(title: title, items: items)
+                            selectedCollection = DiscoveryCollection(title: title, items: items, ranked: ranked)
                         }
                     } label: {
                         HStack(spacing: 4) {
@@ -2612,13 +2606,15 @@ private struct DiscoveryCollection: Identifiable {
     let genreID: Int?
     let mediaType: String?
     let totalPages: Int
+    let ranked: Bool
 
-    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1) {
+    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1, ranked: Bool = false) {
         self.title = title
         self.items = items
         self.genreID = genreID
         self.mediaType = mediaType
         self.totalPages = totalPages
+        self.ranked = ranked
     }
 }
 
@@ -2628,6 +2624,7 @@ private struct DiscoveryCollectionView: View {
     let genreID: Int?
     let mediaType: String?
     let totalPages: Int
+    let ranked: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTitle: TMDBTitle?
     @State private var displayedItems: [TMDBTitle]
@@ -2636,12 +2633,13 @@ private struct DiscoveryCollectionView: View {
     @State private var loadError: String?
     private let columns = [GridItem(.flexible(), spacing: 13), GridItem(.flexible(), spacing: 13), GridItem(.flexible(), spacing: 13)]
 
-    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1) {
+    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1, ranked: Bool = false) {
         self.title = title
         self.items = items
         self.genreID = genreID
         self.mediaType = mediaType
         self.totalPages = totalPages
+        self.ranked = ranked
         _displayedItems = State(initialValue: items)
     }
 
@@ -2649,31 +2647,44 @@ private struct DiscoveryCollectionView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 LazyVGrid(columns: columns, alignment: .center, spacing: 19) {
-                    ForEach(displayedItems) { item in
+                    ForEach(Array(displayedItems.enumerated()), id: \.element.id) { index, item in
                         Button {
                             selectedTitle = item
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
-                                Group {
-                                    if let url = item.posterURL {
-                                        AsyncImage(url: url) { phase in
-                                            if let image = phase.image { image.resizable().scaledToFill() }
-                                            else { placeholder }
-                                        }
-                                    } else { placeholder }
+                                ZStack(alignment: .topLeading) {
+                                    Group {
+                                        if let url = item.posterURL {
+                                            AsyncImage(url: url) { phase in
+                                                if let image = phase.image { image.resizable().scaledToFill() }
+                                                else { placeholder }
+                                            }
+                                        } else { placeholder }
+                                    }
+                                    .frame(height: 158)
+                                    .frame(maxWidth: .infinity)
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    if ranked {
+                                        Text("#\(index + 1)")
+                                            .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(Color(red: 0.98, green: 0.91, blue: 0.73))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 6)
+                                            .background(.black.opacity(0.78), in: Capsule())
+                                            .overlay(Capsule().strokeBorder(Color(red: 0.84, green: 0.70, blue: 0.43).opacity(0.75), lineWidth: 1))
+                                            .padding(7)
+                                    }
                                 }
-                                .frame(height: 158)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 9))
                                 Text(item.displayTitle)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .lineLimit(2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                Text([item.rating, item.releaseYear].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                                Text(([item.rating, item.releaseYear].filter { !$0.isEmpty }).joined(separator: "  ·  "))
                                     .font(.system(size: 9))
                                     .foregroundStyle(.gray)
+                                    .lineLimit(1)
                             }
                         }
                         .buttonStyle(.plain)
@@ -2702,7 +2713,7 @@ private struct DiscoveryCollectionView: View {
                             Task { await loadNextPageIfNeeded() }
                         }
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 1.0))
+                        .foregroundStyle(Color(red: 0.84, green: 0.70, blue: 0.43))
                     }
                     .padding(.vertical, 18)
                 } else if genreID != nil && nextPage <= totalPages {
@@ -2710,7 +2721,7 @@ private struct DiscoveryCollectionView: View {
                         Task { await loadNextPageIfNeeded() }
                     }
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 1.0))
+                    .foregroundStyle(Color(red: 0.84, green: 0.70, blue: 0.43))
                     .padding(.vertical, 18)
                 } else if genreID != nil && displayedItems.count > 0 {
                     Text("You're all caught up")
