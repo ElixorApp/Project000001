@@ -19,7 +19,7 @@ struct TorBoxSettingsView: View {
 
     @ObservedObject private var profiles = ProfileManager.shared
     @ObservedObject private var subtitlePreferences = SubtitlePreferences.shared
-    private let accent = Color(red: 0.66, green: 0.65, blue: 1.0)
+    private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
 
     @State private var selectedSettingsSection: String?
 
