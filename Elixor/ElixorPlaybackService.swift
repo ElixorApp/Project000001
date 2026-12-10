@@ -305,8 +305,10 @@ final class ElixorPlaybackService {
 
         // Both requests are independent. Run them together so source preparation
         // doesn't pay the cache-check round trip and then a second library round trip.
+        // TorBox's normal list endpoint is server-cached; reserve bypass_cache for
+        // readiness polls immediately after Elixor adds a new cached torrent.
         async let cachedHashesLookup = TorBoxService.shared.checkCachedHashes(hashes)
-        async let existingTorrentsLookup = TorBoxService.shared.getTorrents(bypassCache: true)
+        async let existingTorrentsLookup = TorBoxService.shared.getTorrents()
 
         let cachedHashes: Set<String>
         do {
