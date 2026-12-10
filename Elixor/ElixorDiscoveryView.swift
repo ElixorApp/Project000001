@@ -2269,13 +2269,17 @@ struct ElixorTitleDetailView: View {
                     }
                 }
             } label: {
-                Label("Add to List", systemImage: "plus")
+                let isAddedToAnyList = myListStore.lists.contains {
+                    myListStore.contains(currentTitle, in: $0.id)
+                }
+                Label(isAddedToAnyList ? "Added to List" : "Add to List",
+                      systemImage: isAddedToAnyList ? "checkmark.circle.fill" : "plus")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(isAddedToAnyList ? accent : .white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(Color.white.opacity(0.07))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.38), lineWidth: 0.8))
+                    .background(isAddedToAnyList ? accent.opacity(0.13) : Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(isAddedToAnyList ? 0.62 : 0.38), lineWidth: 0.8))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
         }
@@ -2696,14 +2700,6 @@ struct ElixorTitleDetailView: View {
             }
             if !didSelectInitialStream {
                 didSelectInitialStream = true
-                // Persist the newly selected episode immediately so Continue Watching
-                // updates during in-place autoplay handoffs, before 10 seconds elapse.
-                watchHistory.recordPlaybackStarted(
-                    for: currentTitle,
-                    seasonNumber: episode.season_number,
-                    episodeNumber: episode.episode_number,
-                    episodeName: episode.name
-                )
                 streamURL = stream.url
                 showPlayer = true
             }
