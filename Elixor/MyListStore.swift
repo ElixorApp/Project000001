@@ -17,8 +17,10 @@ struct ElixorSavedList: Codable, Identifiable {
 /// and legacy saved titles are migrated into it on first launch.\n/// Each list owns its own title collection, so deleting one never affects another.
 final class MyListStore: ObservableObject {
     static let shared = MyListStore()
-    private let storageKey = "com.elixor.my-list.collections.v2"
+    private let storageKeyPrefix = "com.elixor.my-list.collections.v2"
     private let legacyStorageKey = "com.elixor.my-list.v1"
+    private let unscopedCollectionsKey = "com.elixor.my-list.collections.v2"
+    private var loadedProfileID: UUID
 
     @Published private(set) var lists: [ElixorSavedList]
 
@@ -29,16 +31,49 @@ final class MyListStore: ObservableObject {
     var titles: [TMDBTitle] { defaultList.titles }
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: storageKey),
+        let profiles = ProfileManager.shared
+        loadedProfileID = profiles.defaultProfileID
+        lists = [ElixorSavedList(name: "My List")]
+        loadLists(for: loadedProfileID, migrateLegacy: true)
+        syncProfile()
+    }
+
+    /// Keep saved collections private to the selected Elixor profile.
+    /// Existing unscoped collections are migrated once to the original default profile.
+    func syncProfile() {
+        let activeID = ProfileManager.shared.activeProfileID
+        guard activeID != loadedProfileID else { return }
+        loadedProfileID = activeID
+        loadLists(for: activeID, migrateLegacy: false)
+    }
+
+    private func storageKey(for profileID: UUID) -> String {
+        "\(storageKeyPrefix).\(profileID.uuidString)"
+    }
+
+    private func loadLists(for profileID: UUID, migrateLegacy: Bool) {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: storageKey(for: profileID)),
            let saved = try? JSONDecoder().decode([ElixorSavedList].self, from: data),
            !saved.isEmpty {
             lists = saved
-        } else {
-            let legacy = UserDefaults.standard.data(forKey: legacyStorageKey)
-                .flatMap { try? JSONDecoder().decode([TMDBTitle].self, from: $0) } ?? []
-            lists = [ElixorSavedList(name: "My List", titles: legacy)]
-            persist()
+            return
         }
+
+        var migratedLists: [ElixorSavedList]?
+        if migrateLegacy, profileID == ProfileManager.shared.defaultProfileID {
+            if let data = defaults.data(forKey: unscopedCollectionsKey),
+               let saved = try? JSONDecoder().decode([ElixorSavedList].self, from: data),
+               !saved.isEmpty {
+                migratedLists = saved
+            } else if let data = defaults.data(forKey: legacyStorageKey),
+                      let saved = try? JSONDecoder().decode([TMDBTitle].self, from: data) {
+                migratedLists = [ElixorSavedList(name: "My List", titles: saved)]
+            }
+        }
+
+        lists = migratedLists ?? [ElixorSavedList(name: "My List")]
+        persist()
     }
 
     func contains(_ title: TMDBTitle) -> Bool {
@@ -102,6 +137,6 @@ final class MyListStore: ObservableObject {
 
     private func persist() {
         guard let data = try? JSONEncoder().encode(lists) else { return }
-        UserDefaults.standard.set(data, forKey: storageKey)
+        UserDefaults.standard.set(data, forKey: storageKey(for: loadedProfileID))
     }
 }
