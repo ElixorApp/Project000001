@@ -68,6 +68,11 @@ private struct PureFireProvider: Decodable {
     let url: String
 }
 
+private struct PureFireProviderCacheEntry {
+    let providers: [PureFireProvider]
+    let expiresAt: Date
+}
+
 // MARK: - Stream Models
 
 struct StremioStreamResponse: Decodable {
@@ -198,6 +203,9 @@ final class StreamProviderService {
     static let shared = StreamProviderService()
 
     private let storageKey = "com.elixor.streamAddons.v1"
+    private let pureFireConfigCacheLock = NSLock()
+    private var pureFireConfigCache: [String: PureFireProviderCacheEntry] = [:]
+    private let pureFireConfigCacheTTL: TimeInterval = 600
 
     private init() {}
 
@@ -645,6 +653,55 @@ final class StreamProviderService {
         return components.url
     }
 
+    private func cachedPureFireProviders(for manifestURL: String) -> [PureFireProvider]? {
+        pureFireConfigCacheLock.lock()
+        defer { pureFireConfigCacheLock.unlock() }
+
+        guard let entry = pureFireConfigCache[manifestURL] else { return nil }
+        guard entry.expiresAt > Date() else {
+            pureFireConfigCache.removeValue(forKey: manifestURL)
+            return nil
+        }
+        return entry.providers
+    }
+
+    private func storePureFireProviders(_ providers: [PureFireProvider], for manifestURL: String) {
+        pureFireConfigCacheLock.lock()
+        pureFireConfigCache[manifestURL] = PureFireProviderCacheEntry(
+            providers: providers,
+            expiresAt: Date().addingTimeInterval(pureFireConfigCacheTTL)
+        )
+        pureFireConfigCacheLock.unlock()
+    }
+
+    /// PureFire's scraper manifest is stable between playback searches. Keep it
+    /// in memory for ten minutes instead of downloading and decoding it before
+    /// every movie or episode request.
+    private func fetchPureFireConfiguration(from addon: StreamAddon) async throws -> [PureFireProvider] {
+        if let cached = cachedPureFireProviders(for: addon.manifestURL) {
+            ElixorDiagnostics.shared.log("PUREFIRE_CONFIG_CACHE_HIT addon=\(addon.name) providers=\(cached.count)")
+            return cached
+        }
+
+        guard let configURL = URL(string: addon.manifestURL) else {
+            throw URLError(.badURL)
+        }
+
+        var request = URLRequest(url: configURL, timeoutInterval: 15)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200...299).contains(httpResponse.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+
+        let providers = try JSONDecoder().decode([PureFireProvider].self, from: data)
+        storePureFireProviders(providers, for: addon.manifestURL)
+        ElixorDiagnostics.shared.log("PUREFIRE_CONFIG_FETCHED addon=\(addon.name) providers=\(providers.count)")
+        return providers
+    }
+
     // MARK: PureFire Streaming Requests
 
     private func fetchPureFireStreamsStreaming(
@@ -654,35 +711,8 @@ final class StreamProviderService {
         continuation: AsyncStream<[(StreamAddon, StremioStream)]>.Continuation
     ) async {
 
-        guard let configURL = URL(string: addon.manifestURL) else {
-            return
-        }
-
-        var configRequest = URLRequest(
-            url: configURL,
-            timeoutInterval: 15
-        )
-
-        configRequest.setValue(
-            "application/json",
-            forHTTPHeaderField: "Accept"
-        )
-
         do {
-            let (data, response) = try await URLSession.shared.data(
-                for: configRequest
-            )
-
-            guard let httpResponse = response as? HTTPURLResponse,
-                  (200...299).contains(httpResponse.statusCode) else {
-                print("Elixor: PureFire configuration returned an HTTP error")
-                return
-            }
-
-            let providers = try JSONDecoder().decode(
-                [PureFireProvider].self,
-                from: data
-            )
+            let providers = try await fetchPureFireConfiguration(from: addon)
 
             await withTaskGroup(of: Void.self) { group in
 
@@ -718,35 +748,8 @@ final class StreamProviderService {
         contentID: String
     ) async -> [StremioStream] {
 
-        guard let configURL = URL(string: addon.manifestURL) else {
-            return []
-        }
-
-        var configRequest = URLRequest(
-            url: configURL,
-            timeoutInterval: 15
-        )
-
-        configRequest.setValue(
-            "application/json",
-            forHTTPHeaderField: "Accept"
-        )
-
         do {
-            let (data, response) = try await URLSession.shared.data(
-                for: configRequest
-            )
-
-            guard let httpResponse = response as? HTTPURLResponse,
-                  (200...299).contains(httpResponse.statusCode) else {
-                print("Elixor: PureFire configuration returned an HTTP error")
-                return []
-            }
-
-            let providers = try JSONDecoder().decode(
-                [PureFireProvider].self,
-                from: data
-            )
+            let providers = try await fetchPureFireConfiguration(from: addon)
 
             return await withTaskGroup(
                 of: [StremioStream].self
