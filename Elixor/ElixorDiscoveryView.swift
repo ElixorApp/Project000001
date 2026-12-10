@@ -951,13 +951,14 @@ struct ElixorDiscoveryView: View {
         var collections: [(title: String, detail: String, items: [TMDBTitle])] = []
         for (title, detail, items) in candidates {
             var collectionItems = Array(uniqueDiscoveryTitles(items, excluding: usedTitleKeys).prefix(20))
-            if collectionItems.count < 20 {
+            if title != "Holiday Movie Night", collectionItems.count < 20 {
                 let excluded = usedTitleKeys.union(collectionItems.map(discoveryTitleKey))
                 let backfill = uniqueDiscoveryTitles(editorialBackfillPool, excluding: excluded)
                 collectionItems.append(contentsOf: backfill.prefix(20 - collectionItems.count))
             }
             // Never publish a thin editorial shelf: every featured collection opens
-            // with a complete set of 20 distinct movie titles.
+            // with a complete set of 20 distinct movie titles. Seasonal shelves are
+            // not padded with unrelated movies.
             guard collectionItems.count == 20 else { continue }
             usedTitleKeys.formUnion(collectionItems.map(discoveryTitleKey))
             collections.append((title, detail, collectionItems))
