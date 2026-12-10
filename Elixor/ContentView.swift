@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 struct ContentView: View {
     @State private var selectedTab = "Home"
@@ -13,6 +14,7 @@ struct ContentView: View {
     @State private var editingProfileName = ""
     @State private var showingEditProfile = false
     @State private var showingDeleteProfileConfirmation = false
+    @State private var selectedAvatarItem: PhotosPickerItem?
     @ObservedObject private var profiles = ProfileManager.shared
     @ObservedObject private var watchHistory = WatchHistoryStore.shared
     @ObservedObject private var myListStore = MyListStore.shared
@@ -63,6 +65,19 @@ struct ContentView: View {
             WatchHistoryStore.shared.syncProfile()
             MyListStore.shared.syncProfile()
         }
+        .onChange(of: selectedAvatarItem) { item in
+            guard let item else { return }
+            let profileID = profiles.activeProfileID
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let data {
+                    await MainActor.run {
+                        profiles.updateAvatar(data, for: profileID)
+                        selectedAvatarItem = nil
+                    }
+                }
+            }
+        }
         .alert("Edit profile name", isPresented: $showingEditProfile) {
             TextField("Profile name", text: $editingProfileName)
             Button("Save") {
@@ -111,7 +126,7 @@ struct ContentView: View {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { selectedTab = "Profile" }
             } label: {
                 HStack(spacing: 7) {
-                    profileAvatar(for: profiles.activeProfile.name, size: 30)
+                    profileAvatar(for: profiles.activeProfile, size: 30)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.white.opacity(0.65))
@@ -155,7 +170,18 @@ struct ContentView: View {
 
                 VStack(alignment: .leading, spacing: 15) {
                     HStack(spacing: 14) {
-                        profileAvatar(for: profiles.activeProfile.name, size: 62)
+                        PhotosPicker(selection: $selectedAvatarItem, matching: .images, photoLibrary: .shared()) {
+                            profileAvatar(for: profiles.activeProfile, size: 62)
+                                .overlay(alignment: .bottomTrailing) {
+                                    Image(systemName: "camera.fill")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(.black)
+                                        .frame(width: 23, height: 23)
+                                        .background(accent, in: Circle())
+                                        .overlay(Circle().stroke(background, lineWidth: 2))
+                                }
+                        }
+                        .accessibilityLabel("Change profile picture")
                         VStack(alignment: .leading, spacing: 4) {
                             Text("CURRENT PROFILE")
                                 .font(.system(size: 9, weight: .bold))
@@ -218,7 +244,7 @@ struct ContentView: View {
                                     selectedTab = "Home"
                                 } label: {
                                     HStack(spacing: 10) {
-                                        profileAvatar(for: profile.name, size: 42)
+                                        profileAvatar(for: profile, size: 42)
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(profile.name)
                                                 .font(.system(size: 13, weight: .semibold))
@@ -279,22 +305,7 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                 }
 
-                VStack(spacing: 0) {
-                    profileMenuRow("App settings", subtitle: "Providers, sources, and playback", icon: "slider.horizontal.3") {
-                        selectedTab = "Settings"
-                    }
-                    Divider().overlay(.white.opacity(0.08))
-                    profileMenuRow("Playback diagnostics", subtitle: "Tools for troubleshooting", icon: "waveform.path") {
-                        selectedTab = "Settings"
-                    }
-                    Divider().overlay(.white.opacity(0.08))
-                    profileMenuRow("About Elixor", subtitle: "Built for your next favorite", icon: "sparkles") {
-                        selectedTab = "Settings"
-                    }
-                }
-                .padding(.horizontal, 14)
-                .background(surface)
-                .clipShape(RoundedRectangle(cornerRadius: 17))
+
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -348,7 +359,7 @@ struct ContentView: View {
                                     selectedTab = "Home"
                                 } label: {
                                     VStack(spacing: 10) {
-                                        profileAvatar(for: profile.name, size: 82)
+                                        profileAvatar(for: profile, size: 82)
                                             .overlay(alignment: .bottomTrailing) {
                                                 if profile.id == profiles.activeProfileID {
                                                     Image(systemName: "checkmark.circle.fill")
