@@ -228,9 +228,6 @@ struct ElixorPlayerView: View {
         .onAppear {
             controlsVisible = false
             signalPlaybackStartedIfNeeded(position: controller.position)
-            if let historyTitle, !historyTitle.isTV {
-                watchHistory.recordMoviePlaybackStarted(for: historyTitle)
-            }
             if controller.loadedFileCount > 0 {
                 startIntroLookupIfNeeded()
             }
@@ -265,12 +262,8 @@ struct ElixorPlayerView: View {
             showFallbackNotice("Source switched automatically")
         }
         .onChange(of: controller.position) { position in
-            signalPlaybackStartedIfNeeded(position: position)
-            if position >= 0.25, !didLogStartupCompletion, let startupStartedAt {
-                didLogStartupCompletion = true
-                ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FIRST_PROGRESS elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s position=\(String(format: "%.2f", position))")
-            }
-            updateSkipSegmentVisibility(for: position)
+            // Ignore the previous episode's tail position while the next source
+            // is being resolved and handed to MPV.
             if isEpisodeHandoffLoading && controller.duration > 0 && position < 5 {
                 isEpisodeHandoffLoading = false
                 didRequestNextEpisode = false
@@ -279,6 +272,14 @@ struct ElixorPlayerView: View {
                 ElixorDiagnostics.shared.log("PLAYER_HANDOFF_READY position=\(String(format: "%.1f", position))")
             }
             guard !isEpisodeHandoffLoading else { return }
+
+            // Count every real playback start, even when the viewer watches briefly.
+            signalPlaybackStartedIfNeeded(position: position)
+            if position >= 0.25, !didLogStartupCompletion, let startupStartedAt {
+                didLogStartupCompletion = true
+                ElixorDiagnostics.shared.log("PLAYBACK_STARTUP_FIRST_PROGRESS elapsed=\(String(format: "%.1f", Date().timeIntervalSince(startupStartedAt)))s position=\(String(format: "%.2f", position))")
+            }
+            updateSkipSegmentVisibility(for: position)
             guard resumePosition <= 15 || didApplyResumePosition else { return }
             if let historyTitle {
                 watchHistory.recordProgress(
@@ -331,9 +332,12 @@ struct ElixorPlayerView: View {
             startIntroLookupIfNeeded()
         }
         .onChange(of: playbackIdentity) { _ in
-            // A newly selected episode can reuse this full-screen player even
-            // when its stream URL arrives later. Clear every prior episode's
-            // countdown/card state immediately so it cannot flash on the new one.
+            // Lock the previous timeline as soon as a new episode is selected.
+            // The new URL arrives later, so waiting for onChange(url) can let the
+            // previous episode's credits state trigger another Play Next card.
+            isEpisodeHandoffLoading = true
+            didSignalPlaybackStarted = false
+            didLogStartupCompletion = false
             nextEpisodeTask?.cancel()
             nextEpisodeTask = nil
             shouldShowNextEpisodeCard = false
@@ -381,6 +385,25 @@ struct ElixorPlayerView: View {
     private func signalPlaybackStartedIfNeeded(position: Double) {
         guard position >= 0.25, !didSignalPlaybackStarted else { return }
         didSignalPlaybackStarted = true
+
+        // Record the event on first real media progress, not when a player view
+        // appears or when a source is merely selected. No completion or watch-time
+        // threshold is required for recommendations to learn from this session.
+        if let historyTitle {
+            if let seasonNumber = historySeasonNumber,
+               let episodeNumber = historyEpisodeNumber {
+                watchHistory.recordPlaybackStarted(
+                    for: historyTitle,
+                    seasonNumber: seasonNumber,
+                    episodeNumber: episodeNumber,
+                    episodeName: historyEpisodeName
+                )
+            } else {
+                watchHistory.recordMoviePlaybackStarted(for: historyTitle)
+            }
+        }
+
+        ElixorDiagnostics.shared.log("PLAYBACK_ACTIVITY_RECORDED title=\(historyTitle?.displayTitle ?? title) position=\(String(format: "%.2f", position))")
         ElixorDiagnostics.shared.log("NOW_PLAYING_DISMISSED reason=mpv_playback_progress position=\(String(format: "%.2f", position))")
         onPlaybackStarted?()
     }
