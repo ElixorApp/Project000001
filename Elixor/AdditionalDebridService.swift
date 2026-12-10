@@ -205,4 +205,129 @@ final class AdditionalDebridService {
             throw AdditionalDebridError.rejected(error.localizedDescription)
         }
     }
+
+    /// Checks a torrent info hash against provider cache APIs.
+    /// Returns nil when the provider does not expose a reliable cache answer.
+    func checkCached(hash: String, for provider: AdditionalDebridProvider) async throws -> Bool? {
+        let normalized = hash.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard normalized.count == 40, normalized.allSatisfy({ $0.isHexDigit }),
+              let token = credential(for: provider) else {
+            throw AdditionalDebridError.missingCredential
+        }
+
+        var request: URLRequest
+        switch provider {
+        case .realDebrid:
+            guard let url = URL(string: "https://api.real-debrid.com/rest/1.0/torrents/instantAvailability/\\(normalized)") else {
+                throw AdditionalDebridError.invalidResponse
+            }
+            request = URLRequest(url: url)
+            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+        case .debridLink:
+            guard let url = URL(string: "https://debrid-link.com/api/v2/seedbox/cached") else {
+                throw AdditionalDebridError.invalidResponse
+            }
+            request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            var form = URLComponents()
+            form.queryItems = [URLQueryItem(name: "url", value: "magnet:?xt=urn:btih:\\(normalized)")]
+            request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        case .offcloud:
+            var components = URLComponents(string: "https://offcloud.com/api/cache")!
+            components.queryItems = [URLQueryItem(name: "key", value: token)]
+            guard let url = components.url else { throw AdditionalDebridError.invalidResponse }
+            request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            var form = URLComponents()
+            form.queryItems = [URLQueryItem(name: "hashes[]", value: normalized)]
+            request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        case .allDebrid, .premiumize:
+            return nil
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw AdditionalDebridError.rejected("\\(provider.rawValue) cache lookup failed.")
+            }
+            let json = try JSONSerialization.jsonObject(with: data)
+            if provider == .realDebrid {
+                guard let root = json as? [String: Any] else { throw AdditionalDebridError.invalidResponse }
+                return (root[normalized] as? [String: Any])?.isEmpty == false
+            }
+            if provider == .debridLink {
+                let root = json as? [String: Any]
+                let value = root?["value"] as? [String: Any]
+                return (value?["cached"] as? Bool) ?? (root?["cached"] as? Bool)
+            }
+            if let array = json as? [[String: Any]], let first = array.first {
+                return (first["cached"] as? Bool) ?? (first["available"] as? Bool)
+            }
+            if let root = json as? [String: Any] {
+                return (root["cached"] as? Bool) ?? (root["available"] as? Bool)
+            }
+            return nil
+        } catch let error as AdditionalDebridError { throw error }
+        catch { throw AdditionalDebridError.rejected(error.localizedDescription) }
+    }
+
+    /// Resolves a provider-supported direct/hoster URL to a temporary playable URL.
+    /// Torrent hash ingestion and file selection remain provider-specific follow-up work.
+    func resolveDirectLink(_ sourceURL: URL, for provider: AdditionalDebridProvider) async throws -> URL {
+        guard let token = credential(for: provider) else { throw AdditionalDebridError.missingCredential }
+        var request: URLRequest
+
+        switch provider {
+        case .realDebrid:
+            request = URLRequest(url: URL(string: "https://api.real-debrid.com/rest/1.0/unrestrict/link")!)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            var form = URLComponents()
+            form.queryItems = [URLQueryItem(name: "link", value: sourceURL.absoluteString)]
+            request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        case .debridLink:
+            request = URLRequest(url: URL(string: "https://debrid-link.com/api/v2/downloader/add")!)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            var form = URLComponents()
+            form.queryItems = [URLQueryItem(name: "url", value: sourceURL.absoluteString)]
+            request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        case .offcloud:
+            var components = URLComponents(string: "https://offcloud.com/api/instant")!
+            components.queryItems = [URLQueryItem(name: "key", value: token)]
+            guard let url = components.url else { throw AdditionalDebridError.invalidResponse }
+            request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            var form = URLComponents()
+            form.queryItems = [URLQueryItem(name: "url", value: sourceURL.absoluteString)]
+            request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        case .allDebrid, .premiumize:
+            throw AdditionalDebridError.rejected("This resolver is not implemented for this provider yet.")
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw AdditionalDebridError.invalidResponse
+            }
+            let value = root["data"] as? [String: Any] ?? root["value"] as? [String: Any] ?? root
+            let candidates = ["download", "link", "url", "direct_link"]
+            guard let raw = candidates.compactMap({ value[$0] as? String }).first,
+                  let resolved = URL(string: raw), ["https", "http"].contains(resolved.scheme?.lowercased() ?? "") else {
+                let message = root["error"] as? String ?? root["message"] as? String
+                throw AdditionalDebridError.rejected(message ?? "\\(provider.rawValue) did not return a playable URL.")
+            }
+            return resolved
+        } catch let error as AdditionalDebridError { throw error }
+        catch { throw AdditionalDebridError.rejected(error.localizedDescription) }
+    }
+
+
 }
