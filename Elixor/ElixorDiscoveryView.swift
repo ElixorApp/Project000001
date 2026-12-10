@@ -252,7 +252,7 @@ struct ElixorDiscoveryView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "square.grid.2x2.fill")
                         .font(.system(size: 10, weight: .semibold))
-                    Text("Genres")
+                    Text("Explore")
                         .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
