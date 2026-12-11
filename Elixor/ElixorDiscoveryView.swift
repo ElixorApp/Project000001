@@ -1401,6 +1401,15 @@ struct ElixorTitleDetailView: View {
     @State private var availableStreams: [ElixorStreamCandidate] = []
     @State private var showPlayer = false
     @State private var selectedDetailTab = "Overview"
+    @State private var showDownloadSources = false
+    @State private var isFindingDownloadSources = false
+    @State private var downloadStreams: [ElixorStreamCandidate] = []
+    @State private var downloadSeasonNumber: Int?
+    @State private var downloadEpisodeNumber: Int?
+    @State private var downloadEpisodeName: String?
+    @State private var downloadError: String?
+    @State private var showDownloadConfirmation = false
+    @State private var downloadConfirmationTask: Task<Void, Never>?
 
     private let accent = Color(red: 0.91, green: 0.70, blue: 0.38)
     private let background = Color(red: 0.035, green: 0.04, blue: 0.055)
@@ -1460,6 +1469,37 @@ struct ElixorTitleDetailView: View {
             Button("OK", role: .cancel) { playbackError = nil }
         } message: {
             Text(playbackError ?? "Something went wrong.")
+        }
+        .alert("Unable to find download sources", isPresented: Binding(
+            get: { downloadError != nil },
+            set: { if !$0 { downloadError = nil } }
+        )) {
+            Button("OK", role: .cancel) { downloadError = nil }
+        } message: {
+            Text(downloadError ?? "Try another title or episode.")
+        }
+        .sheet(isPresented: $showDownloadSources) {
+            downloadSourcePicker
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .preferredColorScheme(.dark)
+        }
+        .overlay(alignment: .top) {
+            if showDownloadConfirmation {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Added to Downloads").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                        Text("You can track progress in your Downloads library.").font(.system(size: 10)).foregroundStyle(.white.opacity(0.65))
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 15))
+                .overlay(RoundedRectangle(cornerRadius: 15).stroke(accent.opacity(0.45), lineWidth: 1))
+                .padding(.horizontal, 20).padding(.top, 58)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(30)
+            }
         }
         .fullScreenCover(isPresented: $showPlayer) {
             ElixorPlaybackLaunchView(
@@ -1774,6 +1814,7 @@ struct ElixorTitleDetailView: View {
 
     private var actionButtons: some View {
         VStack(spacing: 10) {
+            HStack(spacing: 10) {
             Button {
                 Task {
                     if let effectiveResumeEpisode {
@@ -1817,6 +1858,28 @@ struct ElixorTitleDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             .disabled(isPreparingPlayback)
+            .frame(maxWidth: .infinity)
+
+            Button {
+                Task { await beginDownloadFlow() }
+            } label: {
+                VStack(spacing: 6) {
+                    if isFindingDownloadSources {
+                        ProgressView().tint(accent)
+                    } else {
+                        Image(systemName: "arrow.down.to.line")
+                            .font(.system(size: 19, weight: .semibold))
+                    }
+                    Text("DOWNLOAD").font(.system(size: 8, weight: .bold)).tracking(0.8)
+                }
+                .foregroundStyle(accent)
+                .frame(width: 82, height: 52)
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.42), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(isFindingDownloadSources || isPreparingPlayback)
+            }
 
             Menu {
                 ForEach(myListStore.lists) { list in
@@ -1842,6 +1905,118 @@ struct ElixorTitleDetailView: View {
             }
         }
         .padding(.horizontal, 22)
+    }
+
+    private var downloadSourcePicker: some View {
+        NavigationStack {
+            ZStack {
+                background.ignoresSafeArea()
+                if downloadStreams.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "arrow.down.circle").font(.system(size: 32)).foregroundStyle(accent)
+                        Text("No sources found").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        Text("Try again in a moment or choose another episode.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.58))
+                    }
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Choose a source to save offline. Some providers only offer streaming links, which may not support direct downloads.")
+                                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.58)).padding(.bottom, 4)
+                            ForEach(downloadStreams, id: \\.id) { stream in
+                                Button {
+                                    ElixorDownloadManager.shared.enqueue(
+                                        url: stream.url,
+                                        title: currentTitle,
+                                        displayTitle: currentTitle.displayTitle,
+                                        seasonNumber: downloadSeasonNumber,
+                                        episodeNumber: downloadEpisodeNumber,
+                                        episodeName: downloadEpisodeName
+                                    )
+                                    showDownloadSources = false
+                                    showDownloadConfirmation = true
+                                    downloadConfirmationTask?.cancel()
+                                    downloadConfirmationTask = Task { @MainActor in
+                                        try? await Task.sleep(nanoseconds: 2_800_000_000)
+                                        guard !Task.isCancelled else { return }
+                                        withAnimation(.easeInOut(duration: 0.22)) { showDownloadConfirmation = false }
+                                    }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 23)).foregroundStyle(accent)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(stream.streamName).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                                            Text(stream.providerName).font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
+                                        }
+                                        Spacer()
+                                        Text("DOWNLOAD").font(.system(size: 9, weight: .bold)).tracking(0.7).foregroundStyle(accent)
+                                    }
+                                    .padding(13)
+                                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(18)
+                    }
+                }
+            }
+            .navigationTitle("Download Source")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close") { showDownloadSources = false }.foregroundStyle(accent)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func beginDownloadFlow() async {
+        guard !isFindingDownloadSources else { return }
+        isFindingDownloadSources = true
+        downloadError = nil
+        downloadStreams = []
+        downloadSeasonNumber = nil
+        downloadEpisodeNumber = nil
+        downloadEpisodeName = nil
+        defer { isFindingDownloadSources = false }
+
+        if currentTitle.isTV {
+            let episode: TMDBEpisode?
+            if let resume = effectiveResumeEpisode {
+                if selectedSeasonNumber != resume.seasonNumber { await loadSeason(resume.seasonNumber) }
+                episode = episodes.first { $0.season_number == resume.seasonNumber && $0.episode_number == resume.episodeNumber }
+            } else {
+                if episodes.isEmpty, let firstSeason = seasons.first(where: { $0.season_number == 1 }) ?? seasons.first {
+                    await loadSeason(firstSeason.season_number)
+                }
+                episode = episodes.filter { $0.episode_number > 0 }.sorted { $0.episode_number < $1.episode_number }.first
+            }
+            guard let episode else {
+                downloadError = "Elixor couldn't load an episode to download. Open Episodes and choose a season first."
+                return
+            }
+            downloadSeasonNumber = episode.season_number
+            downloadEpisodeNumber = episode.episode_number
+            downloadEpisodeName = episode.name
+            downloadStreams = await ElixorPlaybackService.shared.findStreams(
+                for: currentTitle,
+                seasonNumber: episode.season_number,
+                episodeNumber: episode.episode_number
+            ) { stream in
+                if !downloadStreams.contains(where: { $0.id == stream.id }) { downloadStreams.append(stream) }
+            }
+        } else {
+            downloadStreams = await ElixorPlaybackService.shared.findStreams(for: currentTitle) { stream in
+                if !downloadStreams.contains(where: { $0.id == stream.id }) { downloadStreams.append(stream) }
+            }
+        }
+        if downloadStreams.isEmpty {
+            downloadError = "No sources were found for download. Check your enabled providers and try again."
+        } else {
+            showDownloadSources = true
+        }
     }
 
     private var tvSeasonsSection: some View {
