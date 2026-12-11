@@ -402,14 +402,18 @@ struct ElixorDownloadsView: View {
             }
             .fullScreenCover(item: $selectedDownload) { item in
                 if let url = item.localURL {
-                    ElixorPlayerView(
+                    ElixorPlaybackLaunchView(
                         url: url,
                         title: item.displayTitle,
-                        streams: .constant([]),
                         historyTitle: item.tmdbTitle,
+                        resumePosition: 0,
                         historySeasonNumber: item.seasonNumber,
                         historyEpisodeNumber: item.episodeNumber,
-                        historyEpisodeName: item.episodeName
+                        historyEpisodeName: item.episodeName,
+                        startupStartedAt: Date(),
+                        nextEpisode: nil,
+                        onPlayNextEpisode: nil,
+                        streams: .constant([])
                     )
                 }
             }
