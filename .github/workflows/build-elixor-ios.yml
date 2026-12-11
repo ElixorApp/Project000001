@@ -288,7 +288,9 @@ jobs:
 
           python3 - <<'PY'
           import plistlib
+          import shutil
           import subprocess
+          import tempfile
           from pathlib import Path
 
           root = Path("Vendor/MPVKit/Frameworks")
@@ -297,34 +299,71 @@ jobs:
               "Libavutil", "Libavdevice", "Libswresample", "Libswscale"
           ]
 
-          for name in required:
-              xcframework = root / f"{name}.xcframework"
-              info_path = xcframework / "Info.plist"
-              if not info_path.is_file():
-                  raise SystemExit(f"ERROR: Missing custom XCFramework metadata: {info_path}")
-              info = plistlib.loads(info_path.read_bytes())
-              candidates = [
-                  item for item in info.get("AvailableLibraries", [])
-                  if item.get("SupportedPlatform") == "ios"
-                  and item.get("SupportedPlatformVariant") is None
-                  and "arm64" in item.get("SupportedArchitectures", [])
-              ]
-              if len(candidates) != 1:
-                  raise SystemExit(f"ERROR: Expected one iOS device ARM64 slice for {name}; found {len(candidates)}")
-              item = candidates[0]
-              framework = xcframework / item["LibraryIdentifier"] / item["LibraryPath"]
-              executable_name = plistlib.loads((framework / "Info.plist").read_bytes()).get("CFBundleExecutable")
-              if not executable_name:
-                  raise SystemExit(f"ERROR: Missing CFBundleExecutable for {name}")
-              archive = framework / executable_name
-              if not archive.is_file() or archive.read_bytes()[:8] != b"!<arch>\n":
-                  raise SystemExit(f"ERROR: Custom {name} device binary is not a valid static archive: {archive}")
-              members = subprocess.run(["ar", "-t", str(archive)], check=True, capture_output=True, text=True).stdout.splitlines()
-              if not members:
-                  raise SystemExit(f"ERROR: Custom {name} static archive contains no object members.")
-              print(f"PASS: {name}: valid iOS ARM64 static archive ({archive.stat().st_size} bytes, {len(members)} object members).")
+          with tempfile.TemporaryDirectory(prefix="elixor-archive-check-") as temp_dir:
+              temp_root = Path(temp_dir)
+              for name in required:
+                  xcframework = root / f"{name}.xcframework"
+                  info_path = xcframework / "Info.plist"
+                  if not info_path.is_file():
+                      raise SystemExit(f"ERROR: Missing custom XCFramework metadata: {info_path}")
+                  info = plistlib.loads(info_path.read_bytes())
+                  candidates = [
+                      item for item in info.get("AvailableLibraries", [])
+                      if item.get("SupportedPlatform") == "ios"
+                      and item.get("SupportedPlatformVariant") is None
+                      and "arm64" in item.get("SupportedArchitectures", [])
+                  ]
+                  if len(candidates) != 1:
+                      raise SystemExit(f"ERROR: Expected one iOS device ARM64 slice for {name}; found {len(candidates)}")
+                  item = candidates[0]
+                  library = xcframework / item["LibraryIdentifier"] / item["LibraryPath"]
+                  if not library.is_dir():
+                      raise SystemExit(f"ERROR: Missing device library for {name}: {library}")
+                  bundle_info = library / "Info.plist"
+                  if not bundle_info.is_file():
+                      raise SystemExit(f"ERROR: Missing framework metadata for {name}: {bundle_info}")
+                  executable_name = plistlib.loads(bundle_info.read_bytes()).get("CFBundleExecutable")
+                  if not executable_name:
+                      raise SystemExit(f"ERROR: Missing CFBundleExecutable for {name}")
+                  archive = library / executable_name
+                  if not archive.is_file() or archive.stat().st_size == 0:
+                      raise SystemExit(f"ERROR: Missing or empty custom {name} device binary: {archive}")
 
-          print("PASS: all eight custom playback libraries are valid device static archives.")
+                  # Universal/fat static archives have an outer fat-binary header.
+                  # Extract ARM64 before checking the inner archive signature.
+                  info_result = subprocess.run(
+                      ["lipo", "-info", str(archive)],
+                      check=True, capture_output=True, text=True
+                  )
+                  architecture_info = info_result.stdout + info_result.stderr
+                  if "arm64" not in architecture_info:
+                      raise SystemExit(f"ERROR: {name} binary does not contain ARM64: {architecture_info.strip()}")
+
+                  thin_archive = temp_root / f"{name}-arm64.a"
+                  if "Non-fat file" in architecture_info:
+                      shutil.copy2(archive, thin_archive)
+                  else:
+                      subprocess.run(
+                          ["lipo", "-thin", "arm64", str(archive), "-output", str(thin_archive)],
+                          check=True, capture_output=True, text=True
+                      )
+
+                  if thin_archive.read_bytes()[:8] != b"!<arch>\\n":
+                      raise SystemExit(
+                          f"ERROR: Custom {name} ARM64 slice is not a static archive after architecture extraction: {archive}"
+                      )
+                  members = subprocess.run(
+                      ["ar", "-t", str(thin_archive)],
+                      check=True, capture_output=True, text=True
+                  ).stdout.splitlines()
+                  if not members:
+                      raise SystemExit(f"ERROR: Custom {name} ARM64 static archive contains no object members.")
+                  print(
+                      f"PASS: {name}: valid ARM64 static archive "
+                      f"({archive.stat().st_size} bytes, {len(members)} object members)."
+                  )
+
+          print("PASS: all eight custom playback libraries contain valid iOS ARM64 static archives.")
           PY
 
           # Static libraries are linked into the app executable. Xcode intentionally
