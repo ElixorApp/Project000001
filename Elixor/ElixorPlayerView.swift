@@ -1790,7 +1790,7 @@ struct ElixorPlaybackLaunchView: View {
                     historyEpisodeNumber: historyEpisodeNumber,
                     historyEpisodeName: historyEpisodeName,
                     startupStartedAt: startupStartedAt,
-                    onPlaybackStarted: finishOpening,
+                    onPlaybackStarted: { finishOpening() },
                     nextEpisode: nextEpisode,
                     onPlayNextEpisode: onPlayNextEpisode
                 )
