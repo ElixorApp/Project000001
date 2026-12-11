@@ -323,7 +323,7 @@ jobs:
                   item for item in info.get("AvailableLibraries", [])
                   if item.get("SupportedPlatform") == "ios"
                   and "arm64" in item.get("SupportedArchitectures", [])
-                  and not item.get("PlatformVariant")
+                  and item.get("SupportedPlatformVariant") is None
               ]
               if len(candidates) != 1:
                   raise SystemExit(f"ERROR: Expected one iOS device arm64 slice for {name}; found {len(candidates)}")
