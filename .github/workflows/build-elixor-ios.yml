@@ -317,7 +317,7 @@ jobs:
               if not executable_name:
                   raise SystemExit(f"ERROR: Missing CFBundleExecutable for {name}")
               archive = framework / executable_name
-              if not archive.is_file() or archive.read_bytes()[:8] != b"!<arch>\\n":
+              if not archive.is_file() or archive.read_bytes()[:8] != b"!<arch>\n":
                   raise SystemExit(f"ERROR: Custom {name} device binary is not a valid static archive: {archive}")
               members = subprocess.run(["ar", "-t", str(archive)], check=True, capture_output=True, text=True).stdout.splitlines()
               if not members:
