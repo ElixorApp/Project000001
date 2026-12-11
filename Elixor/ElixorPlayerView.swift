@@ -1817,9 +1817,16 @@ struct ElixorPlaybackLaunchView: View {
                 .zIndex(30)
             }
         }
+        .task {
+            // Enter every playback session in landscape, including offline downloads.
+            await ElixorOrientation.setAndWait(.landscape)
+        }
         .onDisappear {
-            // Restore portrait only after the player is dismissed.
-            ElixorOrientation.set(.portrait)
+            // Give the full-screen cover time to dismiss before restoring the app orientation.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                ElixorOrientation.set(.portrait)
+            }
         }
         .statusBarHidden(true)
     }
