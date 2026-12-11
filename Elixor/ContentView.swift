@@ -120,20 +120,11 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 10) {
-                Image("ElixorAppIcon")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 42, height: 42)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .accessibilityHidden(true)
-
-                Image("ElixorWordmark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 205, maxHeight: 48, alignment: .leading)
-                    .accessibilityLabel("Elixor — Your Personal Cinema")
-            }
+            Image("ElixorWordmark")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 205, maxHeight: 48, alignment: .leading)
+                .accessibilityLabel("Elixor — Your Personal Cinema")
 
             Spacer()
 
