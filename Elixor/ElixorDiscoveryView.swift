@@ -1860,6 +1860,7 @@ struct ElixorTitleDetailView: View {
             .disabled(isPreparingPlayback)
             .frame(maxWidth: .infinity)
 
+            if !currentTitle.isTV {
             Button {
                 Task { await beginDownloadFlow() }
             } label: {
@@ -1879,6 +1880,7 @@ struct ElixorTitleDetailView: View {
             }
             .buttonStyle(.plain)
             .disabled(isFindingDownloadSources || isPreparingPlayback)
+            }
             }
 
             Menu {
@@ -1972,7 +1974,7 @@ struct ElixorTitleDetailView: View {
     }
 
     @MainActor
-    private func beginDownloadFlow() async {
+    private func beginDownloadFlow(for requestedEpisode: TMDBEpisode? = nil) async {
         guard !isFindingDownloadSources else { return }
         isFindingDownloadSources = true
         downloadError = nil
@@ -1984,7 +1986,9 @@ struct ElixorTitleDetailView: View {
 
         if currentTitle.isTV {
             let episode: TMDBEpisode?
-            if let resume = effectiveResumeEpisode {
+            if let requestedEpisode {
+                episode = requestedEpisode
+            } else if let resume = effectiveResumeEpisode {
                 if selectedSeasonNumber != resume.seasonNumber { await loadSeason(resume.seasonNumber) }
                 episode = episodes.first { $0.season_number == resume.seasonNumber && $0.episode_number == resume.episodeNumber }
             } else {
@@ -2131,6 +2135,19 @@ struct ElixorTitleDetailView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(loadingEpisodeID != nil)
+                                Button {
+                                    Task { await beginDownloadFlow(for: episode) }
+                                } label: {
+                                    Image(systemName: isFindingDownloadSources && downloadSeasonNumber == episode.season_number && downloadEpisodeNumber == episode.episode_number ? "hourglass" : "arrow.down.to.line")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(accent)
+                                        .frame(width: 36, height: 36)
+                                        .background(accent.opacity(0.12), in: Circle())
+                                        .overlay(Circle().stroke(accent.opacity(0.35), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isFindingDownloadSources || loadingEpisodeID != nil)
+                                .accessibilityLabel("Download \(episode.displayCode)")
                                 Spacer(minLength: 0)
                             }
                             .padding(10)
