@@ -13,6 +13,7 @@ struct MyListView: View {
     @State private var selectedTitle: TMDBTitle?
     @State private var selectedResumePosition: Double = 0
     @State private var selectedResumeEpisode: ElixorWatchHistoryEntry?
+    @State private var showingClearWatchHistoryConfirmation = false
 
     private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
 
@@ -52,6 +53,9 @@ struct MyListView: View {
                     .buttonStyle(.plain)
                     if !watchHistory.continueWatching.isEmpty {
                         continueWatchingShelf
+                    }
+                    if !watchHistory.recentlyWatched.isEmpty {
+                        recentlyWatchedSection
                     }
                     Button {
                         listNameInput = ""
@@ -147,6 +151,18 @@ struct MyListView: View {
                 Button("Cancel", role: .cancel) { listBeingDeleted = nil }
             } message: {
                 Text("Titles in this list will be removed from the list, but will remain in any other lists.")
+            }
+            .confirmationDialog(
+                "Clear your watch history?",
+                isPresented: $showingClearWatchHistoryConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Clear Watch History", role: .destructive) {
+                    watchHistory.clearHistory()
+                }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("This removes previously watched and in-progress entries for the current profile. Your saved lists and downloads won't be affected.")
             }
             .alert("List not saved", isPresented: Binding(
                 get: { statusMessage != nil },
@@ -246,6 +262,83 @@ struct MyListView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                }
+            }
+        }
+    }
+
+    private var recentlyWatchedSection: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Watch History")
+                        .font(.system(size: 22, weight: .medium, design: .serif))
+                        .foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
+                    Text("Titles you've watched on this profile")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.48))
+                }
+                Spacer()
+                Button("Clear All") {
+                    showingClearWatchHistoryConfirmation = true
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(accent)
+                .buttonStyle(.plain)
+            }
+
+            VStack(spacing: 8) {
+                ForEach(watchHistory.recentlyWatched) { entry in
+                    HStack(spacing: 11) {
+                        Group {
+                            if let url = entry.title.posterURL {
+                                AsyncImage(url: url) { phase in
+                                    if let image = phase.image {
+                                        image.resizable().scaledToFill()
+                                    } else {
+                                        Rectangle().fill(Color.white.opacity(0.07))
+                                    }
+                                }
+                            } else {
+                                Rectangle().fill(Color.white.opacity(0.07))
+                            }
+                        }
+                        .frame(width: 43, height: 62)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.title.displayTitle)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            if entry.isEpisode {
+                                Text("\(entry.episodeCode ?? "Episode") · \(entry.episodeName ?? entry.title.displayTitle)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.white.opacity(0.58))
+                                    .lineLimit(1)
+                            }
+                            Text(entry.lastPlayedAt, style: .date)
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.4))
+                        }
+                        Spacer(minLength: 4)
+                        Menu {
+                            Button(role: .destructive) {
+                                watchHistory.remove(entry)
+                            } label: {
+                                Label("Remove from Watch History", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(accent)
+                                .frame(width: 34, height: 34)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Watch history options for \(entry.title.displayTitle)")
+                    }
+                    .padding(10)
+                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
                 }
             }
         }
