@@ -94,10 +94,6 @@ struct ElixorDiscoveryView: View {
                         searchField
                         searchContent
                     } else {
-                        if selectedHomeFilter == "For You" {
-                            worldsSection
-                        }
-
                         if isLoading && trending.isEmpty {
                             loadingView
                         } else if let errorMessage, trending.isEmpty {
@@ -1106,84 +1102,6 @@ struct ElixorDiscoveryView: View {
             }
         }
     }
-
-    private var worldsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            editorialHeading(eyebrow: "CURATED FOR THE MOMENT", title: "Elixor Collections", detail: "A little world for every kind of movie night")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 11) {
-                    worldTile("After Dark", detail: "Mystery · Thriller", symbol: "moon.stars.fill", colors: [Color(red: 0.20, green: 0.17, blue: 0.34), Color(red: 0.06, green: 0.08, blue: 0.15)], artwork: worldArtwork(genreIDs: [9648, 53])) { chooseWorld("Mystery") }
-                    worldTile("Other Worlds", detail: "Sci-fi · Fantasy", symbol: "sparkles", colors: [Color(red: 0.12, green: 0.27, blue: 0.39), Color(red: 0.08, green: 0.10, blue: 0.20)], artwork: worldArtwork(genreIDs: [878, 14])) { chooseWorld("Science Fiction") }
-                    worldTile("The Human Story", detail: "Drama · Biography", symbol: "heart.text.square.fill", colors: [Color(red: 0.36, green: 0.22, blue: 0.25), Color(red: 0.12, green: 0.09, blue: 0.14)], artwork: worldArtwork(genreIDs: [18])) { chooseWorld("Drama") }
-                    worldTile("Weekend Cinema", detail: "Adventure · Comedy", symbol: "sun.max.fill", colors: [Color(red: 0.36, green: 0.29, blue: 0.17), Color(red: 0.13, green: 0.12, blue: 0.12)], artwork: worldArtwork(genreIDs: [12, 35])) { chooseWorld("Adventure") }
-                }.padding(.horizontal, 20)
-            }
-        }
-    }
-
-    private func worldArtwork(genreIDs: [Int]) -> URL? {
-        let candidates = trending + topMovies + nowPlayingMovies + topShows
-        return candidates.first(where: { title in
-            guard title.backdropURL != nil, let ids = title.genre_ids else { return false }
-            return !Set(ids).isDisjoint(with: genreIDs)
-        })?.backdropURL
-    }
-
-    private func worldTile(_ title: String, detail: String, symbol: String, colors: [Color], artwork: URL?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 7) {
-                Image(systemName: symbol).font(.system(size: 21, weight: .light)).foregroundStyle(.white.opacity(0.92))
-                Spacer(minLength: 10)
-                Text(title).font(.system(size: 16, weight: .medium, design: .serif)).foregroundStyle(.white)
-                Text(detail.uppercased()).font(.system(size: 8, weight: .bold)).tracking(1.1).foregroundStyle(.white.opacity(0.70))
-            }
-            .padding(15)
-            .frame(width: 168, height: 128, alignment: .leading)
-            .background {
-                ZStack {
-                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                    if let artwork {
-                        GeometryReader { geometry in
-                            AsyncImage(url: artwork) { phase in
-                                if let image = phase.image {
-                                    image
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .frame(width: geometry.size.width, height: geometry.size.height)
-                                        .clipped()
-                                } else {
-                                    Color.clear
-                                }
-                            }
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .clipped()
-                        }
-                    }
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black.opacity(0.10), location: 0),
-                            .init(color: .black.opacity(0.30), location: 0.42),
-                            .init(color: .black.opacity(0.88), location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-            }
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-            .shadow(color: accent.opacity(0.08), radius: 10, x: 0, y: 4)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func chooseWorld(_ name: String) {
-        guard let genre = genreOptions.first(where: { $0.name == name }) else { return }
-        selectedGenre = genre
-        selectedHomeFilter = "Categories"
-        Task { await loadGenre(genre, mediaType: "movie") }
-    }
-
 
     private func isInMyList(_ item: TMDBTitle) -> Bool {
         myListStore.contains(item)
