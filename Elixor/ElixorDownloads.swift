@@ -411,10 +411,10 @@ struct ElixorDownloadsView: View {
                         historyEpisodeNumber: item.episodeNumber,
                         historyEpisodeName: item.episodeName,
                         startupStartedAt: Date(),
-                        minimumOpeningDuration: 3.5,
                         nextEpisode: nil,
                         onPlayNextEpisode: nil,
-                        streams: .constant([])
+                        streams: .constant([]),
+                        minimumOpeningDuration: 3.5
                     )
                 }
             }
