@@ -1989,7 +1989,10 @@ struct ElixorTitleDetailView: View {
             if let requestedEpisode {
                 episode = requestedEpisode
             } else if let resume = effectiveResumeEpisode {
-                if selectedSeasonNumber != resume.seasonNumber { await loadSeason(resume.seasonNumber) }
+                if let resumeSeasonNumber = resume.seasonNumber,
+                   selectedSeasonNumber != resumeSeasonNumber {
+                    await loadSeason(resumeSeasonNumber)
+                }
                 episode = episodes.first { $0.season_number == resume.seasonNumber && $0.episode_number == resume.episodeNumber }
             } else {
                 if episodes.isEmpty, let firstSeason = seasons.first(where: { $0.season_number == 1 }) ?? seasons.first {
