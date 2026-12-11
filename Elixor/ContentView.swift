@@ -35,7 +35,15 @@ struct ContentView: View {
         case "Search":
             return AnyView(ElixorDiscoveryView(searchMode: true))
         default:
-            return AnyView(ElixorDiscoveryView(searchMode: false))
+            return AnyView(
+                ElixorDiscoveryView(
+                    searchMode: false,
+                    homeResetToken: homeResetToken,
+                    onDiscoveryFilterChange: { isForYou in
+                        discoveryIsForYou = isForYou
+                    }
+                )
+            )
         }
     }
 
