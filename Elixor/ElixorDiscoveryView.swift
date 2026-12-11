@@ -2946,6 +2946,13 @@ struct ElixorTitleDetailView: View {
     }
 
     @MainActor
+    private func presentPlayerImmediately() {
+        // Rotate before presenting the full-screen launch animation or beginning source discovery.
+        ElixorOrientation.set(.landscape)
+        showPlayer = true
+    }
+
+    @MainActor
     private func playSavedEpisode(_ entry: ElixorWatchHistoryEntry) async {
         guard !isPreparingPlayback,
               let seasonNumber = entry.seasonNumber,
@@ -2954,6 +2961,8 @@ struct ElixorTitleDetailView: View {
         isPreparingPlayback = true
         defer { isPreparingPlayback = false }
 
+        // Orientation is requested exactly once when playEpisode presents the
+        // full-screen player, after any required season lookup has completed.
         let savedEpisodeIsLoaded = episodes.contains {
             $0.season_number == seasonNumber && $0.episode_number == episodeNumber
         }
@@ -2977,6 +2986,13 @@ struct ElixorTitleDetailView: View {
     private func playEpisode(_ episode: TMDBEpisode, resumePositionOverride: Double? = nil) async {
         guard loadingEpisodeID == nil else { return }
         loadingEpisodeID = episode.id
+        let playerAlreadyPresented = showPlayer
+        if !playerAlreadyPresented {
+            playbackStartupDate = Date()
+            streamURL = nil
+            availableStreams = []
+            presentPlayerImmediately()
+        }
         let requestID = UUID()
         playbackRequestID = requestID
         ElixorDiagnostics.shared.log("EPISODE_REQUEST title=\(currentTitle.displayTitle) season=\(episode.season_number) episode=\(episode.episode_number) code=\(episode.displayCode)")
@@ -2998,19 +3014,7 @@ struct ElixorTitleDetailView: View {
         }
         playerDisplayTitle = "\(currentTitle.displayTitle) · \(episode.displayCode) · \(episode.name)"
         playbackError = nil
-        let playerAlreadyPresented = showPlayer
         availableStreams = []
-        if !playerAlreadyPresented {
-            streamURL = nil
-            // Request landscape before presenting the full-screen launch surface.
-            // Requesting rotation from the presented view's onAppear made iOS
-            // rotate during the modal transition, which caused a visible hitch.
-            // Let the scene finish rotating before presenting the full-screen
-            // launch view. Presenting in the same run loop as the geometry request
-            // makes SwiftUI lay out the opening in portrait, then rotate it in place.
-            await ElixorOrientation.setAndWait(.landscape)
-            showPlayer = true
-        }
         defer { loadingEpisodeID = nil }
 
         var didSelectInitialStream = false
@@ -3029,14 +3033,6 @@ struct ElixorTitleDetailView: View {
             }
             if !didSelectInitialStream {
                 didSelectInitialStream = true
-                // Persist the newly selected episode immediately so Continue Watching
-                // updates during in-place autoplay handoffs, before 10 seconds elapse.
-                watchHistory.recordPlaybackStarted(
-                    for: currentTitle,
-                    seasonNumber: episode.season_number,
-                    episodeNumber: episode.episode_number,
-                    episodeName: episode.name
-                )
                 streamURL = stream.url
                 showPlayer = true
             }
@@ -3045,7 +3041,9 @@ struct ElixorTitleDetailView: View {
         guard playbackRequestID == requestID else { return }
         if streams.isEmpty && streamURL == nil {
             ElixorDiagnostics.shared.log("EPISODE_STREAMS_EMPTY requested=\(episode.displayCode)")
-            if !playerAlreadyPresented { showPlayer = false }
+            ElixorOrientation.set(.portrait)
+            showPlayer = false
+            playbackStartupDate = nil
             playbackError = "No playable sources were found for \(episode.displayCode). Check your enabled providers."
             playerDisplayTitle = nil
         }
@@ -3092,16 +3090,12 @@ struct ElixorTitleDetailView: View {
         playbackError = nil
         availableStreams = []
         streamURL = nil
-        // Start the scene rotation before presenting the full-screen launch.
-        // This keeps the orientation change out of the modal presentation animation.
-        // Wait for the actual scene orientation, not an arbitrary animation
-        // delay, before presenting the player cover.
-        await ElixorOrientation.setAndWait(.landscape)
-        showPlayer = true
 
         defer {
             isPreparingPlayback = false
         }
+
+        presentPlayerImmediately()
 
         let streams = await ElixorPlaybackService.shared.findStreams(
             for: currentTitle
@@ -3117,6 +3111,7 @@ struct ElixorTitleDetailView: View {
         }
 
         if streams.isEmpty && streamURL == nil {
+            ElixorOrientation.set(.portrait)
             showPlayer = false
             playbackError = ElixorPlaybackError.noPlayableSources.localizedDescription
             playbackStartupDate = nil
