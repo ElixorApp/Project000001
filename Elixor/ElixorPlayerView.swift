@@ -1771,6 +1771,11 @@ struct ElixorPlaybackLaunchView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openingVisible = true
+    @State private var orientationReady = false
+
+    /// Offline playback waits for the landscape transition, then gets a full
+    /// uninterrupted opening before MPV takes over.
+    var minimumOpeningDuration: TimeInterval = 0
 
     var body: some View {
         ZStack {
@@ -1793,12 +1798,12 @@ struct ElixorPlaybackLaunchView: View {
                 Color.black.ignoresSafeArea()
             }
 
-            if openingVisible {
+            if openingVisible && (minimumOpeningDuration <= 0 || orientationReady) {
                 ElixorNowPlayingView(
                     title: title,
                     backdropURL: historyTitle?.backdropURL,
                     statusText: url == nil ? "Finding your stream" : "Connecting to your stream",
-                    onSkip: finishOpening
+                    onSkip: { finishOpening(force: true) }
                 )
                 .transition(.opacity)
                 .zIndex(40)
@@ -1818,8 +1823,17 @@ struct ElixorPlaybackLaunchView: View {
             }
         }
         .task {
-            // Enter every playback session in landscape, including offline downloads.
+            // Wait for the device itself to finish rotating before revealing
+            // the offline Now Playing animation. This prevents its opening
+            // from being consumed by the portrait-to-landscape transition.
             await ElixorOrientation.setAndWait(.landscape)
+            orientationReady = true
+
+            if minimumOpeningDuration > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(minimumOpeningDuration * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                finishOpening(force: true)
+            }
         }
         .onDisappear {
             // Give the full-screen cover time to dismiss before restoring the app orientation.
@@ -1831,7 +1845,10 @@ struct ElixorPlaybackLaunchView: View {
         .statusBarHidden(true)
     }
 
-    private func finishOpening() {
+    private func finishOpening(force: Bool = false) {
+        // MPV can report its file-loaded event before the 3.5-second offline
+        // opening has finished. Only the timer or an explicit Skip may end it.
+        guard force || minimumOpeningDuration <= 0 else { return }
         withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.55)) {
             openingVisible = false
         }
