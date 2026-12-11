@@ -3,8 +3,14 @@ import SwiftUI
 
 struct ElixorDiscoveryView: View {
     let searchMode: Bool
+    var homeResetToken: Int = 0
+    var onDiscoveryFilterChange: ((Bool) -> Void)? = nil
 
+    @State private var discoveryContentOpacity: Double = 1
+    @State private var homeResetTask: Task<Void, Never>?
     @State private var trending: [TMDBTitle] = []
+    @State private var movieTrendingFeed: [TMDBTitle] = []
+    @State private var showTrendingFeed: [TMDBTitle] = []
     @State private var personalizedRecommendations: [TMDBTitle] = []
     @State private var movies: [TMDBTitle] = []
     @State private var shows: [TMDBTitle] = []
@@ -27,6 +33,9 @@ struct ElixorDiscoveryView: View {
     @State private var onTheAirShows: [TMDBTitle] = []
     @State private var topRatedShows: [TMDBTitle] = []
     @State private var holidayTitles: [TMDBTitle] = []
+    @State private var featuredTrendingMovies: [TMDBTitle] = []
+    @State private var featuredCriticsMovies: [TMDBTitle] = []
+    @State private var featuredPopularMovies: [TMDBTitle] = []
     @State private var genreResults: [TMDBTitle] = []
     @State private var genreTotalPages = 1
     @State private var genrePage = 1
@@ -47,10 +56,10 @@ struct ElixorDiscoveryView: View {
     private let background = Color(red: 0.027, green: 0.035, blue: 0.058)
 
     private var spotlightItems: [TMDBTitle] {
-        var items = trending
+        var items = uniqueDiscoveryTitles(trending, excluding: continueWatchingTitleKeys)
         for candidate in topMovies where !items.contains(where: {
             $0.id == candidate.id && $0.mediaType == candidate.mediaType
-        }) {
+        }) && !continueWatchingTitleKeys.contains(discoveryTitleKey(candidate)) {
             items.append(candidate)
             if items.count == 4 { break }
         }
@@ -73,6 +82,8 @@ struct ElixorDiscoveryView: View {
             // Keep primary discovery navigation outside the scrolling content so
             // vertical scroll gesture handling can never swallow its taps.
             if !searchMode {
+                discoveryMasthead
+                    .zIndex(11)
                 homeCategoryBar
                     .zIndex(10)
             }
@@ -83,16 +94,6 @@ struct ElixorDiscoveryView: View {
                         searchField
                         searchContent
                     } else {
-                        if selectedHomeFilter == "For You", !spotlightItems.isEmpty {
-                            featuredCard(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)])
-                                .id(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)].id)
-                                .transition(.opacity)
-                                .animation(.easeInOut(duration: 0.45), value: spotlightIndex)
-                        }
-
-                        // Curated Worlds must not depend on TMDB's trending request
-                        // succeeding; keep the section visible during loading and
-                        // when the feed endpoint temporarily fails.
                         if selectedHomeFilter == "For You" {
                             worldsSection
                         }
@@ -102,24 +103,32 @@ struct ElixorDiscoveryView: View {
                         } else if let errorMessage, trending.isEmpty {
                             errorView(errorMessage)
                         } else {
+                            if selectedHomeFilter == "For You", !spotlightItems.isEmpty {
+                                featuredCard(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)])
+                                    .id(spotlightItems[min(spotlightIndex, spotlightItems.count - 1)].id)
+                                    .transition(.opacity)
+                                    .animation(.easeInOut(duration: 0.45), value: spotlightIndex)
+                            }
+
                             if selectedHomeFilter == "For You" {
                                 if !watchHistory.continueWatching.isEmpty {
                                     continueWatchingRow
                                 }
+                                featuredCollectionsSection
                                 posterRow(title: "Picked For You", items: forYouPickedItems)
                                 posterRow(title: "Top 10 Movies", items: forYouTopMovieItems, ranked: true)
                                 posterRow(title: "Top 10 Shows", items: forYouTopShowItems, ranked: true)
                                 posterRow(title: "Trending This Week", items: forYouTrendingItems)
                                 posterRow(title: "In Theaters Now", items: forYouNowPlayingItems)
                             } else if selectedHomeFilter == "Movies" {
-                                posterRow(title: "Top 10 Movies · TMDB Popularity", items: forYouTopMovieItems, ranked: true)
+                                posterRow(title: "Top 10 Movies · TMDB Popularity", items: topMovies, ranked: true)
                                 posterRow(title: "Popular Movies", items: moviePopularItems)
                                 posterRow(title: "Now Playing in Theaters", items: movieNowPlayingItems)
                                 posterRow(title: "Coming Soon", items: movieUpcomingItems)
                                 posterRow(title: "Top Rated Movies", items: movieTopRatedItems)
                                 posterRow(title: "Trending This Week", items: movieTrendingItems)
                             } else if selectedHomeFilter == "Shows" {
-                                posterRow(title: "Top 10 Shows · TMDB Popularity", items: forYouTopShowItems, ranked: true)
+                                posterRow(title: "Top 10 Shows · TMDB Popularity", items: topShows, ranked: true)
                                 posterRow(title: "Popular Shows", items: showPopularItems)
                                 posterRow(title: "Trending Shows", items: showTrendingItems)
                                 posterRow(title: "Airing Today", items: showAiringTodayItems)
@@ -139,6 +148,7 @@ struct ElixorDiscoveryView: View {
                 .padding(.bottom, 30)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .opacity(discoveryContentOpacity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(background)
@@ -148,14 +158,18 @@ struct ElixorDiscoveryView: View {
                 items: collection.items,
                 genreID: collection.genreID,
                 mediaType: collection.mediaType,
-                totalPages: collection.totalPages
+                totalPages: collection.totalPages,
+                ranked: collection.ranked
             )
         }
         .task {
+            guard !searchMode else { return }
             watchHistory.syncProfile()
             await loadDiscovery()
+            await loadSeasonalCollections()
         }
         .task(id: recommendationSeedKey) {
+            guard !searchMode else { return }
             await loadPersonalizedRecommendations()
         }
         .task(id: spotlightRotationKey) {
@@ -172,14 +186,76 @@ struct ElixorDiscoveryView: View {
                 }
             }
         }
+        .onChange(of: homeResetToken) { _ in
+            guard !searchMode else { return }
+            resetDiscoveryToForYou()
+        }
+        .onChange(of: selectedHomeFilter) { newValue in
+            onDiscoveryFilterChange?(newValue == "For You" && !isCategoryMenuPresented && selectedGenre == nil)
+        }
+        .onChange(of: isCategoryMenuPresented) { presented in
+            onDiscoveryFilterChange?(selectedHomeFilter == "For You" && !presented && selectedGenre == nil)
+        }
         .onDisappear {
             searchTask?.cancel()
             searchTask = nil
+            homeResetTask?.cancel()
+            homeResetTask = nil
         }
         .fullScreenCover(item: $selectedTitle) { title in
             ElixorTitleDetailView(title: title, resumePosition: selectedResumePosition, resumeEpisode: selectedResumeEpisode)
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func resetDiscoveryToForYou() {
+        guard selectedHomeFilter != "For You" || isCategoryMenuPresented || selectedGenre != nil else {
+            onDiscoveryFilterChange?(true)
+            return
+        }
+
+        homeResetTask?.cancel()
+        withAnimation(.easeOut(duration: 0.11)) {
+            discoveryContentOpacity = 0
+        }
+        homeResetTask = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 120_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            selectedHomeFilter = "For You"
+            selectedGenre = nil
+            isCategoryMenuPresented = false
+            spotlightIndex = 0
+            onDiscoveryFilterChange?(true)
+            withAnimation(.easeIn(duration: 0.20)) {
+                discoveryContentOpacity = 1
+            }
+            homeResetTask = nil
+        }
+    }
+
+    private var discoveryMasthead: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text("YOUR NEXT FAVORITE STARTS HERE")
+                .font(.system(size: 9, weight: .bold))
+                .tracking(2.2)
+                .foregroundStyle(accent.opacity(0.9))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+
+            Spacer(minLength: 8)
+
+            Text("DISCOVER")
+                .font(.system(size: 9, weight: .bold))
+                .tracking(2.8)
+                .foregroundStyle(Color.white.opacity(0.42))
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 2)
+        .padding(.bottom, 7)
     }
 
     private var homeCategoryBar: some View {
@@ -202,7 +278,8 @@ struct ElixorDiscoveryView: View {
         HStack(spacing: 4) {
             ForEach(["For You", "Movies", "Shows"], id: \.self) { category in
                 Button {
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                    guard selectedHomeFilter != category || selectedGenre != nil || isCategoryMenuPresented else { return }
+                    withAnimation(.easeInOut(duration: 0.22)) {
                         selectedHomeFilter = category
                         selectedGenre = nil
                         isCategoryMenuPresented = false
@@ -307,37 +384,68 @@ struct ElixorDiscoveryView: View {
     }
 
     private var categoryPickerPanel: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("EXPLORE BY GENRE")
-                        .font(.system(size: 9, weight: .bold)).tracking(1.8).foregroundStyle(accent)
-                    Text("Find your next world")
-                        .font(.system(size: 19, weight: .medium, design: .serif)).foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 7) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("THE ELIXOR UNIVERSE")
+                        .font(.system(size: 9, weight: .bold))
+                        .tracking(2.4)
                 }
-                Spacer()
-                Text("TMDB")
-                    .font(.system(size: 8, weight: .bold)).tracking(1).foregroundStyle(.white.opacity(0.38))
+                .foregroundStyle(accent)
+
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Find your\nnext obsession.")
+                            .font(.system(size: 31, weight: .medium, design: .serif))
+                            .tracking(-0.7)
+                            .lineSpacing(-2)
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("A universe of stories, picked by the feeling.")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.56))
+                    }
+                    Spacer(minLength: 0)
+                    ZStack {
+                        Circle()
+                            .fill(RadialGradient(colors: [accent.opacity(0.24), accent.opacity(0.035), .clear], center: .center, startRadius: 3, endRadius: 57))
+                            .frame(width: 112, height: 112)
+                        Circle().strokeBorder(accent.opacity(0.28), lineWidth: 1).frame(width: 78, height: 78)
+                        Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1).frame(width: 96, height: 96)
+                        Image(systemName: "sparkles.tv")
+                            .font(.system(size: 31, weight: .ultraLight))
+                            .foregroundStyle(LinearGradient(colors: [Color.white, accent], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    }
+                    .frame(width: 112, height: 112)
+                    .accessibilityHidden(true)
+                }
             }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
-                ForEach(genreOptions, id: \.name) { genre in
-                    genrePickerButton(genre)
+            .padding(.top, 8)
+
+            VStack(alignment: .leading, spacing: 13) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Browse by genre")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Text("15 WORLDS")
+                        .font(.system(size: 8, weight: .bold))
+                        .tracking(1.6)
+                        .foregroundStyle(accent.opacity(0.9))
+                }
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) {
+                    ForEach(genreOptions, id: \.name) { genre in
+                        genrePickerButton(genre)
+                    }
                 }
             }
         }
-        .padding(15)
-        .background {
-            RoundedRectangle(cornerRadius: 20).fill(.ultraThinMaterial)
-                .overlay(RoundedRectangle(cornerRadius: 20).fill(
-                    LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.018)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                ))
-                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(0.24), accent.opacity(0.20), Color.white.opacity(0.045)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1
-                ))
-                .shadow(color: .black.opacity(0.42), radius: 22, x: 0, y: 12)
-        }
-        .padding(.horizontal, 17)
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 18)
     }
 
     private func genrePickerButton(_ genre: (name: String, movieID: Int, tvID: Int)) -> some View {
@@ -350,23 +458,84 @@ struct ElixorDiscoveryView: View {
                 selectedHomeFilter = "Categories"
                 spotlightIndex = 0
                 isCategoryMenuPresented = false
+                onDiscoveryFilterChange?(false)
                 await loadGenre(genre, mediaType: mediaType)
             }
         } label: {
-            HStack(spacing: 9) {
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(LinearGradient(colors: [accent.opacity(0.75), accent.opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 3, height: 25)
-                Text(genre.name).font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.38))
+            VStack(alignment: .leading, spacing: 11) {
+                Image(systemName: genreSymbol(for: genre.name))
+                    .font(.system(size: 17, weight: .light))
+                    .foregroundStyle(genreTint(for: genre.name))
+                    .frame(height: 20)
+                Text(genre.name == "Science Fiction" ? "Sci-Fi" : genre.name)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                HStack {
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.34))
+                }
+                .frame(height: 8)
             }
-            .foregroundStyle(.white.opacity(0.92))
-            .padding(.horizontal, 10).padding(.vertical, 10)
-            .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.075), lineWidth: 1))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 77, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(LinearGradient(colors: [genreTint(for: genre.name).opacity(0.13), Color.white.opacity(0.035), Color.white.opacity(0.018)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.085), lineWidth: 1)
+                    }
+            }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Explore \(genre.name)")
+    }
+
+    private func genreSymbol(for name: String) -> String {
+        switch name {
+        case "Action": return "bolt"
+        case "Adventure": return "safari"
+        case "Animation": return "wand.and.stars"
+        case "Comedy": return "face.smiling"
+        case "Crime": return "eye"
+        case "Documentary": return "camera"
+        case "Drama": return "theatermasks"
+        case "Family": return "house"
+        case "Fantasy": return "sparkles"
+        case "Horror": return "moon.stars"
+        case "Mystery": return "magnifyingglass"
+        case "Romance": return "heart"
+        case "Science Fiction": return "atom"
+        case "Thriller": return "waveform.path.ecg"
+        case "Holiday": return "snowflake"
+        default: return "play.rectangle"
+        }
+    }
+
+    private func genreTint(for name: String) -> Color {
+        switch name {
+        case "Action": return Color(red: 0.91, green: 0.61, blue: 0.30)
+        case "Adventure": return Color(red: 0.79, green: 0.70, blue: 0.43)
+        case "Animation": return Color(red: 0.68, green: 0.63, blue: 0.94)
+        case "Comedy": return Color(red: 0.91, green: 0.73, blue: 0.43)
+        case "Crime": return Color(red: 0.67, green: 0.73, blue: 0.83)
+        case "Documentary": return Color(red: 0.51, green: 0.76, blue: 0.72)
+        case "Drama": return Color(red: 0.82, green: 0.62, blue: 0.65)
+        case "Family": return Color(red: 0.79, green: 0.75, blue: 0.52)
+        case "Fantasy": return Color(red: 0.71, green: 0.61, blue: 0.92)
+        case "Horror": return Color(red: 0.69, green: 0.68, blue: 0.77)
+        case "Mystery": return Color(red: 0.56, green: 0.68, blue: 0.83)
+        case "Romance": return Color(red: 0.91, green: 0.61, blue: 0.69)
+        case "Science Fiction": return Color(red: 0.56, green: 0.76, blue: 0.89)
+        case "Thriller": return Color(red: 0.79, green: 0.62, blue: 0.48)
+        case "Holiday": return Color(red: 0.78, green: 0.83, blue: 0.77)
+        default: return accent
+        }
     }
 
     private var genreOptions: [(name: String, movieID: Int, tvID: Int)] {
@@ -602,7 +771,9 @@ struct ElixorDiscoveryView: View {
                         Text("·")
                         Text(item.isTV ? "SERIES" : "MOVIE")
                         Text("·")
-                        Label(item.rating, systemImage: "star.fill")
+                        if !item.rating.isEmpty {
+                            Label(item.rating, systemImage: "star.fill")
+                        }
                     }
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.82))
@@ -663,16 +834,22 @@ struct ElixorDiscoveryView: View {
             .clipShape(RoundedRectangle(cornerRadius: 18))
         }
         .padding(.horizontal, 0)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 35)
+        // Spotlight owns drag gestures that begin inside its bounds. This
+        // prevents diagonal swipes from leaking into the parent Discovery
+        // ScrollView and nudging the page vertically.
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 14, coordinateSpace: .local)
                 .onEnded { value in
                     guard spotlightItems.count > 1 else { return }
-                    if value.translation.width < -40 {
-                        withAnimation(.easeInOut(duration: 0.35)) {
+                    let horizontal = value.translation.width
+                    let vertical = value.translation.height
+                    guard abs(horizontal) > 40,
+                          abs(horizontal) > abs(vertical) * 1.2 else { return }
+
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        if horizontal < 0 {
                             spotlightIndex = (spotlightIndex + 1) % spotlightItems.count
-                        }
-                    } else if value.translation.width > 40 {
-                        withAnimation(.easeInOut(duration: 0.35)) {
+                        } else {
                             spotlightIndex = (spotlightIndex - 1 + spotlightItems.count) % spotlightItems.count
                         }
                     }
@@ -686,6 +863,216 @@ struct ElixorDiscoveryView: View {
             Text(title).font(.system(size: 27, weight: .medium, design: .serif)).foregroundStyle(Color(red: 0.97, green: 0.96, blue: 0.93))
             Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.48))
         }.padding(.horizontal, 21).padding(.top, 4)
+    }
+
+    @MainActor
+    private func loadSeasonalCollections() async {
+        // Seasonal programming is date-aware and independent of permanent
+        // Discovery sections, so removing Worlds does not remove holiday content.
+        let month = Calendar.current.component(.month, from: Date())
+        guard [11, 12, 1].contains(month) else {
+            holidayTitles = []
+            return
+        }
+
+        do {
+            holidayTitles = try await TMDBService.shared.fetchHolidayTitles()
+        } catch {
+            print("Elixor seasonal collection error: \(error.localizedDescription)")
+        }
+    }
+
+    private func discoveryTitleKey(_ item: TMDBTitle) -> String {
+        "\(item.mediaType)-\(item.id)"
+    }
+
+    private func uniqueDiscoveryTitles(_ items: [TMDBTitle], excluding excluded: Set<String> = []) -> [TMDBTitle] {
+        var seen = excluded
+        return items.filter { seen.insert(discoveryTitleKey($0)).inserted }
+    }
+
+    private var continueWatchingTitleKeys: Set<String> {
+        Set(watchHistory.continueWatching.map { discoveryTitleKey($0.title) })
+    }
+
+    private var forYouPickedItems: [TMDBTitle] {
+        let watchedKeys = Set(watchHistory.recentlyWatched.map { discoveryTitleKey($0.title) })
+        let savedKeys = Set(myListStore.lists.flatMap(\.titles).map(discoveryTitleKey))
+        let source = personalizedRecommendations.isEmpty ? (topRatedMovies + topRatedShows) : personalizedRecommendations
+        let excluded = Set(spotlightItems.map(discoveryTitleKey))
+            .union(continueWatchingTitleKeys)
+            .union(watchedKeys)
+            .union(savedKeys)
+        return uniqueDiscoveryTitles(source, excluding: excluded)
+    }
+
+    private var forYouTopMovieItems: [TMDBTitle] {
+        // Top 10 is a ranked chart, not a recommendation shelf. Do not shrink
+        // the chart by excluding titles that also appear in personalized rows.
+        Array(uniqueDiscoveryTitles(topMovies).prefix(10))
+    }
+
+    private var forYouTopShowItems: [TMDBTitle] {
+        Array(uniqueDiscoveryTitles(topShows).prefix(10))
+    }
+
+    private var forYouTrendingItems: [TMDBTitle] {
+        let used = Set(spotlightItems.map(discoveryTitleKey))
+            .union(continueWatchingTitleKeys)
+            .union(forYouPickedItems.map(discoveryTitleKey))
+            .union(forYouTopMovieItems.map(discoveryTitleKey))
+            .union(forYouTopShowItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(trending, excluding: used)
+    }
+
+    private var forYouNowPlayingItems: [TMDBTitle] {
+        let used = Set(spotlightItems.map(discoveryTitleKey))
+            .union(continueWatchingTitleKeys)
+            .union(forYouPickedItems.map(discoveryTitleKey))
+            .union(forYouTopMovieItems.map(discoveryTitleKey))
+            .union(forYouTopShowItems.map(discoveryTitleKey))
+            .union(forYouTrendingItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(nowPlayingMovies.filter { !$0.isTV }, excluding: used)
+    }
+
+    private var moviePopularItems: [TMDBTitle] {
+        let topChartKeys = Set(topMovies.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(movies.filter { !$0.isTV }, excluding: topChartKeys)
+    }
+
+    private var movieNowPlayingItems: [TMDBTitle] {
+        let now = Date()
+        let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: now) ?? .distantPast
+        // TMDB's US now-playing endpoint is the source of truth; the date
+        // window also prevents old catalog titles and future releases leaking in.
+        return uniqueDiscoveryTitles(nowPlayingMovies.filter {
+            guard let date = $0.releaseDateValue else { return false }
+            return date >= cutoff && date <= now
+        })
+    }
+
+    private var movieUpcomingItems: [TMDBTitle] {
+        let now = Date()
+        return uniqueDiscoveryTitles(upcomingMovies.filter {
+            guard let date = $0.releaseDateValue else { return false }
+            return date > now
+        }).sorted {
+            ($0.releaseDateValue ?? .distantFuture) < ($1.releaseDateValue ?? .distantFuture)
+        }
+    }
+
+    private var movieTopRatedItems: [TMDBTitle] {
+        uniqueDiscoveryTitles(topRatedMovies.filter { !$0.isTV })
+    }
+
+    private var movieTrendingItems: [TMDBTitle] {
+        // Trending is an activity ranking, not a release-date category.
+        // Keep titles with missing/future dates instead of collapsing the shelf.
+        uniqueDiscoveryTitles(movieTrendingFeed.filter { !$0.isTV })
+    }
+
+    private var showPopularItems: [TMDBTitle] {
+        let topChartKeys = Set(topShows.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(shows.filter(\.isTV), excluding: topChartKeys)
+    }
+
+    private var showTrendingItems: [TMDBTitle] {
+        uniqueDiscoveryTitles(showTrendingFeed.filter(\.isTV))
+    }
+
+    private var showAiringTodayItems: [TMDBTitle] {
+        uniqueDiscoveryTitles(airingTodayShows.filter(\.isTV))
+    }
+
+    private var showOnAirItems: [TMDBTitle] {
+        uniqueDiscoveryTitles(onTheAirShows.filter(\.isTV))
+    }
+
+    private var showTopRatedItems: [TMDBTitle] {
+        uniqueDiscoveryTitles(topRatedShows.filter(\.isTV))
+    }
+
+    private var featuredEditorialCollections: [(title: String, detail: String, items: [TMDBTitle])] {
+        // Editorial collections are movie-only, deduplicated by TMDB identity rather
+        // than backdrop URL. Artwork may be reused or absent without dropping a title.
+        var candidates: [(String, String, [TMDBTitle])] = [
+            ("Trending Now", "What's finding an audience", featuredTrendingMovies),
+            ("Critics' Favorites", "The highest-rated stories", featuredCriticsMovies),
+            ("Popular Right Now", "The movies everyone is watching", featuredPopularMovies)
+        ]
+        if !holidayTitles.isEmpty {
+            candidates.append(("Holiday Movie Night", "Seasonal favorites", holidayTitles.filter { !$0.isTV }))
+        }
+
+        var usedTitleKeys = Set<String>()
+        var collections: [(title: String, detail: String, items: [TMDBTitle])] = []
+        for (title, detail, items) in candidates {
+            // Each editorial shelf is filled only from its own source feed.
+            // Cross-collection duplicates are removed, never replaced with unrelated titles.
+            let collectionItems = Array(uniqueDiscoveryTitles(items, excluding: usedTitleKeys).prefix(20))
+            guard collectionItems.count == 20 else { continue }
+            usedTitleKeys.formUnion(collectionItems.map(discoveryTitleKey))
+            collections.append((title, detail, collectionItems))
+        }
+        guard collections.count > 1 else { return collections }
+        let week = Calendar.current.component(.weekOfYear, from: Date())
+        let offset = week % collections.count
+        return Array(collections[offset...]) + Array(collections[..<offset])
+    }
+
+    private var featuredCollectionsSection: some View {
+        let collections = featuredEditorialCollections
+        return Group {
+            if !collections.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    editorialHeading(eyebrow: "FRESHLY CURATED", title: "Featured collections", detail: "A rotating selection, refreshed with what's popular")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 11) {
+                            ForEach(Array(collections.enumerated()), id: \.offset) { entry in
+                                let collection = entry.element
+                                Button {
+                                    selectedCollection = DiscoveryCollection(title: collection.title, items: collection.items)
+                                } label: {
+                                    ZStack(alignment: .bottomLeading) {
+                                        GeometryReader { geometry in
+                                            if let url = collection.items.first?.backdropURL {
+                                                AsyncImage(url: url) { phase in
+                                                    if let image = phase.image {
+                                                        image.resizable().scaledToFill()
+                                                    } else {
+                                                        featuredPlaceholder
+                                                    }
+                                                }
+                                                .frame(width: geometry.size.width, height: geometry.size.height)
+                                                .clipped()
+                                            } else {
+                                                featuredPlaceholder
+                                            }
+                                        }
+                                        LinearGradient(colors: [.clear, .black.opacity(0.88)], startPoint: .center, endPoint: .bottom)
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(collection.title)
+                                                .font(.system(size: 16, weight: .medium, design: .serif))
+                                                .foregroundStyle(.white)
+                                            Text(collection.detail.uppercased())
+                                                .font(.system(size: 8, weight: .bold))
+                                                .tracking(1)
+                                                .foregroundStyle(.white.opacity(0.7))
+                                        }
+                                        .padding(14)
+                                    }
+                                    .frame(width: 205, height: 112)
+                                    .clipShape(RoundedRectangle(cornerRadius: 15))
+                                    .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.14), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                }
+            }
+        }
     }
 
     private var worldsSection: some View {
@@ -764,6 +1151,7 @@ struct ElixorDiscoveryView: View {
         selectedHomeFilter = "Categories"
         Task { await loadGenre(genre, mediaType: "movie") }
     }
+
 
     private func isInMyList(_ item: TMDBTitle) -> Bool {
         myListStore.contains(item)
@@ -948,11 +1336,16 @@ struct ElixorDiscoveryView: View {
 
     @MainActor
     private func loadPersonalizedRecommendations() async {
-        personalizedRecommendations = []
-
         let seeds = recommendationSeeds
-        guard selectedHomeFilter == "For You", !seeds.isEmpty else { return }
+        guard selectedHomeFilter == "For You" else { return }
+        guard !seeds.isEmpty else {
+            personalizedRecommendations = []
+            return
+        }
 
+        // Keep the previous shelf visible while the new profile is computed.
+        // Watched titles disappear immediately through forYouPickedItems filtering;
+        // fresh recommendations replace the shelf as soon as the parallel fetch completes.
         let taskKey = recommendationSeedKey
         let watchedKeys = Set(watchHistory.recentlyWatched.map {
             "\($0.title.mediaType)-\($0.title.id)"
@@ -983,94 +1376,110 @@ struct ElixorDiscoveryView: View {
             if anime { animeCandidateKeys.insert(key) }
         }
 
-        // Build a weighted profile from recent viewing, resolving missing TMDB genres.
-        for seed in seeds {
-            guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
-            let seedWeight = watchHistory.recommendationWeight(for: seed)
-            var seedGenreIDs = seed.genre_ids ?? []
-            if seedGenreIDs.isEmpty {
-                do {
-                    let details = try await TMDBService.shared.fetchTitleDetails(for: seed)
-                    seedGenreIDs = details.genres?.map(\.id) ?? []
-                } catch {
-                    print("Elixor genre profile error (\(seed.displayTitle)): \(error.localizedDescription)")
+        // Fetch seed recommendations concurrently. The old implementation awaited
+        // each title and genre sequentially, so a refresh could sit behind 15–20
+        // network round-trips before Picked For You changed.
+        // Recent viewing must move the shelf, not merely add a few titles at the end.
+        // Seeds are ordered newest-first, so apply a clear recency multiplier while
+        // retaining the existing feedback weight and multi-seed affinity blending.
+        let weightedSeeds = seeds.enumerated().map { index, seed in
+            let recencyMultiplier = 1.0 + Double(seeds.count - index - 1) * 0.45
+            let profileWeight = watchHistory.recommendationWeight(for: seed)
+            return (index, seed, profileWeight * recencyMultiplier)
+        }
+        var seedResults: [(Int, [Int], Double, [TMDBTitle])] = []
+        await withTaskGroup(of: (Int, [Int], Double, [TMDBTitle]).self) { group in
+            for (index, seed, seedWeight) in weightedSeeds {
+                group.addTask {
+                    var seedGenreIDs = seed.genre_ids ?? []
+                    if seedGenreIDs.isEmpty {
+                        do {
+                            let details = try await TMDBService.shared.fetchTitleDetails(for: seed)
+                            seedGenreIDs = details.genres?.map(\.id) ?? []
+                        } catch {
+                            print("Elixor genre profile error (\(seed.displayTitle)): \(error.localizedDescription)")
+                        }
+                    }
+
+                    let results: [TMDBTitle]
+                    do {
+                        results = try await TMDBService.shared.fetchRecommendations(for: seed)
+                    } catch {
+                        print("Elixor recommendations seed error (\(seed.displayTitle)): \(error.localizedDescription)")
+                        results = []
+                    }
+                    return (index, seedGenreIDs, seedWeight, results)
                 }
-            }
-            for genreID in Set(seedGenreIDs) {
-                genreAffinityTotals[genreID, default: 0] += seedWeight
-                genreAffinityCounts[genreID, default: 0] += 1
             }
 
-            do {
-                let results = try await TMDBService.shared.fetchRecommendations(for: seed)
-                for (rank, item) in results.enumerated() {
-                    addCandidate(item, weight: seedWeight, rank: rank)
-                }
-            } catch {
-                print("Elixor recommendations seed error (\(seed.displayTitle)): \(error.localizedDescription)")
+            for await result in group {
+                seedResults.append(result)
             }
         }
 
         guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
 
-        // Recommendations endpoints are not enough: discover new titles from
-        // learned genres in BOTH movies and TV, so interests can cross formats.
-        let discoveredGenres = genreAffinityTotals.keys.sorted {
+        for (_, seedGenreIDs, seedWeight, results) in seedResults.sorted(by: { $0.0 < $1.0 }) {
+            for genreID in Set(seedGenreIDs) {
+                genreAffinityTotals[genreID, default: 0] += seedWeight
+                genreAffinityCounts[genreID, default: 0] += 1
+            }
+            for (rank, item) in results.enumerated() {
+                addCandidate(item, weight: seedWeight, rank: rank)
+            }
+        }
+
+        guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+
+        // Discover matching genres in parallel across movies, TV, and anime.
+        let discoveredGenres = Array(genreAffinityTotals.keys.sorted {
             let left = genreAffinityTotals[$0, default: 0] / Double(max(1, genreAffinityCounts[$0, default: 1]))
             let right = genreAffinityTotals[$1, default: 0] / Double(max(1, genreAffinityCounts[$1, default: 1]))
             return left > right
-        }.prefix(4)
+        }.prefix(4))
 
-        for genreID in discoveredGenres {
-            guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+        var genreJobs: [(index: Int, genreID: Int, mediaType: String, weight: Double, anime: Bool, country: String?, language: String?)] = []
+        for (genreIndex, genreID) in discoveredGenres.enumerated() {
             let profileWeight = genreAffinityTotals[genreID, default: 0] /
                 Double(max(1, genreAffinityCounts[genreID, default: 1]))
-            for mediaType in ["movie", "tv"] {
-                do {
-                    let response = try await TMDBService.shared.fetchByGenrePage(
-                        genreID,
-                        mediaType: mediaType,
-                        page: 1
-                    )
-                    for (rank, item) in response.results.prefix(30).enumerated() {
-                        addCandidate(item, weight: 0.55 + profileWeight * 0.25, rank: rank)
+            genreJobs.append((genreIndex * 4, genreID, "movie", 0.55 + profileWeight * 0.25, false, nil, nil))
+            genreJobs.append((genreIndex * 4 + 1, genreID, "tv", 0.55 + profileWeight * 0.25, false, nil, nil))
+            if genreID == 16 {
+                genreJobs.append((genreIndex * 4 + 2, 16, "tv", 1.35 + profileWeight * 0.25, true, "JP", "ja"))
+                genreJobs.append((genreIndex * 4 + 3, 16, "movie", 1.25 + profileWeight * 0.25, true, "JP", "ja"))
+            }
+        }
+
+        var genreResults: [(Int, [TMDBTitle], Double, Bool)] = []
+        await withTaskGroup(of: (Int, [TMDBTitle], Double, Bool).self) { group in
+            for job in genreJobs {
+                group.addTask {
+                    do {
+                        let response = try await TMDBService.shared.fetchByGenrePage(
+                            job.genreID,
+                            mediaType: job.mediaType,
+                            page: 1,
+                            originCountry: job.country,
+                            originalLanguage: job.language
+                        )
+                        return (job.index, Array(response.results.prefix(30)), job.weight, job.anime)
+                    } catch {
+                        print("Elixor genre discovery error genre=\(job.genreID) media=\(job.mediaType): \(error.localizedDescription)")
+                        return (job.index, [], job.weight, job.anime)
                     }
-                } catch {
-                    print("Elixor genre discovery error genre=\(genreID) media=\(mediaType): \(error.localizedDescription)")
                 }
             }
 
-            // TMDB classifies anime under Animation rather than a dedicated Anime genre.
-            // Add Japanese-language animation explicitly when Animation is in the profile.
-            if genreID == 16 {
-                do {
-                    let response = try await TMDBService.shared.fetchByGenrePage(
-                        16,
-                        mediaType: "tv",
-                        page: 1,
-                        originCountry: "JP",
-                        originalLanguage: "ja"
-                    )
-                    for (rank, item) in response.results.prefix(30).enumerated() {
-                        addCandidate(item, weight: 1.35 + profileWeight * 0.25, rank: rank, anime: true)
-                    }
-                } catch {
-                    print("Elixor anime discovery error: \(error.localizedDescription)")
-                }
-                do {
-                    let response = try await TMDBService.shared.fetchByGenrePage(
-                        16,
-                        mediaType: "movie",
-                        page: 1,
-                        originCountry: "JP",
-                        originalLanguage: "ja"
-                    )
-                    for (rank, item) in response.results.prefix(30).enumerated() {
-                        addCandidate(item, weight: 1.25 + profileWeight * 0.25, rank: rank, anime: true)
-                    }
-                } catch {
-                    print("Elixor anime movie discovery error: \(error.localizedDescription)")
-                }
+            for await result in group {
+                genreResults.append(result)
+            }
+        }
+
+        guard !Task.isCancelled, recommendationSeedKey == taskKey else { return }
+
+        for (_, results, weight, isAnime) in genreResults.sorted(by: { $0.0 < $1.0 }) {
+            for (rank, item) in results.enumerated() {
+                addCandidate(item, weight: weight, rank: rank, anime: isAnime)
             }
         }
 
@@ -1149,133 +1558,6 @@ struct ElixorDiscoveryView: View {
         personalizedRecommendations = selectedKeys.compactMap { candidates[$0] }
     }
 
-    // Keep a title from reappearing across discovery shelves. Media type is
-    // part of the key because a movie and TV entry may share a TMDB numeric ID.
-    private func discoveryTitleKey(_ item: TMDBTitle) -> String {
-        "\(item.mediaType)-\(item.id)"
-    }
-
-    private func uniqueDiscoveryTitles(_ items: [TMDBTitle], excluding excluded: Set<String> = []) -> [TMDBTitle] {
-        var seen = excluded
-        return items.filter { seen.insert(discoveryTitleKey($0)).inserted }
-    }
-
-    private var continueWatchingTitleKeys: Set<String> {
-        Set(watchHistory.continueWatching.map { discoveryTitleKey($0.title) })
-    }
-
-    private var watchedTitleKeys: Set<String> {
-        Set(watchHistory.recentlyWatched.map { discoveryTitleKey($0.title) })
-    }
-
-    private var savedTitleKeys: Set<String> {
-        Set(myListStore.lists.flatMap(\.titles).map(discoveryTitleKey))
-    }
-
-    private var forYouTopMovieItems: [TMDBTitle] {
-        Array(uniqueDiscoveryTitles(topMovies.filter { !$0.isTV }).prefix(10))
-    }
-
-    private var forYouTopShowItems: [TMDBTitle] {
-        Array(uniqueDiscoveryTitles(topShows.filter(\.isTV)).prefix(10))
-    }
-
-    private var forYouPickedItems: [TMDBTitle] {
-        let source = personalizedRecommendations.isEmpty ? (topRatedMovies + topRatedShows) : personalizedRecommendations
-        let excluded = Set(spotlightItems.map(discoveryTitleKey))
-            .union(continueWatchingTitleKeys)
-            .union(watchedTitleKeys)
-            .union(savedTitleKeys)
-            .union(forYouTopMovieItems.map(discoveryTitleKey))
-            .union(forYouTopShowItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(source, excluding: excluded)
-    }
-
-    private var forYouTrendingItems: [TMDBTitle] {
-        let used = Set(spotlightItems.map(discoveryTitleKey))
-            .union(continueWatchingTitleKeys)
-            .union(forYouPickedItems.map(discoveryTitleKey))
-            .union(forYouTopMovieItems.map(discoveryTitleKey))
-            .union(forYouTopShowItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(trending, excluding: used)
-    }
-
-    private var forYouNowPlayingItems: [TMDBTitle] {
-        let used = Set(spotlightItems.map(discoveryTitleKey))
-            .union(continueWatchingTitleKeys)
-            .union(forYouPickedItems.map(discoveryTitleKey))
-            .union(forYouTopMovieItems.map(discoveryTitleKey))
-            .union(forYouTopShowItems.map(discoveryTitleKey))
-            .union(forYouTrendingItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(nowPlayingMovies.filter { !$0.isTV }, excluding: used)
-    }
-
-    private var moviePopularItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(movies.filter { !$0.isTV }, excluding: Set(forYouTopMovieItems.map(discoveryTitleKey)))
-    }
-
-    private var movieNowPlayingItems: [TMDBTitle] {
-        let used = Set(forYouTopMovieItems.map(discoveryTitleKey)).union(moviePopularItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(nowPlayingMovies.filter { !$0.isTV }, excluding: used)
-    }
-
-    private var movieUpcomingItems: [TMDBTitle] {
-        let used = Set(forYouTopMovieItems.map(discoveryTitleKey))
-            .union(moviePopularItems.map(discoveryTitleKey))
-            .union(movieNowPlayingItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(upcomingMovies.filter { !$0.isTV }, excluding: used)
-    }
-
-    private var movieTopRatedItems: [TMDBTitle] {
-        let used = Set(forYouTopMovieItems.map(discoveryTitleKey))
-            .union(moviePopularItems.map(discoveryTitleKey))
-            .union(movieNowPlayingItems.map(discoveryTitleKey))
-            .union(movieUpcomingItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(topRatedMovies.filter { !$0.isTV }, excluding: used)
-    }
-
-    private var movieTrendingItems: [TMDBTitle] {
-        let used = Set(forYouTopMovieItems.map(discoveryTitleKey))
-            .union(moviePopularItems.map(discoveryTitleKey))
-            .union(movieNowPlayingItems.map(discoveryTitleKey))
-            .union(movieUpcomingItems.map(discoveryTitleKey))
-            .union(movieTopRatedItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(trending.filter { !$0.isTV }, excluding: used)
-    }
-
-    private var showPopularItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(shows.filter(\.isTV), excluding: Set(forYouTopShowItems.map(discoveryTitleKey)))
-    }
-
-    private var showTrendingItems: [TMDBTitle] {
-        let used = Set(forYouTopShowItems.map(discoveryTitleKey)).union(showPopularItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(trending.filter(\.isTV), excluding: used)
-    }
-
-    private var showAiringTodayItems: [TMDBTitle] {
-        let used = Set(forYouTopShowItems.map(discoveryTitleKey))
-            .union(showPopularItems.map(discoveryTitleKey))
-            .union(showTrendingItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(airingTodayShows.filter(\.isTV), excluding: used)
-    }
-
-    private var showOnAirItems: [TMDBTitle] {
-        let used = Set(forYouTopShowItems.map(discoveryTitleKey))
-            .union(showPopularItems.map(discoveryTitleKey))
-            .union(showTrendingItems.map(discoveryTitleKey))
-            .union(showAiringTodayItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(onTheAirShows.filter(\.isTV), excluding: used)
-    }
-
-    private var showTopRatedItems: [TMDBTitle] {
-        let used = Set(forYouTopShowItems.map(discoveryTitleKey))
-            .union(showPopularItems.map(discoveryTitleKey))
-            .union(showTrendingItems.map(discoveryTitleKey))
-            .union(showAiringTodayItems.map(discoveryTitleKey))
-            .union(showOnAirItems.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(topRatedShows.filter(\.isTV), excluding: used)
-    }
-
     private func posterRow(title: String, items: [TMDBTitle], ranked: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
@@ -1296,7 +1578,7 @@ struct ElixorDiscoveryView: View {
                                 totalPages: genreTotalPages
                             )
                         } else {
-                            selectedCollection = DiscoveryCollection(title: title, items: items)
+                            selectedCollection = DiscoveryCollection(title: title, items: items, ranked: ranked)
                         }
                     } label: {
                         HStack(spacing: 4) {
@@ -1358,12 +1640,7 @@ struct ElixorDiscoveryView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .background(.black.opacity(0.80), in: Capsule())
-                            .overlay(
-                                Capsule().strokeBorder(
-                                    Color(red: 0.84, green: 0.70, blue: 0.43).opacity(0.82),
-                                    lineWidth: 1
-                                )
-                            )
+                            .overlay(Capsule().strokeBorder(Color(red: 0.84, green: 0.70, blue: 0.43).opacity(0.82), lineWidth: 1))
                             .padding(7)
                     }
                 }
@@ -1379,13 +1656,13 @@ struct ElixorDiscoveryView: View {
                     .multilineTextAlignment(.leading)
 
                 HStack(spacing: 4) {
-                    Image(systemName: "star.fill")
-                        .foregroundStyle(.yellow)
-
-                    Text(item.rating)
-
+                    if !item.rating.isEmpty {
+                        Image(systemName: "star.fill")
+                            .foregroundStyle(.yellow)
+                        Text(item.rating)
+                    }
                     if !item.releaseYear.isEmpty {
-                        Text("· " + item.releaseYear)
+                        Text(item.rating.isEmpty ? item.releaseYear : "· " + item.releaseYear)
                     }
                 }
                 .font(.system(size: 10))
@@ -1408,49 +1685,192 @@ struct ElixorDiscoveryView: View {
 
     @MainActor
     private func loadDiscovery() async {
-        guard !isLoading || trending.isEmpty else {
-            return
-        }
+        guard !isLoading || trending.isEmpty else { return }
 
         isLoading = true
         errorMessage = nil
 
-        do {
-            async let trendingTask = TMDBService.shared.fetchTrending()
-            async let moviesTask = TMDBService.shared.fetchPopularMovies()
-            async let showsTask = TMDBService.shared.fetchPopularTV()
-            async let topMoviesTask = TMDBService.shared.fetchTopMovies()
-            async let topShowsTask = TMDBService.shared.fetchTopTV()
-            async let nowPlayingTask = TMDBService.shared.fetchNowPlayingMovies()
-            async let upcomingTask = TMDBService.shared.fetchUpcomingMovies()
-            async let topRatedMoviesTask = TMDBService.shared.fetchTopRatedMovies()
-            async let airingTodayTask = TMDBService.shared.fetchAiringTodayTV()
-            async let onTheAirTask = TMDBService.shared.fetchOnTheAirTV()
-            async let topRatedShowsTask = TMDBService.shared.fetchTopRatedTV()
+        // First pages populate the screen quickly. Each category has its own
+        // endpoint so Movie and Show shelves never accidentally mix media types.
+        async let trendingTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTrending()
+        async let movieTrendingTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 1)
+        async let showTrendingTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingTV(page: 1)
+        async let moviesTask: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 1)
+        async let showsTask: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularTV(page: 1)
+        async let topMoviesTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTopMovies()
+        async let topShowsTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTopTV()
+        async let nowPlayingTask: [TMDBTitle]? = try? await TMDBService.shared.fetchNowPlayingMovies(page: 1)
+        async let upcomingTask: [TMDBTitle]? = try? await TMDBService.shared.fetchUpcomingMovies(page: 1)
+        async let topRatedMoviesTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 1)
+        async let airingTodayTask: [TMDBTitle]? = try? await TMDBService.shared.fetchAiringTodayTV(page: 1)
+        async let onTheAirTask: [TMDBTitle]? = try? await TMDBService.shared.fetchOnTheAirTV(page: 1)
+        async let topRatedShowsTask: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedTV(page: 1)
 
-            let (newTrending, newMovies, newShows, newTopMovies, newTopShows,
-                 newNowPlaying, newUpcoming, newTopRatedMovies, newAiringToday,
-                 newOnTheAir, newTopRatedShows) = try await (
-                trendingTask, moviesTask, showsTask, topMoviesTask, topShowsTask,
-                nowPlayingTask, upcomingTask, topRatedMoviesTask, airingTodayTask,
-                onTheAirTask, topRatedShowsTask
-            )
+        let newTrending = await trendingTask ?? []
+        let newMovieTrending = await movieTrendingTask ?? []
+        let newShowTrending = await showTrendingTask ?? []
+        let newMovies = await moviesTask ?? []
+        let newShows = await showsTask ?? []
+        let newTopMovies = await topMoviesTask ?? []
+        let newTopShows = await topShowsTask ?? []
+        let newNowPlaying = await nowPlayingTask ?? []
+        let newUpcoming = await upcomingTask ?? []
+        let newTopRatedMovies = await topRatedMoviesTask ?? []
+        let newAiringToday = await airingTodayTask ?? []
+        let newOnTheAir = await onTheAirTask ?? []
+        let newTopRatedShows = await topRatedShowsTask ?? []
 
-            trending = newTrending
-            movies = newMovies
-            shows = newShows
-            topMovies = newTopMovies
-            topShows = newTopShows
-            nowPlayingMovies = newNowPlaying
-            upcomingMovies = newUpcoming
-            topRatedMovies = newTopRatedMovies
-            airingTodayShows = newAiringToday
-            onTheAirShows = newOnTheAir
-            topRatedShows = newTopRatedShows
-        } catch {
-            errorMessage = error.localizedDescription
+        trending = uniqueDiscoveryTitles(newTrending + newMovieTrending + newShowTrending)
+        movieTrendingFeed = uniqueDiscoveryTitles(newMovieTrending)
+        showTrendingFeed = uniqueDiscoveryTitles(newShowTrending)
+        movies = uniqueDiscoveryTitles(newMovies.filter { !$0.isTV })
+        shows = uniqueDiscoveryTitles(newShows.filter(\.isTV))
+        topMovies = Array(uniqueDiscoveryTitles(newTopMovies.filter { !$0.isTV }).sorted {
+            ($0.popularity ?? 0) > ($1.popularity ?? 0)
+        }.prefix(10))
+        topShows = Array(uniqueDiscoveryTitles(newTopShows.filter(\.isTV)).sorted {
+            ($0.popularity ?? 0) > ($1.popularity ?? 0)
+        }.prefix(10))
+        print("Elixor Top 10 diagnostics: TMDB returned movies=\(newTopMovies.count), shows=\(newTopShows.count); unique chart entries movies=\(topMovies.count), shows=\(topShows.count)")
+        nowPlayingMovies = uniqueDiscoveryTitles(newNowPlaying.filter { !$0.isTV })
+        upcomingMovies = uniqueDiscoveryTitles(newUpcoming.filter { !$0.isTV })
+        topRatedMovies = uniqueDiscoveryTitles(newTopRatedMovies.filter { !$0.isTV })
+        airingTodayShows = uniqueDiscoveryTitles(newAiringToday.filter(\.isTV))
+        onTheAirShows = uniqueDiscoveryTitles(newOnTheAir.filter(\.isTV))
+        topRatedShows = uniqueDiscoveryTitles(newTopRatedShows.filter(\.isTV))
+
+        featuredTrendingMovies = movieTrendingItems
+        featuredPopularMovies = uniqueDiscoveryTitles(newMovies.filter { !$0.isTV })
+        featuredCriticsMovies = uniqueDiscoveryTitles(newTopRatedMovies.filter { !$0.isTV })
+        isLoading = false
+
+        // Fetch three pages per feed. A failed page is isolated and cannot
+        // erase successful results from another shelf.
+        async let movieTrending2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 2)
+        async let movieTrending3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 3)
+        async let movieTrending4Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 4)
+        async let movieTrending5Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingMovies(page: 5)
+        async let showTrending2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingTV(page: 2)
+        async let showTrending3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTrendingTV(page: 3)
+        async let movies2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 2)
+        async let movies3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 3)
+        async let movies4Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 4)
+        async let movies5Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularMovies(page: 5)
+        async let shows2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularTV(page: 2)
+        async let shows3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchPopularTV(page: 3)
+        async let nowPlaying2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchNowPlayingMovies(page: 2)
+        async let nowPlaying3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchNowPlayingMovies(page: 3)
+        async let upcoming2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchUpcomingMovies(page: 2)
+        async let upcoming3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchUpcomingMovies(page: 3)
+        async let topRatedMovies2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 2)
+        async let topRatedMovies3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 3)
+        async let topRatedMovies4Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 4)
+        async let topRatedMovies5Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedMovies(page: 5)
+        async let airingToday2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchAiringTodayTV(page: 2)
+        async let airingToday3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchAiringTodayTV(page: 3)
+        async let onTheAir2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchOnTheAirTV(page: 2)
+        async let onTheAir3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchOnTheAirTV(page: 3)
+        async let topRatedShows2Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedTV(page: 2)
+        async let topRatedShows3Task: [TMDBTitle]? = try? await TMDBService.shared.fetchTopRatedTV(page: 3)
+
+        // Resolve each async page separately so Swift's type checker doesn't
+        // have to infer one enormous chained array-concatenation expression.
+        let movieTrendingPage2 = (await movieTrending2Task) ?? []
+        let movieTrendingPage3 = (await movieTrending3Task) ?? []
+        let movieTrendingPage4 = (await movieTrending4Task) ?? []
+        let movieTrendingPage5 = (await movieTrending5Task) ?? []
+        let showTrendingPage2 = (await showTrending2Task) ?? []
+        let showTrendingPage3 = (await showTrending3Task) ?? []
+
+        var movieTrendingPages = newMovieTrending
+        movieTrendingPages.append(contentsOf: movieTrendingPage2)
+        movieTrendingPages.append(contentsOf: movieTrendingPage3)
+        movieTrendingPages.append(contentsOf: movieTrendingPage4)
+        movieTrendingPages.append(contentsOf: movieTrendingPage5)
+        var showTrendingPages = newShowTrending
+        showTrendingPages.append(contentsOf: showTrendingPage2)
+        showTrendingPages.append(contentsOf: showTrendingPage3)
+
+        let allMovieTrending = uniqueDiscoveryTitles(movieTrendingPages.filter { !$0.isTV })
+        let allShowTrending = uniqueDiscoveryTitles(showTrendingPages.filter(\.isTV))
+
+        let moviesPage2 = (await movies2Task) ?? []
+        let moviesPage3 = (await movies3Task) ?? []
+        let moviesPage4 = (await movies4Task) ?? []
+        let moviesPage5 = (await movies5Task) ?? []
+        var moviePages = newMovies
+        moviePages.append(contentsOf: moviesPage2)
+        moviePages.append(contentsOf: moviesPage3)
+        moviePages.append(contentsOf: moviesPage4)
+        moviePages.append(contentsOf: moviesPage5)
+
+        let showsPage2 = (await shows2Task) ?? []
+        let showsPage3 = (await shows3Task) ?? []
+        var showPages = newShows
+        showPages.append(contentsOf: showsPage2)
+        showPages.append(contentsOf: showsPage3)
+
+        let topMoviesPage2 = (await topRatedMovies2Task) ?? []
+        let topMoviesPage3 = (await topRatedMovies3Task) ?? []
+        let topMoviesPage4 = (await topRatedMovies4Task) ?? []
+        let topMoviesPage5 = (await topRatedMovies5Task) ?? []
+        var topMoviePages = newTopRatedMovies
+        topMoviePages.append(contentsOf: topMoviesPage2)
+        topMoviePages.append(contentsOf: topMoviesPage3)
+        topMoviePages.append(contentsOf: topMoviesPage4)
+        topMoviePages.append(contentsOf: topMoviesPage5)
+
+        let nowPlayingPage2 = (await nowPlaying2Task) ?? []
+        let nowPlayingPage3 = (await nowPlaying3Task) ?? []
+        var nowPlayingPages = newNowPlaying
+        nowPlayingPages.append(contentsOf: nowPlayingPage2)
+        nowPlayingPages.append(contentsOf: nowPlayingPage3)
+
+        let upcomingPage2 = (await upcoming2Task) ?? []
+        let upcomingPage3 = (await upcoming3Task) ?? []
+        var upcomingPages = newUpcoming
+        upcomingPages.append(contentsOf: upcomingPage2)
+        upcomingPages.append(contentsOf: upcomingPage3)
+
+        let airingPage2 = (await airingToday2Task) ?? []
+        let airingPage3 = (await airingToday3Task) ?? []
+        var airingPages = newAiringToday
+        airingPages.append(contentsOf: airingPage2)
+        airingPages.append(contentsOf: airingPage3)
+
+        let onAirPage2 = (await onTheAir2Task) ?? []
+        let onAirPage3 = (await onTheAir3Task) ?? []
+        var onAirPages = newOnTheAir
+        onAirPages.append(contentsOf: onAirPage2)
+        onAirPages.append(contentsOf: onAirPage3)
+
+        let topShowsPage2 = (await topRatedShows2Task) ?? []
+        let topShowsPage3 = (await topRatedShows3Task) ?? []
+        var topShowPages = newTopRatedShows
+        topShowPages.append(contentsOf: topShowsPage2)
+        topShowPages.append(contentsOf: topShowsPage3)
+
+        movieTrendingFeed = allMovieTrending
+        showTrendingFeed = allShowTrending
+        movies = uniqueDiscoveryTitles(moviePages.filter { !$0.isTV })
+        shows = uniqueDiscoveryTitles(showPages.filter(\.isTV))
+        nowPlayingMovies = uniqueDiscoveryTitles(nowPlayingPages)
+        upcomingMovies = uniqueDiscoveryTitles(upcomingPages)
+        topRatedMovies = uniqueDiscoveryTitles(topMoviePages.filter { !$0.isTV })
+        airingTodayShows = uniqueDiscoveryTitles(airingPages)
+        onTheAirShows = uniqueDiscoveryTitles(onAirPages)
+        topRatedShows = uniqueDiscoveryTitles(topShowPages)
+
+        // Keep the Discovery-wide trending shelf rich while ensuring each
+        // dedicated tab uses only its own media type and valid release dates.
+        trending = uniqueDiscoveryTitles(newTrending + allMovieTrending + allShowTrending)
+        featuredTrendingMovies = uniqueDiscoveryTitles(allMovieTrending)
+        featuredPopularMovies = uniqueDiscoveryTitles(movies.filter { !$0.isTV })
+        featuredCriticsMovies = uniqueDiscoveryTitles(topRatedMovies.filter { !$0.isTV })
+
+        if trending.isEmpty && movies.isEmpty && shows.isEmpty {
+            errorMessage = "Discovery couldn't load. Check your connection and try again."
         }
-
         isLoading = false
     }
 
@@ -2740,13 +3160,15 @@ private struct DiscoveryCollection: Identifiable {
     let genreID: Int?
     let mediaType: String?
     let totalPages: Int
+    let ranked: Bool
 
-    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1) {
+    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1, ranked: Bool = false) {
         self.title = title
         self.items = items
         self.genreID = genreID
         self.mediaType = mediaType
         self.totalPages = totalPages
+        self.ranked = ranked
     }
 }
 
@@ -2756,6 +3178,7 @@ private struct DiscoveryCollectionView: View {
     let genreID: Int?
     let mediaType: String?
     let totalPages: Int
+    let ranked: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTitle: TMDBTitle?
     @State private var displayedItems: [TMDBTitle]
@@ -2764,12 +3187,13 @@ private struct DiscoveryCollectionView: View {
     @State private var loadError: String?
     private let columns = [GridItem(.flexible(), spacing: 13), GridItem(.flexible(), spacing: 13), GridItem(.flexible(), spacing: 13)]
 
-    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1) {
+    init(title: String, items: [TMDBTitle], genreID: Int? = nil, mediaType: String? = nil, totalPages: Int = 1, ranked: Bool = false) {
         self.title = title
         self.items = items
         self.genreID = genreID
         self.mediaType = mediaType
         self.totalPages = totalPages
+        self.ranked = ranked
         _displayedItems = State(initialValue: items)
     }
 
@@ -2777,31 +3201,44 @@ private struct DiscoveryCollectionView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 LazyVGrid(columns: columns, alignment: .center, spacing: 19) {
-                    ForEach(displayedItems) { item in
+                    ForEach(Array(displayedItems.enumerated()), id: \.element.id) { index, item in
                         Button {
                             selectedTitle = item
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
-                                Group {
-                                    if let url = item.posterURL {
-                                        AsyncImage(url: url) { phase in
-                                            if let image = phase.image { image.resizable().scaledToFill() }
-                                            else { placeholder }
-                                        }
-                                    } else { placeholder }
+                                ZStack(alignment: .topLeading) {
+                                    Group {
+                                        if let url = item.posterURL {
+                                            AsyncImage(url: url) { phase in
+                                                if let image = phase.image { image.resizable().scaledToFill() }
+                                                else { placeholder }
+                                            }
+                                        } else { placeholder }
+                                    }
+                                    .frame(height: 158)
+                                    .frame(maxWidth: .infinity)
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    if ranked {
+                                        Text("#\(index + 1)")
+                                            .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(Color(red: 0.98, green: 0.91, blue: 0.73))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 6)
+                                            .background(.black.opacity(0.78), in: Capsule())
+                                            .overlay(Capsule().strokeBorder(Color(red: 0.84, green: 0.70, blue: 0.43).opacity(0.75), lineWidth: 1))
+                                            .padding(7)
+                                    }
                                 }
-                                .frame(height: 158)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 9))
                                 Text(item.displayTitle)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .lineLimit(2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                Text([item.rating, item.releaseYear].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                                Text(([item.rating, item.releaseYear].filter { !$0.isEmpty }).joined(separator: "  ·  "))
                                     .font(.system(size: 9))
                                     .foregroundStyle(.gray)
+                                    .lineLimit(1)
                             }
                         }
                         .buttonStyle(.plain)
@@ -2830,7 +3267,7 @@ private struct DiscoveryCollectionView: View {
                             Task { await loadNextPageIfNeeded() }
                         }
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 1.0))
+                        .foregroundStyle(Color(red: 0.84, green: 0.70, blue: 0.43))
                     }
                     .padding(.vertical, 18)
                 } else if genreID != nil && nextPage <= totalPages {
@@ -2838,7 +3275,7 @@ private struct DiscoveryCollectionView: View {
                         Task { await loadNextPageIfNeeded() }
                     }
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 1.0))
+                    .foregroundStyle(Color(red: 0.84, green: 0.70, blue: 0.43))
                     .padding(.vertical, 18)
                 } else if genreID != nil && displayedItems.count > 0 {
                     Text("You're all caught up")
