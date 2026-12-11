@@ -321,7 +321,7 @@ jobs:
               info = plistlib.loads(info_path.read_bytes())
               candidates = [
                   item for item in info.get("AvailableLibraries", [])
-                  if item.get("Platform") == "ios"
+                  if item.get("SupportedPlatform") == "ios"
                   and "arm64" in item.get("SupportedArchitectures", [])
                   and not item.get("PlatformVariant")
               ]
