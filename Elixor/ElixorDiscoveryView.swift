@@ -1922,7 +1922,7 @@ struct ElixorTitleDetailView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Choose a source to save offline. Some providers only offer streaming links, which may not support direct downloads.")
                                 .font(.system(size: 11)).foregroundStyle(.white.opacity(0.58)).padding(.bottom, 4)
-                            ForEach(downloadStreams, id: \\.id) { stream in
+                            ForEach(downloadStreams, id: \.id) { stream in
                                 Button {
                                     ElixorDownloadManager.shared.enqueue(
                                         url: stream.url,
@@ -1933,7 +1933,7 @@ struct ElixorTitleDetailView: View {
                                         episodeName: downloadEpisodeName
                                     )
                                     showDownloadSources = false
-                                    showDownloadConfirmation = true
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { showDownloadConfirmation = true }
                                     downloadConfirmationTask?.cancel()
                                     downloadConfirmationTask = Task { @MainActor in
                                         try? await Task.sleep(nanoseconds: 2_800_000_000)
