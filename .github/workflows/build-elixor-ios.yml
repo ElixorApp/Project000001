@@ -280,6 +280,79 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Verify embedded MPVKit and FFmpeg frameworks match the custom build artifact
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/Elixor.app"
+          FRAMEWORKS="$APP/Frameworks"
+          test -d "$FRAMEWORKS" || { echo "ERROR: App has no embedded Frameworks directory."; exit 1; }
+
+          python3 - <<'PY'
+          import hashlib
+          import plistlib
+          import sys
+          from pathlib import Path
+
+          root = Path("Vendor/MPVKit/Frameworks")
+          app_frameworks = Path("build/Build/Products/Release-iphoneos/Elixor.app/Frameworks")
+          required = [
+              "Libmpv", "Libavcodec", "Libavformat", "Libavfilter",
+              "Libavutil", "Libavdevice", "Libswresample", "Libswscale"
+          ]
+
+          def executable(framework):
+              info = framework / "Info.plist"
+              if not info.is_file():
+                  raise SystemExit(f"ERROR: Missing framework Info.plist: {info}")
+              data = plistlib.loads(info.read_bytes())
+              name = data.get("CFBundleExecutable")
+              if not name:
+                  raise SystemExit(f"ERROR: CFBundleExecutable missing in {info}")
+              binary = framework / name
+              if not binary.is_file() or binary.stat().st_size == 0:
+                  raise SystemExit(f"ERROR: Missing/empty framework executable: {binary}")
+              return binary
+
+          for name in required:
+              xcframework = root / f"{name}.xcframework"
+              info_path = xcframework / "Info.plist"
+              if not info_path.is_file():
+                  raise SystemExit(f"ERROR: Missing custom XCFramework metadata: {info_path}")
+              info = plistlib.loads(info_path.read_bytes())
+              candidates = [
+                  item for item in info.get("AvailableLibraries", [])
+                  if item.get("Platform") == "ios"
+                  and "arm64" in item.get("SupportedArchitectures", [])
+                  and not item.get("PlatformVariant")
+              ]
+              if len(candidates) != 1:
+                  raise SystemExit(f"ERROR: Expected one iOS device arm64 slice for {name}; found {len(candidates)}")
+              item = candidates[0]
+              source_framework = xcframework / item["LibraryIdentifier"] / item["LibraryPath"]
+              source_binary = executable(source_framework)
+              embedded_framework = app_frameworks / source_framework.name
+              embedded_binary = executable(embedded_framework)
+
+              source_hash = hashlib.sha256(source_binary.read_bytes()).hexdigest()
+              embedded_hash = hashlib.sha256(embedded_binary.read_bytes()).hexdigest()
+              if source_hash != embedded_hash:
+                  raise SystemExit(
+                      f"ERROR: Embedded {name} binary does not match the custom MPVKit artifact. "
+                      f"artifact={source_binary.stat().st_size} bytes app={embedded_binary.stat().st_size} bytes"
+                  )
+              print(f"PASS: {name}: embedded ARM64 framework matches custom artifact "
+                    f"({embedded_binary.stat().st_size} bytes, SHA-256 {embedded_hash[:16]}).")
+
+          print("PASS: all eight embedded playback frameworks are byte-for-byte identical to the custom iOS ARM64 XCFramework slices.")
+          PY
+
+          echo "===== Embedded framework architecture report ====="
+          for framework in "$FRAMEWORKS"/*.framework; do
+            [ -d "$framework" ] || continue
+            binary_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$framework/Info.plist")
+            echo "$(basename "$framework"): $(lipo -archs "$framework/$binary_name")"
+          done
+
       - name: Verify Discovery icon, app icon, and landscape orientation in the built app
         run: |
           set -euo pipefail
