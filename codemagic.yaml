@@ -1,26 +1,226 @@
-
 workflows:
   elixor-ios:
-    name: Elixor iOS Build
-    max_build_duration: 60
+    name: Elixor 1.0 iPhone Release Build
+    max_build_duration: 90
     instance_type: mac_mini_m2
 
     environment:
       xcode: latest
+      vars:
+        GITHUB_REPOSITORY: ElixorApp/Project000001
 
     scripts:
-      - name: Install XcodeGen
+      - name: Install build tools
         script: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
+          set -euo pipefail
+          brew install gh xcodegen
+
+      - name: Validate GitHub artifact access
+        script: |
+          set -euo pipefail
+          if ! printenv GITHUB_TOKEN >/dev/null 2>&1; then
+            echo "ERROR: Add GITHUB_TOKEN to Codemagic environment variables."
+            echo "It needs Actions: Read access so Codemagic can download the custom MPVKit artifact."
+            exit 1
           fi
+          export GH_TOKEN="$(printenv GITHUB_TOKEN)"
+          gh auth status
+          echo "PASS: GitHub Actions artifact access is configured."
+
+      - name: Download latest successful custom MPVKit artifact
+        script: |
+          set -euo pipefail
+          export GH_TOKEN="$(printenv GITHUB_TOKEN)"
+          RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-mpvkit.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "ERROR: No successful Build Custom MPVKit for iOS run was found."
+            exit 1
+          fi
+          echo "Using custom MPVKit workflow run: $RUN_ID"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name Elixor-Custom-MPVKit-iOS --dir mpvkit-artifact
+          test -d mpvkit-artifact
+
+      - name: Prepare custom MPVKit and subtitle probe
+        script: |
+          set -euo pipefail
+          mkdir -p Vendor
+          git clone --depth 1 --branch Nuvio https://github.com/NuvioMedia/MPVKit.git Vendor/MPVKit
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import shutil
+
+          artifact_root = Path("mpvkit-artifact")
+          framework_root = Path("Vendor/MPVKit/Frameworks")
+          framework_root.mkdir(parents=True, exist_ok=True)
+
+          copied = []
+          for source in artifact_root.rglob("*.xcframework"):
+              if source.is_dir():
+                  destination = framework_root / source.name
+                  if destination.exists():
+                      shutil.rmtree(destination)
+                  shutil.copytree(source, destination)
+                  copied.append(source.stem)
+
+          required = {
+              "Libmpv", "Libavcodec", "Libavformat", "Libavfilter",
+              "Libavutil", "Libavdevice", "Libswresample", "Libswscale"
+          }
+          missing = sorted(required - set(copied))
+          if missing:
+              raise SystemExit("Missing required custom frameworks: " + ", ".join(missing))
+          print("PASS: copied custom frameworks:", ", ".join(sorted(copied)))
+
+          manifest = Path("Vendor/MPVKit/Package.swift")
+          source = manifest.read_text()
+          pattern = re.compile(
+              r'\.binaryTarget\(\s*name: "([^"]+)",\s*url: "[^"]+",\s*checksum: "[^"]+"\s*\)',
+              re.MULTILINE
+          )
+          patched = []
+          def replace_target(match):
+              name = match.group(1)
+              if (framework_root / f"{name}.xcframework").is_dir():
+                  patched.append(name)
+                  return (
+                      ".binaryTarget(\n"
+                      f'            name: "{name}",\n'
+                      f'            path: "Frameworks/{name}.xcframework"\n'
+                      "        )"
+                  )
+              return match.group(0)
+          source = pattern.sub(replace_target, source)
+          if not required.issubset(set(patched)):
+              raise SystemExit("Not all required custom frameworks were wired into MPVKit.")
+          manifest.write_text(source)
+          print("PASS: switched custom framework binary targets to local artifacts.")
+
+          target_dir = Path("Vendor/MPVKit/Sources/ElixorSubtitleProbe")
+          include_dir = target_dir / "include"
+          include_dir.mkdir(parents=True, exist_ok=True)
+          for name in (
+              "ElixorSubtitleProbe.c", "ElixorSUPValidator.c", "ElixorPGSSUPWriter.c"
+          ):
+              shutil.copy2(Path("Elixor/FFmpegProbe") / name, target_dir / name)
+          for name in (
+              "ElixorSubtitleProbe.h", "ElixorSUPValidator.h", "ElixorPGSSUPWriter.h"
+          ):
+              shutil.copy2(Path("Elixor/FFmpegProbe") / name, include_dir / name)
+
+          candidates = list(artifact_root.rglob("include/libavformat/avformat.h"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected exactly one generated FFmpeg include tree; found {len(candidates)}")
+          source_include = candidates[0].parent.parent
+          ffmpeg_include = target_dir / "ffmpeg_headers"
+          shutil.copytree(source_include, ffmpeg_include, dirs_exist_ok=True)
+          for relative in (
+              "libavformat/avformat.h", "libavcodec/avcodec.h", "libavutil/avutil.h"
+          ):
+              if not (ffmpeg_include / relative).is_file():
+                  raise SystemExit(f"Missing staged FFmpeg header: {relative}")
+
+          lines = manifest.read_text().splitlines(keepends=True)
+          product_index = next((i for i, line in enumerate(lines) if line.strip() == "products: ["), None)
+          targets_index = next((i for i, line in enumerate(lines) if line.strip() == "targets: ["), None)
+          if product_index is None or targets_index is None:
+              raise SystemExit("Could not locate top-level SwiftPM products/targets arrays.")
+
+          product_end = next(
+              (i for i in range(product_index + 1, targets_index) if lines[i].strip() == "],"),
+              targets_index
+          )
+          if 'name: "ElixorSubtitleProbe"' not in "".join(lines[product_index:product_end]):
+              product = '''        .library(
+                      name: "ElixorSubtitleProbe",
+                      targets: ["ElixorSubtitleProbe"]
+                  ),
+          '''
+              lines[product_index + 1:product_index + 1] = product.splitlines(keepends=True)
+              targets_index = next(i for i, line in enumerate(lines) if line.strip() == "targets: [")
+
+          targets_end = next(
+              (i for i in range(targets_index + 1, len(lines)) if lines[i].strip() == "],"),
+              None
+          )
+          if targets_end is None:
+              raise SystemExit("Could not locate end of top-level SwiftPM targets array.")
+          if 'name: "ElixorSubtitleProbe"' not in "".join(lines[targets_index:targets_end]):
+              target = '''        .target(
+                      name: "ElixorSubtitleProbe",
+                      dependencies: ["_FFmpeg"],
+                      path: "Sources/ElixorSubtitleProbe",
+                      publicHeadersPath: "include",
+                      cSettings: [
+                          .headerSearchPath("ffmpeg_headers")
+                      ]
+                  ),
+          '''
+              lines[targets_index + 1:targets_index + 1] = target.splitlines(keepends=True)
+
+          updated = "".join(lines)
+          if updated.count('name: "ElixorSubtitleProbe"') != 2:
+              raise SystemExit("Probe package product/target patch did not validate.")
+          manifest.write_text(updated)
+          print("PASS: staged subtitle probe and patched MPVKit package.")
+          PY
+
+          test -d Vendor/MPVKit/Frameworks/Libmpv.xcframework
+          test -d Vendor/MPVKit/Frameworks/Libavformat.xcframework
+          test -f Vendor/MPVKit/Sources/ElixorSubtitleProbe/ElixorSubtitleProbe.c
+
+      - name: Bundle Noto Sans font
+        script: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/NotoSans-Regular.ttf \
+            --output Elixor/NotoSans-Regular.ttf
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/4d1dbf79cc6f8288e5d60da8b88fcaa0694e91e0/iosApp/iosApp/Resources/Fonts/OFL.txt \
+            --output Elixor/NotoSans-OFL.txt
+          test -s Elixor/NotoSans-Regular.ttf
+          test -s Elixor/NotoSans-OFL.txt
+
+      - name: Assemble Elixor brand assets
+        script: |
+          set -euo pipefail
+          mkdir -p Elixor/Assets.xcassets/ElixorWordmark.imageset
+          mkdir -p Elixor/Assets.xcassets/ElixorAppIcon.imageset
+          mkdir -p Elixor/Assets.xcassets/AppIcon.appiconset
+          cp Elixor/174FF2A0-F62A-4E4B-B0F1-AF1B96E2D74F.png Elixor/Assets.xcassets/ElixorWordmark.imageset/ElixorWordmark.png
+          cp Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png Elixor/Assets.xcassets/ElixorAppIcon.imageset/ElixorAppIcon.png
+          sips -z 1024 1024 Elixor/D1F87626-FFC3-40C6-85CB-CDACB130DF98.png --out Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png >/dev/null
+          cat > Elixor/Assets.xcassets/ElixorWordmark.imageset/Contents.json <<'JSON'
+          {"images":[{"filename":"ElixorWordmark.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}
+          JSON
+          cat > Elixor/Assets.xcassets/ElixorAppIcon.imageset/Contents.json <<'JSON'
+          {"images":[{"filename":"ElixorAppIcon.png","idiom":"universal"}],"info":{"author":"xcode","version":1}}
+          JSON
+          cat > Elixor/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
+          {"images":[{"filename":"ElixorAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}
+          JSON
+          test -s Elixor/Assets.xcassets/AppIcon.appiconset/ElixorAppIcon.png
+
+      - name: Run subtitle validator regression tests
+        script: |
+          set -euo pipefail
+          clang -std=c11 -Wall -Wextra -Werror \
+            -I Elixor/FFmpegProbe \
+            Elixor/FFmpegProbe/ElixorSUPValidator.c \
+            Elixor/FFmpegProbe/ElixorPGSSUPWriter.c \
+            Tests/ElixorSUPValidatorTests.c \
+            -o /tmp/elixor-sup-validator-tests
+          /tmp/elixor-sup-validator-tests
 
       - name: Generate Xcode project
         script: |
+          set -euo pipefail
           xcodegen generate
 
-      - name: Build Elixor
+      - name: Build Elixor 1.0
         script: |
+          set -euo pipefail
           xcodebuild \
             -project Elixor.xcodeproj \
             -scheme Elixor \
@@ -34,21 +234,19 @@ workflows:
           set -euo pipefail
           APP_PATH="build/Build/Products/Release-iphoneos/Elixor.app"
           INFO_PLIST="$APP_PATH/Info.plist"
-          if [ -n "${TMDB_READ_ACCESS_TOKEN:-}" ]; then
-            /usr/libexec/PlistBuddy -c "Add :TMDBReadAccessToken string $TMDB_READ_ACCESS_TOKEN" "$INFO_PLIST"
+          if printenv TMDB_READ_ACCESS_TOKEN >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Add :TMDBReadAccessToken string $(printenv TMDB_READ_ACCESS_TOKEN)" "$INFO_PLIST"
             echo "PASS: bundled TMDB access token injected."
           else
-            echo "WARNING: TMDB_READ_ACCESS_TOKEN is not configured in Codemagic. TMDB discovery will need a saved user token."
+            echo "WARNING: TMDB_READ_ACCESS_TOKEN is not configured in Codemagic."
           fi
 
       - name: Package unsigned IPA
         script: |
+          set -euo pipefail
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Elixor.app Payload/
           /usr/bin/zip -r Elixor-unsigned.ipa Payload
-
-      - name: Package IPA for iPhone download
-        script: |
           /usr/bin/zip -j Elixor-download.zip Elixor-unsigned.ipa
 
     artifacts:
