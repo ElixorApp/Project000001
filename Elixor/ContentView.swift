@@ -24,6 +24,29 @@ struct ContentView: View {
     private let surface = Color(red: 0.075, green: 0.086, blue: 0.125)
     private let accent = Color(red: 0.84, green: 0.70, blue: 0.43)
 
+    private var selectedScreen: AnyView {
+        switch selectedTab {
+        case "Settings":
+            return AnyView(settingsScreen)
+        case "Library":
+            return AnyView(MyListView())
+        case "Profile":
+            return AnyView(profileHub)
+        case "Search":
+            return AnyView(ElixorDiscoveryView(searchMode: true))
+        default:
+            return AnyView(
+                ElixorDiscoveryView(
+                    searchMode: false,
+                    homeResetToken: homeResetToken,
+                    onDiscoveryFilterChange: { isForYou in
+                        discoveryIsForYou = isForYou
+                    }
+                )
+            )
+        }
+    }
+
     var body: some View {
         ZStack {
             background.ignoresSafeArea()
@@ -31,28 +54,9 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 topBar
 
-                SwiftUI.Group {
-                    switch selectedTab {
-                    case "Settings":
-                        settingsScreen
-                    case "Library":
-                        MyListView()
-                    case "Profile":
-                        profileHub
-                    case "Search":
-                        ElixorDiscoveryView(searchMode: true)
-                    default:
-                        ElixorDiscoveryView(
-                            searchMode: false,
-                            homeResetToken: homeResetToken,
-                            onDiscoveryFilterChange: { isForYou in
-                                discoveryIsForYou = isForYou
-                            }
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity)
+                selectedScreen
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
 
                 bottomNavigation
             }
