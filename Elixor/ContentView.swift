@@ -31,7 +31,7 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 topBar
 
-                Group {
+                SwiftUI.Group {
                     switch selectedTab {
                     case "Settings":
                         settingsScreen
