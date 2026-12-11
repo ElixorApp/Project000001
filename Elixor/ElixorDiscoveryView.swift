@@ -2478,7 +2478,8 @@ struct ElixorTitleDetailView: View {
                     }
                 }
             } label: {
-                Label("Add to List", systemImage: "plus")
+                let isAlreadyInAList = myListStore.lists.contains { myListStore.contains(currentTitle, in: $0.id) }
+            Label(isAlreadyInAList ? "Added to List" : "Add to List", systemImage: isAlreadyInAList ? "checkmark" : "plus")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
