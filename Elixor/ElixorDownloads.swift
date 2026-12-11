@@ -406,6 +406,7 @@ struct ElixorDownloadsView: View {
                         url: url,
                         title: item.displayTitle,
                         historyTitle: item.tmdbTitle,
+                        openingArtworkURL: item.posterPath.flatMap { URL(string: "https://image.tmdb.org/t/p/w500\($0)") },
                         resumePosition: 0,
                         historySeasonNumber: item.seasonNumber,
                         historyEpisodeNumber: item.episodeNumber,
