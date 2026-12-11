@@ -510,11 +510,33 @@ struct SupportAndDiagnosticsView: View {
 
             Divider().overlay(.white.opacity(0.08))
 
-            Link(destination: URL(string: "https://www.reddit.com/user/ElixorDev/")!) {
+            Link(destination: URL(string: "https://www.reddit.com/r/ElixorApp/s/68snKSzeG8")!) {
                 supportActionRow(
                     icon: "bubble.left.and.bubble.right.fill",
-                    title: "Elixor on Reddit",
-                    subtitle: "Follow development and join the conversation"
+                    title: "Elixor Community",
+                    subtitle: "Join the discussion on Reddit"
+                )
+            }
+            .buttonStyle(.plain)
+
+            Divider().overlay(.white.opacity(0.08))
+
+            Link(destination: URL(string: "https://buymeacoffee.com/Elixor")!) {
+                supportActionRow(
+                    icon: "heart.fill",
+                    title: "Support Development",
+                    subtitle: "Buy the developer a coffee"
+                )
+            }
+            .buttonStyle(.plain)
+
+            Divider().overlay(.white.opacity(0.08))
+
+            Link(destination: URL(string: "https://www.reddit.com/user/ElixorDev/")!) {
+                supportActionRow(
+                    icon: "person.crop.circle",
+                    title: "Follow the Developer",
+                    subtitle: "u/ElixorDev"
                 )
             }
             .buttonStyle(.plain)
