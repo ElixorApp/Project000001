@@ -1801,7 +1801,7 @@ struct ElixorPlaybackLaunchView: View {
             if openingVisible && (minimumOpeningDuration <= 0 || orientationReady) {
                 ElixorNowPlayingView(
                     title: title,
-                    backdropURL: historyTitle?.backdropURL,
+                    backdropURL: historyTitle?.backdropURL ?? historyTitle?.posterURL,
                     statusText: url == nil ? "Finding your stream" : "Connecting to your stream",
                     onSkip: { finishOpening(force: true) }
                 )
