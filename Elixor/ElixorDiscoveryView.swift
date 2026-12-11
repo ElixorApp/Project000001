@@ -903,17 +903,17 @@ struct ElixorDiscoveryView: View {
             .union(continueWatchingTitleKeys)
             .union(watchedKeys)
             .union(savedKeys)
+            .union(forYouTopMovieItems.map(discoveryTitleKey))
+            .union(forYouTopShowItems.map(discoveryTitleKey))
         return uniqueDiscoveryTitles(source, excluding: excluded)
     }
 
     private var forYouTopMovieItems: [TMDBTitle] {
-        // Top 10 is a ranked chart, not a recommendation shelf. Do not shrink
-        // the chart by excluding titles that also appear in personalized rows.
-        Array(uniqueDiscoveryTitles(topMovies).prefix(10))
+        Array(uniqueDiscoveryTitles(topMovies.filter { !$0.isTV }).prefix(10))
     }
 
     private var forYouTopShowItems: [TMDBTitle] {
-        Array(uniqueDiscoveryTitles(topShows).prefix(10))
+        Array(uniqueDiscoveryTitles(topShows.filter(\.isTV)).prefix(10))
     }
 
     private var forYouTrendingItems: [TMDBTitle] {
@@ -936,60 +936,82 @@ struct ElixorDiscoveryView: View {
     }
 
     private var moviePopularItems: [TMDBTitle] {
-        let topChartKeys = Set(topMovies.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(movies.filter { !$0.isTV }, excluding: topChartKeys)
+        uniqueDiscoveryTitles(movies.filter { !$0.isTV }, excluding: Set(topMovies.map(discoveryTitleKey)))
     }
 
     private var movieNowPlayingItems: [TMDBTitle] {
         let now = Date()
         let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: now) ?? .distantPast
-        // TMDB's US now-playing endpoint is the source of truth; the date
-        // window also prevents old catalog titles and future releases leaking in.
-        return uniqueDiscoveryTitles(nowPlayingMovies.filter {
-            guard let date = $0.releaseDateValue else { return false }
+        let used = Set(topMovies.map(discoveryTitleKey)).union(moviePopularItems.map(discoveryTitleKey))
+        let eligible = nowPlayingMovies.filter {
+            guard !$0.isTV, let date = $0.releaseDateValue else { return false }
             return date >= cutoff && date <= now
-        })
+        }
+        return uniqueDiscoveryTitles(eligible, excluding: used)
     }
 
     private var movieUpcomingItems: [TMDBTitle] {
         let now = Date()
-        return uniqueDiscoveryTitles(upcomingMovies.filter {
-            guard let date = $0.releaseDateValue else { return false }
+        let used = Set(topMovies.map(discoveryTitleKey))
+            .union(moviePopularItems.map(discoveryTitleKey))
+            .union(movieNowPlayingItems.map(discoveryTitleKey))
+        let eligible = upcomingMovies.filter {
+            guard !$0.isTV, let date = $0.releaseDateValue else { return false }
             return date > now
-        }).sorted {
+        }
+        return uniqueDiscoveryTitles(eligible, excluding: used).sorted {
             ($0.releaseDateValue ?? .distantFuture) < ($1.releaseDateValue ?? .distantFuture)
         }
     }
 
     private var movieTopRatedItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(topRatedMovies.filter { !$0.isTV })
+        let used = Set(topMovies.map(discoveryTitleKey))
+            .union(moviePopularItems.map(discoveryTitleKey))
+            .union(movieNowPlayingItems.map(discoveryTitleKey))
+            .union(movieUpcomingItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(topRatedMovies.filter { !$0.isTV }, excluding: used)
     }
 
     private var movieTrendingItems: [TMDBTitle] {
-        // Trending is an activity ranking, not a release-date category.
-        // Keep titles with missing/future dates instead of collapsing the shelf.
-        uniqueDiscoveryTitles(movieTrendingFeed.filter { !$0.isTV })
+        let used = Set(topMovies.map(discoveryTitleKey))
+            .union(moviePopularItems.map(discoveryTitleKey))
+            .union(movieNowPlayingItems.map(discoveryTitleKey))
+            .union(movieUpcomingItems.map(discoveryTitleKey))
+            .union(movieTopRatedItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(movieTrendingFeed.filter { !$0.isTV }, excluding: used)
     }
 
     private var showPopularItems: [TMDBTitle] {
-        let topChartKeys = Set(topShows.map(discoveryTitleKey))
-        return uniqueDiscoveryTitles(shows.filter(\.isTV), excluding: topChartKeys)
+        uniqueDiscoveryTitles(shows.filter(\.isTV), excluding: Set(topShows.map(discoveryTitleKey)))
     }
 
     private var showTrendingItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(showTrendingFeed.filter(\.isTV))
+        let used = Set(topShows.map(discoveryTitleKey)).union(showPopularItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(showTrendingFeed.filter(\.isTV), excluding: used)
     }
 
     private var showAiringTodayItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(airingTodayShows.filter(\.isTV))
+        let used = Set(topShows.map(discoveryTitleKey))
+            .union(showPopularItems.map(discoveryTitleKey))
+            .union(showTrendingItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(airingTodayShows.filter(\.isTV), excluding: used)
     }
 
     private var showOnAirItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(onTheAirShows.filter(\.isTV))
+        let used = Set(topShows.map(discoveryTitleKey))
+            .union(showPopularItems.map(discoveryTitleKey))
+            .union(showTrendingItems.map(discoveryTitleKey))
+            .union(showAiringTodayItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(onTheAirShows.filter(\.isTV), excluding: used)
     }
 
     private var showTopRatedItems: [TMDBTitle] {
-        uniqueDiscoveryTitles(topRatedShows.filter(\.isTV))
+        let used = Set(topShows.map(discoveryTitleKey))
+            .union(showPopularItems.map(discoveryTitleKey))
+            .union(showTrendingItems.map(discoveryTitleKey))
+            .union(showAiringTodayItems.map(discoveryTitleKey))
+            .union(showOnAirItems.map(discoveryTitleKey))
+        return uniqueDiscoveryTitles(topRatedShows.filter(\.isTV), excluding: used)
     }
 
     private var featuredEditorialCollections: [(title: String, detail: String, items: [TMDBTitle])] {
