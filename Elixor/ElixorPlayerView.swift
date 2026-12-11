@@ -1765,6 +1765,7 @@ struct ElixorPlaybackLaunchView: View {
     let historyEpisodeNumber: Int?
     let historyEpisodeName: String?
     let startupStartedAt: Date?
+    var openingArtworkURL: URL? = nil
     let nextEpisode: TMDBEpisode?
     let onPlayNextEpisode: ((TMDBEpisode) -> Void)?
     @Binding var streams: [ElixorStreamCandidate]
@@ -1801,7 +1802,7 @@ struct ElixorPlaybackLaunchView: View {
             if openingVisible && (minimumOpeningDuration <= 0 || orientationReady) {
                 ElixorNowPlayingView(
                     title: title,
-                    backdropURL: historyTitle?.backdropURL ?? historyTitle?.posterURL,
+                    backdropURL: historyTitle?.backdropURL ?? openingArtworkURL,
                     statusText: url == nil ? "Finding your stream" : "Connecting to your stream",
                     onSkip: { finishOpening(force: true) }
                 )
