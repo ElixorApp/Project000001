@@ -1,20 +1,10 @@
-# Ensure the build includes the complete restored subtitle probe source set.
-# Trigger a fresh app build against the latest successful custom MPVKit artifact.
+# Build the consolidated Elixor 1.0 release source with the latest successful custom MPVKit artifact.
 name: Build Elixor for iOS
-
-# Rebuild Elixor 2.0 against the latest successful custom MPVKit artifact
-# THEATER RESTART: single centered landscape theater/now-playing animation; retain cinematic title-details branch as build source
-# THEATER HANDOFF FIX: re-check initial readiness and dismiss only after the full camera push..
-# Rebuild with repository-level TMDB token secret injection enabled
-# Includes active-profile settings refresh
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - main
-      - elixor-2.0-foundation
-      - feature/cinematic-title-details
       - feature/multi-debrid-providers
     paths-ignore:
       - ".github/workflows/build-mpvkit.yml"
@@ -23,6 +13,11 @@ on:
       - Build Custom MPVKit for iOS
     types:
       - completed
+
+# Keep only the newest release build running; stale branch builds must not queue ahead.
+concurrency:
+  group: elixor-ios-release
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -35,17 +30,24 @@ jobs:
     runs-on: macos-26-intel
 
     steps:
-      - name: Check out the complete cinematic Elixor app project
+      - name: Check out the consolidated Elixor 1.0 release source
         uses: actions/checkout@v4
         with:
-          ref: feature/multi-debrid-providers
+          ref: ${{ github.event_name == 'push' && github.sha || 'feature/multi-debrid-providers' }}
 
-      - name: Overlay only the shared subtitle-probe sources; preserve branch-specific Discovery and download UI
+      - name: Verify release-owned subtitle probe sources
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin main
-          git checkout FETCH_HEAD -- Elixor/FFmpegProbe
-          echo "PASS: preserved branch-specific Discovery and download UI; overlaid shared subtitle-probe sources."
+          for source in \
+            Elixor/FFmpegProbe/ElixorSubtitleProbe.c \
+            Elixor/FFmpegProbe/ElixorSubtitleProbe.h \
+            Elixor/FFmpegProbe/ElixorSUPValidator.c \
+            Elixor/FFmpegProbe/ElixorSUPValidator.h \
+            Elixor/FFmpegProbe/ElixorPGSSUPWriter.c \
+            Elixor/FFmpegProbe/ElixorPGSSUPWriter.h; do
+            test -s "$source"
+          done
+          echo "PASS: all subtitle probe sources are present on the release branch."
 
       - name: Bundle Noto Sans font for libass
         run: |
